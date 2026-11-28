@@ -202,7 +202,6 @@ fn hello(ctx: &DeviceCtx) -> Value {
         "group": {
             "id": ctx.group.id,
             "name": ctx.group.name,
-            "role": ctx.role(),
             "allProjects": ctx.group.all_projects,
             "shareInGroup": ctx.group.share_in_group,
             "requireApproval": ctx.group.require_approval,

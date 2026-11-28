@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { Pencil, Plus, Trash2 } from "@lucide/vue";
-import { REMOTE_PAGES, type RemoteGroup } from "../../domain/remote";
-import { roleLabel } from "../../components/remote/remote-labels";
+import { REMOTE_PAGES, type RemoteGroup, type RemotePerm } from "../../domain/remote";
 import { confirmDialog } from "../../components/ui/confirm-dialog";
 import UiButton from "../../components/ui/UiButton.vue";
 import { t } from "../../i18n";
@@ -10,6 +9,8 @@ import * as remoteApi from "../../services/remote-backend";
 import RemoteGroupDialog from "./RemoteGroupDialog.vue";
 
 const DEFAULT_MAX_RUNNING = 2;
+/** 新建角色默认只给查看类权限。 */
+const DEFAULT_PERMS: RemotePerm[] = ["projectRead", "fileRead", "taskRead", "gitRead"];
 
 const groups = ref<RemoteGroup[]>([]);
 const editing = ref<RemoteGroup | null>(null);
@@ -19,7 +20,8 @@ function blankGroup(): RemoteGroup {
   return {
     id: "",
     name: "",
-    role: "viewer",
+    perms: [...DEFAULT_PERMS],
+    builtin: false,
     allProjects: false,
     allAgents: true,
     shareInGroup: false,
@@ -75,15 +77,19 @@ onMounted(reload);
   <div class="card-list">
     <article v-for="group in groups" :key="group.id" class="list-card remote-group">
       <div class="grow">
-        <strong>{{ group.name }}<span v-if="group.isDefault" class="remote-tag">{{ t("remote.group.default") }}</span></strong>
+        <strong>
+          {{ group.name }}
+          <span v-if="group.isDefault" class="remote-tag">{{ t("remote.group.default") }}</span>
+          <span v-else-if="group.builtin" class="remote-tag">{{ t("remote.group.builtin") }}</span>
+        </strong>
         <small>
-          {{ roleLabel(group.role) }} · {{ scopeLabel(group) }} · {{ t("remote.group.deviceCount", { n: group.deviceCount }) }}
+          {{ t("remote.group.permCount", { n: group.perms.length }) }} · {{ scopeLabel(group) }} · {{ t("remote.group.deviceCount", { n: group.deviceCount }) }}
           <template v-if="group.requireApproval"> · {{ t("remote.group.requireApprovalShort") }}</template>
           <template v-if="group.shareInGroup"> · {{ t("remote.group.shareShort") }}</template>
         </small>
       </div>
       <UiButton variant="ghost" size="icon" :tip="t('common.edit')" @click="editing = group"><Pencil :size="14" /></UiButton>
-      <UiButton v-if="!group.isDefault" variant="ghost" size="icon" :tip="t('common.delete')" @click="remove(group)"><Trash2 :size="14" /></UiButton>
+      <UiButton v-if="!group.builtin" variant="ghost" size="icon" :tip="t('common.delete')" @click="remove(group)"><Trash2 :size="14" /></UiButton>
     </article>
   </div>
   <RemoteGroupDialog v-if="editing" :group="editing" @close="editing = null" @save="save" />

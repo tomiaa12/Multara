@@ -1,12 +1,8 @@
-import type { RemoteConnState, RemoteRole } from "../../domain/remote";
+import type { RemoteConnState } from "../../domain/remote";
 import { t } from "../../i18n";
 
 export function connStateLabel(state?: RemoteConnState | null) {
   return t(`remote.conn.${state ?? "offline"}`);
-}
-
-export function roleLabel(role?: RemoteRole | null) {
-  return role ? t(`remote.role.${role}`) : "";
 }
 
 export function permLabel(perm?: string | null) {

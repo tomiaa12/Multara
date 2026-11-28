@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive } from "vue";
 import { AlertTriangle, X } from "@lucide/vue";
-import { REMOTE_PAGES, REMOTE_ROLES, type RemoteGroup } from "../../domain/remote";
-import { roleLabel } from "../../components/remote/remote-labels";
+import { REMOTE_PAGES, REMOTE_PERMS, type RemoteGroup, type RemotePerm } from "../../domain/remote";
+import { permLabel } from "../../components/remote/remote-labels";
 import UiButton from "../../components/ui/UiButton.vue";
 import UiInput from "../../components/ui/UiInput.vue";
 import UiModal from "../../components/ui/UiModal.vue";
@@ -13,8 +13,8 @@ import { useAppStore } from "../../stores/app";
 /** 与主机端 `save_group` 的取值范围一致。 */
 const MIN_RUNNING = 1;
 const MAX_RUNNING = 6;
-/** 能用 Agent 模式的角色，界面上要提示风险。 */
-const AGENT_ROLES = new Set(["runner", "developer", "owner"]);
+/** 勾选后 Agent 可以执行命令，界面上要提示风险。 */
+const AGENT_PERMS: RemotePerm[] = ["agentRun", "agentRunDirect"];
 
 const props = defineProps<{ group: RemoteGroup }>();
 const emit = defineEmits<{ close: []; save: [group: RemoteGroup] }>();
@@ -25,9 +25,9 @@ const form = reactive<RemoteGroup>({
   projectIds: [...props.group.projectIds],
   agentIds: [...props.group.agentIds],
   pages: [...(props.group.pages ?? [])],
+  perms: [...(props.group.perms ?? [])],
 });
 
-const roleOptions = REMOTE_ROLES.map((role) => ({ value: role, label: roleLabel(role) }));
 const projectOptions = computed(() =>
   (store.data?.projects ?? []).filter((project) => !project.archivedAt).map((project) => ({ value: project.id, label: project.name })),
 );
@@ -55,12 +55,15 @@ function submit() {
       </header>
       <div class="modal-body">
         <label>{{ t("remote.group.name") }}<UiInput v-model="form.name" required maxlength="64" /></label>
-        <label>
-          {{ t("remote.group.role") }}
-          <UiSelect v-model="form.role" :options="roleOptions" />
-          <small class="remote-hint">{{ t(`remote.roleDesc.${form.role}`) }}</small>
-        </label>
-        <p v-if="AGENT_ROLES.has(form.role)" class="remote-risk"><AlertTriangle :size="14" /> {{ t("remote.group.agentRisk") }}</p>
+        <section>
+          <h3>{{ t("remote.group.perms") }}</h3>
+          <div class="remote-perms">
+            <label v-for="perm in REMOTE_PERMS" :key="perm" class="check-row">
+              <input v-model="form.perms" class="ui-checkbox" type="checkbox" :value="perm" /> <span>{{ permLabel(perm) }}</span>
+            </label>
+          </div>
+          <p v-if="AGENT_PERMS.some((perm) => form.perms.includes(perm))" class="remote-risk"><AlertTriangle :size="14" /> {{ t("remote.group.agentRisk") }}</p>
+        </section>
         <section>
           <h3>{{ t("remote.group.projects") }}</h3>
           <label class="check-row"><input v-model="form.allProjects" class="ui-checkbox" type="checkbox" /> <span>{{ t("remote.group.allProjects") }}</span></label>
@@ -101,6 +104,7 @@ function submit() {
         <section>
           <h3>{{ t("remote.group.rules") }}</h3>
           <label class="check-row"><input v-model="form.shareInGroup" class="ui-checkbox" type="checkbox" /> <span>{{ t("remote.group.shareInGroup") }}</span></label>
+          <small class="remote-hint">{{ t("remote.group.shareInGroupHint") }}</small>
           <label class="check-row"><input v-model="form.requireApproval" class="ui-checkbox" type="checkbox" /> <span>{{ t("remote.group.requireApproval") }}</span></label>
           <label>
             {{ t("remote.group.maxRunning") }}
@@ -123,4 +127,5 @@ function submit() {
 .remote-risk { display: flex; gap: 6px; margin: 0; color: var(--color-warning); font-size: var(--font-size-sm); line-height: 1.6; }
 .remote-risk svg { flex: none; margin-top: 3px; }
 .remote-number { width: 120px; }
+.remote-perms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 12px; }
 </style>

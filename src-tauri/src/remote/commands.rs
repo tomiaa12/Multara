@@ -282,7 +282,7 @@ pub async fn remote_request_decide(
             let device = store::get_device(&db, &request.device_id)?.ok_or_else(|| tr!("设备不存在"))?;
             let affected = match action.as_str() {
                 "move" => {
-                    let target = group_id.as_deref().filter(|id| !id.is_empty()).ok_or_else(|| tr!("请选择分组"))?;
+                    let target = group_id.as_deref().filter(|id| !id.is_empty()).ok_or_else(|| tr!("请选择角色"))?;
                     store::update_device(&db, &device.id, &device.name, &device.owner_note, target)?;
                     vec![device.id.clone()]
                 }

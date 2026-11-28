@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { Check, Inbox, X } from "@lucide/vue";
 import type { RemoteApproval, RemoteGroup, RemotePermissionRequest } from "../../domain/remote";
-import { permLabel, requestStatusLabel, roleLabel } from "../../components/remote/remote-labels";
+import { permLabel, requestStatusLabel } from "../../components/remote/remote-labels";
 import UiButton from "../../components/ui/UiButton.vue";
 import UiRelativeTime from "../../components/ui/UiRelativeTime.vue";
 import UiSelect from "../../components/ui/UiSelect.vue";
@@ -17,15 +17,13 @@ const store = useAppStore();
 const approvals = ref<RemoteApproval[]>([]);
 const requests = ref<RemotePermissionRequest[]>([]);
 const groups = ref<RemoteGroup[]>([]);
-/** 每条申请选中的目标分组。 */
+/** 每条申请选中的目标角色。 */
 const moveTo = reactive<Record<string, string>>({});
 const error = ref("");
 
 const pendingRequests = computed(() => requests.value.filter((item) => item.status === PENDING));
 const decidedRequests = computed(() => requests.value.filter((item) => item.status !== PENDING));
-const groupOptions = computed(() =>
-  groups.value.map((group) => ({ value: group.id, label: `${group.name} · ${roleLabel(group.role)}` })),
-);
+const groupOptions = computed(() => groups.value.map((group) => ({ value: group.id, label: group.name })));
 
 function projectName(id?: string | null) {
   return store.data?.projects.find((project) => project.id === id)?.name ?? id ?? "";

@@ -2,7 +2,7 @@ use chrono::{Duration as ChronoDuration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use super::permission::Role;
+use super::permission::{Perm, Role, ALL_PERMS};
 
 pub const DEFAULT_GROUP_ID: &str = "remote-default";
 pub const HOST_ENABLED_KEY: &str = "remoteHostEnabled";
@@ -13,7 +13,6 @@ pub const PAGE_WORKFLOWS: &str = "workflows";
 pub const PAGE_AUTOMATION: &str = "automation";
 pub const PAGE_STATS: &str = "stats";
 const PAGES: &[&str] = &[PAGE_WORKFLOWS, PAGE_AUTOMATION, PAGE_STATS];
-const PAGES_DEFAULT: &str = "workflows,automation,stats";
 const AUDIT_RETENTION_DAYS: i64 = 90;
 const AUDIT_MAX_ROWS: i64 = 200_000;
 
@@ -23,14 +22,15 @@ pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
         CREATE TABLE IF NOT EXISTS remote_groups (
           id TEXT PRIMARY KEY,
           name TEXT NOT NULL,
-          role TEXT NOT NULL CHECK(role IN ('viewer','runner','developer','owner')),
+          perms TEXT NOT NULL DEFAULT '',
           all_projects INTEGER NOT NULL DEFAULT 0,
           all_agents INTEGER NOT NULL DEFAULT 1,
           share_in_group INTEGER NOT NULL DEFAULT 0,
           require_approval INTEGER NOT NULL DEFAULT 0,
           max_running INTEGER NOT NULL DEFAULT 2,
           is_default INTEGER NOT NULL DEFAULT 0,
-          created_at TEXT NOT NULL
+          created_at TEXT NOT NULL,
+          pages TEXT NOT NULL DEFAULT 'workflows,automation,stats'
         );
         CREATE TABLE IF NOT EXISTS remote_group_projects (
           group_id TEXT NOT NULL,
@@ -99,54 +99,42 @@ pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
         );
         ",
     )?;
-    db.execute(
-        "INSERT OR IGNORE INTO remote_groups (id, name, role, all_projects, is_default, created_at)
-         VALUES (?1, ?2, 'viewer', 1, 1, ?3)",
-        params![DEFAULT_GROUP_ID, tr!("仅查看"), now()],
-    )?;
-    let has_pages = db
-        .prepare("SELECT 1 FROM pragma_table_info('remote_groups') WHERE name='pages'")?
-        .exists([])?;
-    if !has_pages {
+    for (index, (id, name, role)) in builtin_roles().into_iter().enumerate() {
         db.execute(
-            &format!("ALTER TABLE remote_groups ADD COLUMN pages TEXT NOT NULL DEFAULT '{PAGES_DEFAULT}'"),
-            [],
+            "INSERT OR IGNORE INTO remote_groups (id, name, perms, all_projects, is_default, created_at)
+             VALUES (?1, ?2, ?3, 1, ?4, ?5)",
+            params![
+                id,
+                name,
+                join_perms(ALL_PERMS.iter().copied().filter(|perm| role.allows(*perm))),
+                (id == DEFAULT_GROUP_ID) as i64,
+                // 按序错开创建时间，列表按 created_at 排序时保持内置角色的顺序。
+                (Utc::now() + ChronoDuration::milliseconds(index as i64)).to_rfc3339(),
+            ],
         )?;
     }
-    seed_preset_groups(db)
+    Ok(())
 }
 
-const PRESETS_SEEDED_KEY: &str = "remoteGroupPresetsSeeded";
+/// 默认的四个角色：只在首次建表时写入，可以改权限，不能删除。
+const BUILTIN_GROUP_IDS: &[&str] = &[
+    DEFAULT_GROUP_ID,
+    "remote-preset-runner",
+    "remote-preset-developer",
+    "remote-preset-owner",
+];
 
-/// 只执行一次：默认分组没勾过需求时改为全部需求，并补上执行者 / 开发者 / 管理员三个预设分组。
-/// 之后用户删改分组不会被还原。
-fn seed_preset_groups(db: &Connection) -> rusqlite::Result<()> {
-    if setting(db, PRESETS_SEEDED_KEY).is_some() {
-        return Ok(());
-    }
-    db.execute(
-        "UPDATE remote_groups SET all_projects=1
-         WHERE id=?1 AND NOT EXISTS (SELECT 1 FROM remote_group_projects WHERE group_id=?1)",
-        [DEFAULT_GROUP_ID],
-    )?;
-    let presets = [
-        ("remote-preset-runner", tr!("执行者"), Role::Runner),
-        ("remote-preset-developer", tr!("开发者"), Role::Developer),
-        ("remote-preset-owner", tr!("管理员"), Role::Owner),
-    ];
-    for (id, name, role) in presets {
-        db.execute(
-            "INSERT OR IGNORE INTO remote_groups (id, name, role, all_projects, created_at)
-             VALUES (?1, ?2, ?3, 1, ?4)",
-            params![id, name, role.as_str(), now()],
-        )?;
-    }
-    db.execute(
-        "INSERT INTO app_settings (key, value) VALUES (?1, 'true')
-         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        [PRESETS_SEEDED_KEY],
-    )?;
-    Ok(())
+fn builtin_roles() -> [(&'static str, String, Role); 4] {
+    [
+        (BUILTIN_GROUP_IDS[0], tr!("仅查看"), Role::Viewer),
+        (BUILTIN_GROUP_IDS[1], tr!("执行者"), Role::Runner),
+        (BUILTIN_GROUP_IDS[2], tr!("开发者"), Role::Developer),
+        (BUILTIN_GROUP_IDS[3], tr!("管理员"), Role::Owner),
+    ]
+}
+
+fn join_perms(perms: impl Iterator<Item = Perm>) -> String {
+    perms.map(Perm::as_str).collect::<Vec<_>>().join(",")
 }
 
 pub fn now() -> String {
@@ -162,7 +150,10 @@ fn err(error: rusqlite::Error) -> String {
 pub struct Group {
     pub id: String,
     pub name: String,
-    pub role: Role,
+    #[serde(default)]
+    pub perms: Vec<Perm>,
+    #[serde(default)]
+    pub builtin: bool,
     pub all_projects: bool,
     pub all_agents: bool,
     pub share_in_group: bool,
@@ -222,11 +213,16 @@ fn ids(db: &Connection, sql: &str, key: &str) -> Result<Vec<String>, String> {
 }
 
 fn read_group(row: &rusqlite::Row<'_>) -> rusqlite::Result<Group> {
-    let role: String = row.get(2)?;
+    let id: String = row.get(0)?;
     Ok(Group {
-        id: row.get(0)?,
+        builtin: BUILTIN_GROUP_IDS.contains(&id.as_str()),
+        id,
         name: row.get(1)?,
-        role: Role::parse(&role).unwrap_or(Role::Viewer),
+        perms: row
+            .get::<_, String>(2)?
+            .split(',')
+            .filter_map(Perm::parse)
+            .collect(),
         all_projects: row.get::<_, i64>(3)? != 0,
         all_agents: row.get::<_, i64>(4)? != 0,
         share_in_group: row.get::<_, i64>(5)? != 0,
@@ -245,7 +241,7 @@ fn read_group(row: &rusqlite::Row<'_>) -> rusqlite::Result<Group> {
     })
 }
 
-const GROUP_COLUMNS: &str = "g.id, g.name, g.role, g.all_projects, g.all_agents, g.share_in_group,
+const GROUP_COLUMNS: &str = "g.id, g.name, g.perms, g.all_projects, g.all_agents, g.share_in_group,
     g.require_approval, g.max_running, g.is_default,
     (SELECT COUNT(*) FROM remote_devices d WHERE d.group_id = g.id), g.pages";
 
@@ -303,7 +299,7 @@ pub fn default_group_id(db: &Connection) -> Result<String, String> {
 pub fn save_group(db: &Connection, input: &Group) -> Result<Group, String> {
     let name = input.name.trim();
     if name.is_empty() {
-        return Err(tr!("分组名称不能为空"));
+        return Err(tr!("角色名称不能为空"));
     }
     let id = if input.id.trim().is_empty() {
         uuid::Uuid::new_v4().to_string()
@@ -313,17 +309,16 @@ pub fn save_group(db: &Connection, input: &Group) -> Result<Group, String> {
     let tx = db.unchecked_transaction().map_err(err)?;
     tx.execute(
         "INSERT INTO remote_groups
-           (id, name, role, all_projects, all_agents, share_in_group, require_approval, max_running, is_default, created_at, pages)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?10)
+           (id, name, all_projects, all_agents, share_in_group, require_approval, max_running, is_default, created_at, pages, perms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, ?10)
          ON CONFLICT(id) DO UPDATE SET
-           name=excluded.name, role=excluded.role, all_projects=excluded.all_projects,
+           name=excluded.name, all_projects=excluded.all_projects,
            all_agents=excluded.all_agents, share_in_group=excluded.share_in_group,
            require_approval=excluded.require_approval, max_running=excluded.max_running,
-           pages=excluded.pages",
+           pages=excluded.pages, perms=excluded.perms",
         params![
             id,
             name,
-            input.role.as_str(),
             input.all_projects as i64,
             input.all_agents as i64,
             input.share_in_group as i64,
@@ -336,6 +331,7 @@ pub fn save_group(db: &Connection, input: &Group) -> Result<Group, String> {
                 .copied()
                 .collect::<Vec<_>>()
                 .join(","),
+            join_perms(ALL_PERMS.iter().copied().filter(|perm| input.perms.contains(perm))),
         ],
     )
     .map_err(err)?;
@@ -358,16 +354,16 @@ pub fn save_group(db: &Connection, input: &Group) -> Result<Group, String> {
         .map_err(err)?;
     }
     tx.commit().map_err(err)?;
-    get_group(db, &id)?.ok_or_else(|| tr!("分组不存在"))
+    get_group(db, &id)?.ok_or_else(|| tr!("角色不存在"))
 }
 
 pub fn delete_group(db: &Connection, id: &str) -> Result<(), String> {
-    let group = get_group(db, id)?.ok_or_else(|| tr!("分组不存在"))?;
-    if group.is_default {
-        return Err(tr!("默认分组不能删除"));
+    let group = get_group(db, id)?.ok_or_else(|| tr!("角色不存在"))?;
+    if group.builtin || group.is_default {
+        return Err(tr!("内置角色不能删除"));
     }
     if group.device_count > 0 {
-        return Err(tr!("请先把组内设备移到其他分组"));
+        return Err(tr!("还有设备在使用这个角色，请先给它们换一个角色"));
     }
     db.execute("DELETE FROM remote_group_projects WHERE group_id=?1", [id])
         .map_err(err)?;
@@ -475,7 +471,7 @@ pub fn update_device(
     group_id: &str,
 ) -> Result<(), String> {
     if get_group(db, group_id)?.is_none() {
-        return Err(tr!("分组不存在"));
+        return Err(tr!("角色不存在"));
     }
     db.execute(
         "UPDATE remote_devices SET name=?2, owner_note=?3, group_id=?4 WHERE id=?1",

@@ -5,7 +5,7 @@ import { t } from "../../i18n";
 import { lastDenied } from "../../services/remote-invoke";
 import { useRemoteStore } from "../../stores/remote";
 import RemoteRequestDialog from "./RemoteRequestDialog.vue";
-import { connStateLabel, roleLabel } from "./remote-labels";
+import { connStateLabel } from "./remote-labels";
 
 const remote = useRemoteStore();
 
@@ -13,7 +13,7 @@ const summary = computed(() => {
   const group = remote.me?.group;
   const host = remote.currentHost?.name ?? remote.me?.hostName ?? "";
   if (!group) return `${host} · ${connStateLabel(remote.connState)}`;
-  return t("remote.status.summary", { host, group: group.name, role: roleLabel(group.role), state: connStateLabel(remote.connState) });
+  return t("remote.status.summary", { host, group: group.name, state: connStateLabel(remote.connState) });
 });
 </script>
 

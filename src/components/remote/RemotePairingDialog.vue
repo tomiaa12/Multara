@@ -9,7 +9,6 @@ import UiButton from "../ui/UiButton.vue";
 import UiInput from "../ui/UiInput.vue";
 import UiModal from "../ui/UiModal.vue";
 import UiSelect from "../ui/UiSelect.vue";
-import { roleLabel } from "./remote-labels";
 
 const pending = ref<RemotePendingPairing[]>([]);
 const groups = ref<RemoteGroup[]>([]);
@@ -17,9 +16,7 @@ const busy = ref(false);
 const error = ref("");
 const form = reactive({ name: "", ownerNote: "", groupId: "" });
 const current = computed(() => pending.value[0] ?? null);
-const groupOptions = computed(() =>
-  groups.value.map((group) => ({ value: group.id, label: `${group.name} · ${roleLabel(group.role)}` })),
-);
+const groupOptions = computed(() => groups.value.map((group) => ({ value: group.id, label: group.name })));
 
 async function reload() {
   const [items, list] = await Promise.all([

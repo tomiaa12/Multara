@@ -224,8 +224,8 @@ pub fn confirm(
         group_id.to_string()
     };
     if store::get_group(&db, &group_id)?.is_none() {
-        let _ = item.reply.send(Err(tr!("分组不存在")));
-        return Err(tr!("分组不存在"));
+        let _ = item.reply.send(Err(tr!("角色不存在")));
+        return Err(tr!("角色不存在"));
     }
     let name = if name.trim().is_empty() {
         item.info.device_name.as_str()

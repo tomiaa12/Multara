@@ -183,7 +183,7 @@ fn ensure_session_worktrees(app: &AppHandle, ctx: &DeviceCtx, session_id: &str, 
         if sources.iter().any(|workspace| workspace.kind != "git") {
             return Err(RemoteError::new(
                 "forbidden",
-                tr!("需求里有非 Git 目录，你的分组只能用 Plan 模式"),
+                tr!("需求里有非 Git 目录，你的角色只能用 Plan 模式"),
             ));
         }
         let configured = crate::remote::store::setting(&db, "isolationRoot").unwrap_or_default();

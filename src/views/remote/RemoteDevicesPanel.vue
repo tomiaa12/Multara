@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { MonitorSmartphone, Unplug, X } from "@lucide/vue";
 import type { RemoteDevice, RemoteGroup } from "../../domain/remote";
-import { roleLabel } from "../../components/remote/remote-labels";
 import { confirmDialog } from "../../components/ui/confirm-dialog";
 import UiButton from "../../components/ui/UiButton.vue";
 import UiInput from "../../components/ui/UiInput.vue";
@@ -16,9 +15,7 @@ import { formatTokens, formatUsd } from "../usage-format";
 const devices = ref<RemoteDevice[]>([]);
 const groups = ref<RemoteGroup[]>([]);
 const error = ref("");
-const groupOptions = computed(() =>
-  groups.value.map((group) => ({ value: group.id, label: `${group.name} · ${roleLabel(group.role)}` })),
-);
+const groupOptions = computed(() => groups.value.map((group) => ({ value: group.id, label: group.name })));
 
 async function reload() {
   try {

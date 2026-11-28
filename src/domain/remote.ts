@@ -1,7 +1,3 @@
-export type RemoteRole = "viewer" | "runner" | "developer" | "owner";
-
-export const REMOTE_ROLES: RemoteRole[] = ["viewer", "runner", "developer", "owner"];
-
 export const REMOTE_PERMS = [
   "projectRead",
   "projectWrite",
@@ -81,10 +77,13 @@ export type RemotePendingPairing = {
 export const REMOTE_PAGES = ["workflows", "automation", "stats"] as const;
 export type RemotePage = (typeof REMOTE_PAGES)[number];
 
+/** 主机上的角色：一组权限点加上可访问的范围 */
 export type RemoteGroup = {
   id: string;
   name: string;
-  role: RemoteRole;
+  perms: RemotePerm[];
+  /** 默认的四个角色，不能删除 */
+  builtin: boolean;
   allProjects: boolean;
   allAgents: boolean;
   shareInGroup: boolean;
@@ -191,7 +190,6 @@ export type RemoteHello = {
   group: {
     id: string;
     name: string;
-    role: RemoteRole;
     allProjects: boolean;
     shareInGroup: boolean;
     requireApproval: boolean;

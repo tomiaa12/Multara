@@ -6,7 +6,7 @@ use std::{
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 
-use super::permission::{DeviceCtx, Role};
+use super::permission::{DeviceCtx, Perm};
 use super::store::Group;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -71,7 +71,7 @@ impl ScopeData {
         if origin == Some(own_key.as_str()) {
             return Access::Write;
         }
-        if ctx.role() == Role::Owner {
+        if ctx.can(Perm::TaskManage) {
             return Access::Write;
         }
         let other_device = origin.and_then(|key| key.strip_prefix("device:"));
@@ -90,7 +90,7 @@ impl ScopeData {
         if project_ids.is_empty() {
             return Access::Read;
         }
-        if ctx.role() >= Role::Developer {
+        if ctx.can(Perm::AgentRunDirect) {
             Access::Write
         } else {
             Access::Read

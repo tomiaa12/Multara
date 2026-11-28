@@ -140,17 +140,13 @@ impl DeviceCtx {
         let group = match store::get_group(db, &device.group_id)? {
             Some(group) => group,
             None => store::get_group(db, &store::default_group_id(db)?)?
-                .ok_or_else(|| tr!("分组不存在"))?,
+                .ok_or_else(|| tr!("角色不存在"))?,
         };
         Ok(Some(Self { device, group }))
     }
 
-    pub fn role(&self) -> Role {
-        self.group.role
-    }
-
     pub fn can(&self, perm: Perm) -> bool {
-        self.group.role.allows(perm)
+        self.group.perms.contains(&perm)
     }
 
     pub fn principal_key(&self) -> String {
@@ -224,7 +220,8 @@ fn revoked_device(device_id: &str) -> DeviceCtx {
         group: Group {
             id: String::new(),
             name: String::new(),
-            role: Role::Viewer,
+            perms: Vec::new(),
+            builtin: false,
             all_projects: false,
             all_agents: false,
             share_in_group: false,

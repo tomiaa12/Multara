@@ -2,7 +2,7 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { listen } from "@tauri-apps/api/event";
 import type { RemoteConnState, RemoteHello, RemoteHost, RemoteHostConnStatus, RemotePage, RemotePerm } from "../domain/remote";
-import { permLabel, roleLabel } from "../components/remote/remote-labels";
+import { permLabel } from "../components/remote/remote-labels";
 import { showToast } from "../components/ui/toast";
 import { onAppEvent } from "../dev/dev-events";
 import { t } from "../i18n";
@@ -54,8 +54,7 @@ export const useRemoteStore = defineStore("remote", () => {
   function lockTip(perm: RemotePerm) {
     if (!locked(perm)) return "";
     if (connState.value !== ONLINE) return t("remote.lock.offline");
-    const group = me.value?.group;
-    return t("remote.lock.need", { perm: permLabel(perm), group: group?.name ?? "", role: roleLabel(group?.role) });
+    return t("remote.lock.need", { perm: permLabel(perm), group: me.value?.group.name ?? "" });
   }
 
   function openRequest(perm = "") {

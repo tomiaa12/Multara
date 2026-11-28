@@ -11,7 +11,7 @@ import UiModal from "../ui/UiModal.vue";
 import UiRelativeTime from "../ui/UiRelativeTime.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiTextarea from "../ui/UiTextarea.vue";
-import { permLabel, requestStatusLabel, roleLabel } from "./remote-labels";
+import { permLabel, requestStatusLabel } from "./remote-labels";
 
 const props = defineProps<{ perm?: string }>();
 const emit = defineEmits<{ close: [] }>();
@@ -66,7 +66,7 @@ onMounted(loadMine);
       </header>
       <div class="modal-body">
         <p v-if="remote.me" class="remote-hint">
-          {{ t("remote.request.current", { device: remote.me.device.name, group: remote.me.group.name, role: roleLabel(remote.me.group.role) }) }}
+          {{ t("remote.request.current", { device: remote.me.device.name, group: remote.me.group.name }) }}
         </p>
         <label>{{ t("remote.request.permission") }}<UiSelect v-model="permission" :options="options" /></label>
         <label>{{ t("remote.request.note") }}<UiTextarea v-model="note" :placeholder="t('remote.request.notePlaceholder')" maxlength="500" /></label>

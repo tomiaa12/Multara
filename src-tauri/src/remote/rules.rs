@@ -66,7 +66,7 @@ pub fn forbidden(ctx: &DeviceCtx, perm: Perm) -> RemoteError {
         ..RemoteError::new(
             "forbidden",
             tr!(
-                "没有「{perm}」权限（当前分组：{group}）",
+                "没有「{perm}」权限（当前角色：{group}）",
                 perm = perm.as_str(),
                 group = ctx.group.name
             ),
@@ -104,6 +104,15 @@ pub fn arg<'a>(args: &'a Value, path: &str) -> Option<&'a str> {
         .try_fold(args, |value, key| value.get(key))?
         .as_str()
         .filter(|value| !value.is_empty())
+}
+
+fn strings<'a>(args: &'a Value, key: &str) -> Vec<Option<&'a str>> {
+    args.get(key)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(Value::as_str)
+        .collect()
 }
 
 fn required<'a>(args: &'a Value, path: &str) -> Result<&'a str, RemoteError> {
@@ -412,6 +421,36 @@ pub fn authorize(db: &Connection, ctx: &DeviceCtx, cmd: &str, args: &Value) -> R
                 .try_for_each(|id| workspace(db, ctx, id, false, &[]))?;
             plan(Perm::FileRead, Post::None)
         }
+        "explorer_list_directory" | "explorer_stat" | "explorer_git_remote" => {
+            ws(false, &["path"])?;
+            plan(Perm::FileRead, Post::None)
+        }
+        "explorer_git_ignored" => {
+            workspace(db, ctx, required(args, "workspaceId")?, false, &strings(args, "paths"))?;
+            plan(Perm::FileRead, Post::None)
+        }
+        "explorer_create_entry" | "explorer_write_file" | "explorer_restore_entry" => {
+            let workspace_id = ws(true, &["path"])?;
+            on(plan(Perm::FileWrite, Post::None), "workspace", &workspace_id)
+        }
+        "explorer_delete_entries" => {
+            let workspace_id = required(args, "workspaceId")?;
+            workspace(db, ctx, workspace_id, true, &strings(args, "paths"))?;
+            on(plan(Perm::FileDelete, Post::None), "workspace", workspace_id)
+        }
+        // 来源为空表示主机本机的绝对路径（系统剪贴板、拖入），远程不允许。
+        "explorer_transfer_entries" => {
+            let moving = args.get("copy").and_then(Value::as_bool) != Some(true);
+            args.get("operations")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .try_for_each(|op| {
+                    workspace(db, ctx, required(op, "sourceWorkspaceId")?, moving, &[arg(op, "source")])?;
+                    workspace(db, ctx, required(op, "targetWorkspaceId")?, true, &[arg(op, "target")])
+                })?;
+            plan(Perm::FileWrite, Post::None)
+        }
         "write_workspace_file" | "create_workspace_file" | "create_workspace_directory" => {
             let workspace_id = ws(true, &["path"])?;
             on(plan(Perm::FileWrite, Post::None), "workspace", &workspace_id)
@@ -629,7 +668,7 @@ pub fn is_read(perm: Perm) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::remote::permission::Role;
+    use crate::remote::permission::{Role, ALL_PERMS};
     use serde_json::json;
 
     fn database(work_path: &str) -> Connection {
@@ -678,7 +717,8 @@ mod tests {
             group: store::Group {
                 id: "g".into(),
                 name: "g".into(),
-                role,
+                perms: ALL_PERMS.iter().copied().filter(|perm| role.allows(*perm)).collect(),
+                builtin: false,
                 all_projects: false,
                 all_agents: true,
                 share_in_group,
@@ -705,6 +745,34 @@ mod tests {
         for cmd in ["save_settings", "add_workspace", "save_automation", "read_external_file", "open_external_url"] {
             assert_eq!(code(authorize(&db, &owner, cmd, &json!({}))), "not_allowed", "{cmd}");
         }
+    }
+
+    #[test]
+    fn explorer_reads_and_writes_stay_inside_the_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = database(&dir.path().to_string_lossy());
+        let viewer = ctx(Role::Viewer, false);
+        let developer = ctx(Role::Developer, false);
+        let list = json!({ "workspaceId": "w1", "path": "src" });
+        assert_eq!(code(authorize(&db, &viewer, "explorer_list_directory", &list)), "ok");
+        assert_eq!(code(authorize(&db, &viewer, "explorer_git_ignored", &json!({ "workspaceId": "w1", "paths": ["a"] }))), "ok");
+        assert_eq!(code(authorize(&db, &viewer, "explorer_create_entry", &list)), "forbidden");
+        assert_eq!(code(authorize(&db, &developer, "explorer_create_entry", &list)), "ok");
+        assert_eq!(code(authorize(&db, &developer, "explorer_delete_entries", &json!({ "workspaceId": "w1", "paths": ["../x"] }))), "forbidden");
+        let from_host = json!({ "operations": [{ "source": "C:/secret", "targetWorkspaceId": "w1", "target": "a" }], "copy": true });
+        assert_eq!(code(authorize(&db, &developer, "explorer_transfer_entries", &from_host)), "bad_args");
+        assert_eq!(code(authorize(&db, &developer, "explorer_absolute_path", &list)), "not_allowed");
+    }
+
+    #[test]
+    fn custom_role_follows_its_own_permissions() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = database(&dir.path().to_string_lossy());
+        let mut custom = ctx(Role::Viewer, false);
+        custom.group.perms = vec![Perm::FileRead, Perm::Terminal];
+        assert_eq!(code(authorize(&db, &custom, "explorer_list_directory", &json!({ "workspaceId": "w1" }))), "ok");
+        assert_eq!(code(authorize(&db, &custom, "terminal_profiles", &json!({}))), "ok");
+        assert_eq!(code(authorize(&db, &custom, "bootstrap", &json!({}))), "forbidden");
     }
 
     #[test]
