@@ -465,6 +465,17 @@ function onTabsWheel(event: WheelEvent) {
   root.scrollLeft += event.deltaY;
 }
 
+function killTerminalTab(id: string, event?: Event) {
+  event?.preventDefault();
+  event?.stopPropagation();
+  emit("kill", id);
+}
+
+function onTabAuxClick(id: string, event: MouseEvent) {
+  if (event.button !== 1) return;
+  killTerminalTab(id, event);
+}
+
 function onTabClick(id: string) {
   if (suppressTabClick) {
     suppressTabClick = false;
@@ -733,6 +744,16 @@ function moveSuggestion(delta: number) {
   suggestIndex.value = (suggestIndex.value + delta + count) % count;
 }
 
+function restoreTerminalFocus(id: string) {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement) {
+    if (active.classList.contains("panel-resize-handle") || active.closest(".terminal-suggest")) {
+      active.blur();
+    }
+  }
+  void nextTick(() => hosts.get(id)?.term.focus());
+}
+
 function acceptSuggestion(id: string) {
   const pick = suggestions.value[suggestIndex.value];
   const typed = suggestTokenName.value;
@@ -741,6 +762,7 @@ function acceptSuggestion(id: string) {
   const session = props.sessions.find((item) => item.id === id);
   if (!session?.live) return;
   void backend.terminalWrite(id, suggestionInsertText(typed, pick, windows));
+  restoreTerminalFocus(id);
 }
 
 function onTerminalKey(id: string, event: KeyboardEvent) {
@@ -1379,52 +1401,6 @@ defineExpose({
       @pointerdown="onResize"
     />
     <header v-if="!fill" class="bottom-panel-bar">
-      <div
-        ref="tabsEl"
-        class="bottom-panel-tabs vs-scroll"
-        @wheel.ctrl.prevent
-        @dblclick="onTabsDblClick"
-        @contextmenu="openEmptyMenu"
-      >
-        <template v-for="session in sessions" :key="session.id">
-          <UiTooltip :content="tabTooltip(session)">
-            <button v-motion="{ enter: 'fade' }"
-              type="button"
-              class="bottom-panel-tab"
-              :class="{
-                active: session.id === activeId || visibleSessions.some((item) => item.id === session.id),
-                busy: session.busy,
-                error: session.exitCode,
-                [`color-${session.color}`]: session.color,
-              }"
-              :data-terminal-tab="session.id"
-              @pointerdown="onTabPointerDown(session.id, $event)"
-              @click="onTabClick(session.id)"
-              @dblclick.stop="onTabDblClick(session.id)"
-              @contextmenu="openTabMenu(session.id, $event)"
-            >
-              <Codicon :name="session.icon || 'terminal'" :size="14" :spin="session.busy" />
-              <span v-if="renameId !== session.id">{{ tabLabel(session) }}</span>
-              <input
-                v-else
-                ref="renameInput"
-                v-model="renameValue"
-                class="terminal-rename"
-                @click.stop
-                @keydown.enter.prevent="commitRename"
-                @keydown.escape.stop="renameId = ''"
-                @blur="commitRename"
-              />
-              <UiTooltip :content="t('terminal.kill')">
-                <i @click.stop="emit('kill', session.id)">
-                  <Codicon name="close" :size="12" />
-                </i>
-              </UiTooltip>
-            </button>
-          </UiTooltip>
-        </template>
-        <span v-if="!sessions.length" class="bottom-panel-empty">{{ t('terminal.label') }}</span>
-      </div>
       <div class="bottom-panel-actions">
         <UiTooltip :content="remote.lockTip('terminal') || newTitle"><button type="button" :disabled="remote.locked('terminal')" @click="onNewButton">
           <Codicon name="add" :size="16" />
@@ -1447,6 +1423,53 @@ defineExpose({
         <UiTooltip :content="t('terminal.hidePanel')"><button type="button" @click="emit('close')">
           <Codicon name="chevron-down" :size="16" />
         </button></UiTooltip>
+      </div>
+      <div
+        ref="tabsEl"
+        class="bottom-panel-tabs vs-scroll"
+        @wheel.ctrl.prevent
+        @dblclick="onTabsDblClick"
+        @contextmenu="openEmptyMenu"
+      >
+        <template v-for="session in sessions" :key="session.id">
+          <UiTooltip :content="tabTooltip(session)">
+            <button v-motion="{ enter: 'fade' }"
+              type="button"
+              class="bottom-panel-tab"
+              :class="{
+                active: session.id === activeId || visibleSessions.some((item) => item.id === session.id),
+                busy: session.busy,
+                error: session.exitCode,
+                [`color-${session.color}`]: session.color,
+              }"
+              :data-terminal-tab="session.id"
+              @pointerdown="onTabPointerDown(session.id, $event)"
+              @click="onTabClick(session.id)"
+              @auxclick="onTabAuxClick(session.id, $event)"
+              @dblclick.stop="onTabDblClick(session.id)"
+              @contextmenu="openTabMenu(session.id, $event)"
+            >
+              <Codicon :name="session.icon || 'terminal'" :size="14" :spin="session.busy" />
+              <span v-if="renameId !== session.id">{{ tabLabel(session) }}</span>
+              <input
+                v-else
+                ref="renameInput"
+                v-model="renameValue"
+                class="terminal-rename"
+                @click.stop
+                @keydown.enter.prevent="commitRename"
+                @keydown.escape.stop="renameId = ''"
+                @blur="commitRename"
+              />
+              <UiTooltip :content="t('terminal.kill')">
+                <i @click.stop="killTerminalTab(session.id, $event)">
+                  <Codicon name="close" :size="12" />
+                </i>
+              </UiTooltip>
+            </button>
+          </UiTooltip>
+        </template>
+        <span v-if="!sessions.length" class="bottom-panel-empty">{{ t('terminal.label') }}</span>
       </div>
     </header>
     <div ref="body" class="terminal-body" @pointerdown="onTerminalPointerDown" @wheel="onTerminalWheel">
