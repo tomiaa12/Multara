@@ -1,6 +1,31 @@
+import type { ChatMessage, ChatSession } from "../domain/types";
 import { removeStorage, writeStorage } from "../utils/safe-storage";
 
 const STORAGE_KEY = "multara.chat.openTabs";
+
+/** 是否发过用户消息；未加载消息时用 lastRunAt 推断。 */
+export function sessionHasSentMessage(
+  session: Pick<ChatSession, "lastRunAt">,
+  messages: ChatMessage[] | undefined,
+) {
+  const loaded = messages ?? [];
+  if (loaded.length) return loaded.some((item) => item.role === "user");
+  return Boolean(session.lastRunAt);
+}
+
+/** 打开的标签里第一个尚未发消息的会话，用于复用「新对话」。 */
+export function findOpenEmptyChatSession(
+  openedIds: string[],
+  sessionById: (sessionId: string) => ChatSession | undefined,
+  messagesFor: (sessionId: string) => ChatMessage[] | undefined,
+) {
+  for (const sessionId of openedIds) {
+    const session = sessionById(sessionId);
+    if (!session) continue;
+    if (!sessionHasSentMessage(session, messagesFor(sessionId))) return sessionId;
+  }
+  return "";
+}
 const ACTIVE_STORAGE_KEY = "multara.chat.activeTabs";
 const DISMISSED_PREFIX = "multara.chat.dismissedTabs";
 

@@ -41,6 +41,7 @@ import ChatSessionList, { type SessionListRow } from "./chat/ChatSessionList.vue
 import { bodyIsResizing } from "../editor/layout-pause";
 import { createDragFrame } from "../ui/drag-frame";
 import { clampSessionListWidth, latestActivity, sessionListLayout, type SessionListLayout } from "./chat/session-list";
+import { findOpenEmptyChatSession, sessionHasSentMessage } from "../stores/chat-open-tabs";
 import { loadSessionListPrefs, saveSessionListPrefs } from "../stores/chat-session-list";
 import { exportChatDiagnostics } from "./chat/export-session-diagnostics";
 import { openSessionRawData } from "./session-raw/raw-data-state";
@@ -688,6 +689,25 @@ async function createSession(options?: { copyDraft?: boolean }) {
   if (!targetOptions.value.length) return;
   const preferred = targetValue.value || preferredTargetValue();
   if (!preferred) return;
+  const sessionById = (id: string) => sessions.value.find((item) => item.id === id);
+  const reusableId = findOpenEmptyChatSession(
+    store.openedSessionIds(props.projectId),
+    sessionById,
+    (id) => store.messages[id],
+  );
+  if (reusableId) {
+    if (copyDraft) {
+      const sourceId = session.value?.id ?? "";
+      const nodes = currentComposerNodes();
+      if (sourceId) keepComposerDraft(sourceId, nodes);
+      keepComposerDraft(reusableId, nodes);
+    }
+    await selectSession(reusableId);
+    await nextTick();
+    scrollActiveTabIntoView();
+    composerInput.value?.focusEnd();
+    return;
+  }
   const created = await store.createChatSession(props.projectId, preferred, { activate: false });
   if (!created) return;
   if (copyDraft) {
@@ -893,7 +913,9 @@ const sessionListRows = computed<SessionListRow[]>(() => {
     }));
   }
   const opened = new Set(store.openedSessionIds(props.projectId));
-  return sessions.value.map((item) => ({
+  return sessions.value
+    .filter((item) => sessionHasSentMessage(item, store.messages[item.id]))
+    .map((item) => ({
     id: item.id,
     title: item.title,
     activityAt: latestActivity(item.updatedAt, item.createdAt, store.messages[item.id]?.at(-1)?.createdAt),
@@ -2045,7 +2067,12 @@ defineExpose({
                   @mousedown.middle.prevent
                   @contextmenu="openTabMenu(item.id, $event)"
                 >
-                  <MessageSquare :size="15" />
+                  <LoaderCircle
+                    v-if="!preview && store.sessionProcessing(item.id)"
+                    class="chat-session-tab-icon process-spinner"
+                    :size="15"
+                  />
+                  <MessageSquare v-else class="chat-session-tab-icon" :size="15" />
                   <span class="chat-session-tab-title">{{ item.title }}</span>
                   <UiTooltip :content="t('chat.closeTab')">
                     <span class="tab-close" @click="closeSessionTab(item.id, $event)">
