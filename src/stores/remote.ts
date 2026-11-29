@@ -13,11 +13,9 @@ import { remoteHostId } from "../services/remote-target";
 import { useAppStore } from "./app";
 
 const ONLINE: RemoteConnState = "online";
-const PENDING = "pending";
 /** 主机端：这些本机事件变化时重新统计待处理数。 */
 const HOST_PENDING_EVENTS = [
   "remote-approvals-changed",
-  "remote-requests-changed",
   "remote-pairing-request",
   "remote-pairing-changed",
 ];
@@ -27,14 +25,11 @@ export const useRemoteStore = defineStore("remote", () => {
   const isRemote = Boolean(hostId);
   const hosts = ref<RemoteHost[]>([]);
   const me = ref<RemoteHello | null>(null);
-  /** 主机端待处理的审批、权限申请、配对确认总数。 */
+  /** 主机端待处理的审批、配对确认总数。 */
   const pendingCount = ref(0);
 
   const currentHost = computed(() => hosts.value.find((host) => host.id === hostId) ?? null);
   const connState = computed<RemoteConnState>(() => currentHost.value?.status?.state ?? "connecting");
-
-  /** 申请权限弹窗：`null` 关闭；字符串为预选的权限（空串为未指定）。 */
-  const requesting = ref<string | null>(null);
 
   /** 只用于界面提示；真正的校验在主机端。 */
   function can(perm: RemotePerm) {
@@ -57,10 +52,6 @@ export const useRemoteStore = defineStore("remote", () => {
     return t("remote.lock.need", { perm: permLabel(perm), group: me.value?.group.name ?? "" });
   }
 
-  function openRequest(perm = "") {
-    requesting.value = perm;
-  }
-
   async function loadHosts() {
     hosts.value = await remote.listHosts().catch(() => hosts.value);
   }
@@ -68,18 +59,25 @@ export const useRemoteStore = defineStore("remote", () => {
   async function loadMe() {
     if (!hostId) return;
     me.value = await remote.hello(hostId).catch(() => me.value);
+    const name = me.value?.hostName?.trim();
+    const host = hosts.value.find((item) => item.id === hostId);
+    if (!name || !host) return;
+    // 旧配对可能把主机记成产品名 Multara；连上后换成对方电脑名。
+    await remote.syncHostName(hostId, name).catch(() => undefined);
+    if (/^multara$/i.test(host.name) || !host.name.trim() || host.name === host.address) {
+      host.name = name;
+    }
   }
 
-  /** 上次提醒时的审批 + 申请数；首次加载只记录不提醒。 */
+  /** 上次提醒时的审批数；首次加载只记录不提醒。 */
   let notifiedCount = -1;
   async function loadPending() {
     if (isRemote) return;
-    const [approvals, requests, pairings] = await Promise.all([
+    const [approvals, pairings] = await Promise.all([
       remote.listApprovals(true).catch(() => []),
-      remote.listRequests().catch(() => []),
       remote.pendingPairings().catch(() => []),
     ]);
-    const actionable = approvals.length + requests.filter((item) => item.status === PENDING).length;
+    const actionable = approvals.length;
     if (notifiedCount >= 0 && actionable > notifiedCount) {
       showToast(t("remote.pending.notify"), "warning");
       notifyDesktop(t("remote.title"), t("remote.pending.notify"));
@@ -125,12 +123,10 @@ export const useRemoteStore = defineStore("remote", () => {
     pendingCount,
     currentHost,
     connState,
-    requesting,
     can,
     pageVisible,
     locked,
     lockTip,
-    openRequest,
     loadHosts,
     loadMe,
     loadPending,

@@ -262,53 +262,6 @@ pub async fn remote_group_delete(id: String, app: AppHandle) -> Result<(), Strin
 }
 
 #[tauri::command]
-pub async fn remote_requests_list(app: AppHandle) -> Result<Vec<store::PermissionRequest>, String> {
-    off_main(app, |app| store::list_requests(&*app.state::<AppState>().lock_db()?, None)).await
-}
-
-/// 处理权限申请：`move` 把设备移到 `group_id`；`addProject` 把申请的需求加入设备当前分组；`reject` 拒绝。
-#[tauri::command]
-pub async fn remote_request_decide(
-    id: String,
-    action: String,
-    group_id: Option<String>,
-    app: AppHandle,
-) -> Result<(), String> {
-    off_main(app, move |app| {
-        let (request, affected) = {
-            let state = app.state::<AppState>();
-            let db = state.lock_db()?;
-            let request = store::get_request(&db, &id)?.ok_or_else(|| tr!("申请不存在"))?;
-            let device = store::get_device(&db, &request.device_id)?.ok_or_else(|| tr!("设备不存在"))?;
-            let affected = match action.as_str() {
-                "move" => {
-                    let target = group_id.as_deref().filter(|id| !id.is_empty()).ok_or_else(|| tr!("请选择角色"))?;
-                    store::update_device(&db, &device.id, &device.name, &device.owner_note, target)?;
-                    vec![device.id.clone()]
-                }
-                "addProject" => {
-                    let project_id = request.project_id.as_deref().ok_or_else(|| tr!("这个申请没有指定需求"))?;
-                    store::add_project_to_group(&db, &device.group_id, project_id)?;
-                    devices_in_group(&db, &device.group_id)
-                }
-                "reject" => Vec::new(),
-                _ => return Err(tr!("无效的操作")),
-            };
-            let status = if action == "reject" { "rejected" } else { "approved" };
-            store::set_request_status(&db, &id, status)?;
-            store::audit_device(&db, &device.id, "request_decided", None, None, "ok", serde_json::json!({ "action": action }));
-            (store::get_request(&db, &id)?.ok_or_else(|| tr!("申请不存在"))?, affected)
-        };
-        gateway::notify_request(&request.device_id, &request);
-        gateway::notify_permissions_changed(&affected);
-        let _ = app.emit(gateway::REQUESTS_CHANGED_EVENT, ());
-        let _ = app.emit(server::DEVICES_CHANGED_EVENT, ());
-        Ok(())
-    })
-    .await
-}
-
-#[tauri::command]
 pub async fn remote_approvals_list(pending_only: bool, app: AppHandle) -> Result<Vec<store::Approval>, String> {
     off_main(app, move |app| store::list_approvals(&*app.state::<AppState>().lock_db()?, pending_only)).await
 }
@@ -391,6 +344,14 @@ pub async fn remote_host_pair(
 ) -> Result<store::Host, String> {
     off_main(app, move |app| {
         let fingerprint = fingerprint.map(|value| value.trim().to_ascii_lowercase()).filter(|value| !value.is_empty());
+        let device_name = {
+            let trimmed = device_name.trim();
+            if trimmed.is_empty() {
+                identity::local_device_name()
+            } else {
+                trimmed.chars().take(64).collect()
+            }
+        };
         let host = client::pair(app, &address, port, &code, fingerprint, &device_name)?;
         client::connect(app, &host.id);
         Ok(host)
@@ -407,6 +368,12 @@ pub async fn remote_host_update(id: String, name: String, address: String, port:
         Ok(())
     })
     .await
+}
+
+/// 连接成功后把占位主机名换成对方电脑名；用户手动改过的名字不会动。
+#[tauri::command]
+pub async fn remote_host_sync_name(id: String, name: String, app: AppHandle) -> Result<(), String> {
+    off_main(app, move |app| store::sync_host_name(&*app.state::<AppState>().lock_db()?, &id, &name)).await
 }
 
 #[tauri::command]

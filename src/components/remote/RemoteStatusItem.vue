@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Lock, Server } from "@lucide/vue";
+import { Server } from "@lucide/vue";
 import { t } from "../../i18n";
-import { lastDenied } from "../../services/remote-invoke";
 import { useRemoteStore } from "../../stores/remote";
-import RemoteRequestDialog from "./RemoteRequestDialog.vue";
 import { connStateLabel } from "./remote-labels";
 
 const remote = useRemoteStore();
@@ -18,17 +16,9 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <template v-if="remote.isRemote">
-    <UiTooltip :content="lastDenied?.message ?? t('remote.request.title')">
-      <button type="button" class="statusbar-item" @click="remote.openRequest(lastDenied?.perm ?? '')">
-        <Lock :size="12" /> {{ t("remote.request.open") }}
-      </button>
-    </UiTooltip>
-    <span class="statusbar-item remote-status" :class="`is-${remote.connState}`">
-      <Server :size="12" /> {{ summary }}
-    </span>
-  </template>
-  <RemoteRequestDialog v-if="remote.requesting !== null" :perm="remote.requesting" @close="remote.requesting = null" />
+  <span v-if="remote.isRemote" class="statusbar-item remote-status" :class="`is-${remote.connState}`">
+    <Server :size="12" /> {{ summary }}
+  </span>
 </template>
 
 <style scoped>

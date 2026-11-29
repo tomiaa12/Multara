@@ -1,6 +1,6 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { reactive, shallowRef } from "vue";
+import { reactive } from "vue";
 import type { RemoteApproval, RemoteError, RemoteEventEnvelope } from "../domain/remote";
 import { showToast } from "../components/ui/toast";
 import { t } from "../i18n";
@@ -18,8 +18,6 @@ export type ApprovalWait = {
 
 /** 正在等主机端审批的操作，全局等待条显示。 */
 export const approvalWaits = reactive<ApprovalWait[]>([]);
-/** 最近一次因权限不足被拒的请求，状态栏据此提供申请入口。 */
-export const lastDenied = shallowRef<RemoteError | null>(null);
 const toastedPerms = new Set<string>();
 
 export class RemoteCallError extends Error {
@@ -83,7 +81,6 @@ async function approveAndRetry<T>(hostId: string, cmd: string, args?: Record<str
 }
 
 function noteDenied(error: RemoteError) {
-  lastDenied.value = error;
   const perm = error.perm ?? error.code;
   if (toastedPerms.has(perm)) return;
   toastedPerms.add(perm);

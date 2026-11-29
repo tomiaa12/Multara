@@ -8,7 +8,7 @@ use super::{
     frame::{Frame, RemoteError},
     identity, ipc,
     pairing,
-    permission::{DeviceCtx, ALL_PERMS},
+    permission::DeviceCtx,
     rules::{self, arg, Exec},
     send,
     server::{self, Conn},
@@ -18,16 +18,13 @@ use crate::database::AppState;
 
 const APPROVAL_TTL_MINUTES: i64 = 5;
 pub const APPROVALS_CHANGED_EVENT: &str = "remote-approvals-changed";
-pub const REQUESTS_CHANGED_EVENT: &str = "remote-requests-changed";
 
 fn internal(error: impl ToString) -> RemoteError {
     RemoteError::new("internal", error.to_string())
 }
 
 fn host_name() -> String {
-    std::env::var("COMPUTERNAME")
-        .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "Multara".to_string())
+    identity::local_device_name()
 }
 
 pub fn handle(
@@ -154,7 +151,17 @@ fn pair(app: &AppHandle, conn: &Arc<Conn>, args: &Value) -> Result<Value, Remote
         return Err(RemoteError::new("paired", tr!("设备已经配对过")));
     }
     let identity = identity::load_or_create(&server::app_data(app).map_err(internal)?).map_err(internal)?;
-    let device_name = arg(args, "deviceName").unwrap_or("Multara").trim().chars().take(64).collect::<String>();
+    let device_name = arg(args, "deviceName")
+        .unwrap_or_default()
+        .trim()
+        .chars()
+        .take(64)
+        .collect::<String>();
+    let device_name = if device_name.is_empty() {
+        tr!("未命名设备")
+    } else {
+        device_name
+    };
     let audit_pair = |outcome: &str, error: &str| {
         if let Ok(db) = app.state::<AppState>().lock_db() {
             store::insert_audit(
@@ -217,32 +224,6 @@ fn remote_command(app: &AppHandle, ctx: &DeviceCtx, command: &str, args: &Value)
     let db = state.lock_db().map_err(internal)?;
     match command {
         "hello" => Ok(hello(ctx)),
-        "request_permission" => {
-            let permission = arg(args, "permission")
-                .filter(|name| ALL_PERMS.iter().any(|perm| perm.as_str() == *name) || *name == "project")
-                .ok_or_else(|| RemoteError::new("bad_args", tr!("申请的权限无效")))?;
-            let project_id = arg(args, "projectId");
-            let note = arg(args, "note").unwrap_or_default().chars().take(500).collect::<String>();
-            let request = store::insert_request(&db, &ctx.device.id, permission, project_id, &note).map_err(internal)?;
-            audit(&db, ctx, "remote.request_permission", None, "pending", json!({ "permission": permission }));
-            let _ = app.emit(REQUESTS_CHANGED_EVENT, ());
-            serde_json::to_value(request).map_err(internal)
-        }
-        "cancel_request" => {
-            let id = arg(args, "id").unwrap_or_default();
-            let owned = store::get_request(&db, id)
-                .map_err(internal)?
-                .is_some_and(|request| request.device_id == ctx.device.id);
-            if !owned {
-                return Err(RemoteError::new("not_found", tr!("申请不存在")));
-            }
-            store::set_request_status(&db, id, "cancelled").map_err(|error| RemoteError::new("failed", error))?;
-            let _ = app.emit(REQUESTS_CHANGED_EVENT, ());
-            Ok(Value::Null)
-        }
-        "list_my_requests" => {
-            serde_json::to_value(store::list_requests(&db, Some(&ctx.device.id)).map_err(internal)?).map_err(internal)
-        }
         "request_approval" => {
             let cmd = arg(args, "cmd").ok_or_else(|| RemoteError::new("bad_args", tr!("缺少参数：cmd")))?;
             let call_args = args.get("args").cloned().unwrap_or_default();
@@ -306,14 +287,4 @@ pub fn notify_permissions_changed(device_ids: &[String]) {
             },
         );
     }
-}
-
-pub fn notify_request(device_id: &str, request: &store::PermissionRequest) {
-    server::push_to_device(
-        device_id,
-        Frame::Evt {
-            event: "remote-request-updated".into(),
-            payload: serde_json::to_value(request).unwrap_or_default(),
-        },
-    );
 }

@@ -12,7 +12,6 @@ import type {
   RemoteHostStatus,
   RemotePairingCode,
   RemotePendingPairing,
-  RemotePermissionRequest,
 } from "../domain/remote";
 
 // ---------- 主机端（本机） ----------
@@ -41,10 +40,6 @@ export const listGroups = () => invoke<RemoteGroup[]>("remote_groups_list");
 export const saveGroup = (group: RemoteGroup) => invoke<RemoteGroup>("remote_group_save", { group });
 export const deleteGroup = (id: string) => invoke<void>("remote_group_delete", { id });
 
-export const listRequests = () => invoke<RemotePermissionRequest[]>("remote_requests_list");
-export const decideRequest = (id: string, action: "move" | "addProject" | "reject", groupId?: string) =>
-  invoke<void>("remote_request_decide", { id, action, groupId: groupId ?? null });
-
 export const listApprovals = (pendingOnly: boolean) => invoke<RemoteApproval[]>("remote_approvals_list", { pendingOnly });
 export const decideApproval = (id: string, approve: boolean) => invoke<void>("remote_approval_decide", { id, approve });
 
@@ -58,6 +53,7 @@ export const pairHost = (input: { address: string; port: number; code: string; f
   invoke<RemoteHost>("remote_host_pair", input);
 export const updateHost = (input: { id: string; name: string; address: string; port: number }) =>
   invoke<void>("remote_host_update", input);
+export const syncHostName = (id: string, name: string) => invoke<void>("remote_host_sync_name", { id, name });
 export const removeHost = (id: string) => invoke<void>("remote_host_remove", { id });
 export const connectHost = (id: string) => invoke<void>("remote_host_connect", { id });
 export const disconnectHost = (id: string) => invoke<void>("remote_host_disconnect", { id });
@@ -65,7 +61,3 @@ export const disconnectHost = (id: string) => invoke<void>("remote_host_disconne
 // ---------- 控制端发往远程主机 ----------
 
 export const hello = (hostId: string) => remoteInvoke<RemoteHello>(hostId, "remote.hello");
-export const requestPermission = (hostId: string, input: { permission: string; projectId?: string | null; note: string }) =>
-  remoteInvoke<RemotePermissionRequest>(hostId, "remote.request_permission", input);
-export const cancelRequest = (hostId: string, id: string) => remoteInvoke<void>(hostId, "remote.cancel_request", { id });
-export const listMyRequests = (hostId: string) => remoteInvoke<RemotePermissionRequest[]>(hostId, "remote.list_my_requests");

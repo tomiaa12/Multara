@@ -33,6 +33,38 @@ const PAIR_REQUEST_ID: u64 = 1;
 type Stream = StreamOwned<ClientConnection, TcpStream>;
 type Reply = Result<Value, RemoteError>;
 
+/// 把系统连接错误收成用户能看懂的一句话，避免「无法连接…积极拒绝…os error」叠在一起。
+fn connect_error(error: impl std::fmt::Display) -> String {
+    let text = error.to_string();
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("10061")
+        || lower.contains("connection refused")
+        || text.contains("积极拒绝")
+        || text.contains("積極拒絕")
+    {
+        return tr!("主机没有开启远程访问，或地址、端口不对");
+    }
+    if lower.contains("10060")
+        || lower.contains("timed out")
+        || lower.contains("timeout")
+        || text.contains("超时")
+        || text.contains("逾時")
+    {
+        return tr!("连接超时，请确认主机在线且网络可达");
+    }
+    if lower.contains("11001")
+        || lower.contains("nodename nor servname")
+        || lower.contains("name or service not known")
+        || lower.contains("failed to lookup")
+    {
+        return tr!("无法解析主机地址");
+    }
+    if lower.contains("network is unreachable") || lower.contains("no route to host") || lower.contains("10051") {
+        return tr!("网络不可达，请检查网络或地址");
+    }
+    tr!("无法连接主机")
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ConnState {
@@ -285,21 +317,20 @@ fn open(
     let (config, seen) = tls::client_config(&identity, expected_fingerprint)?;
     let target = (address.trim(), port)
         .to_socket_addrs()
-        .map_err(|error| error.to_string())?
+        .map_err(|_| tr!("无法解析主机地址"))?
         .next()
         .ok_or_else(|| tr!("无法解析主机地址"))?;
-    let mut tcp = TcpStream::connect_timeout(&target, CONNECT_TIMEOUT)
-        .map_err(|error| tr!("无法连接主机：{error}", error = error))?;
+    let mut tcp = TcpStream::connect_timeout(&target, CONNECT_TIMEOUT).map_err(connect_error)?;
     tcp.set_nodelay(true).ok();
-    tcp.set_read_timeout(Some(CONNECT_TIMEOUT)).map_err(|error| error.to_string())?;
-    tcp.set_write_timeout(Some(frame::WRITE_TIMEOUT)).map_err(|error| error.to_string())?;
-    let mut tls = ClientConnection::new(config, tls::server_name()).map_err(|error| error.to_string())?;
+    tcp.set_read_timeout(Some(CONNECT_TIMEOUT)).map_err(|_| tr!("连接超时"))?;
+    tcp.set_write_timeout(Some(frame::WRITE_TIMEOUT)).map_err(|_| tr!("连接超时"))?;
+    let mut tls = ClientConnection::new(config, tls::server_name()).map_err(|_| tr!("无法建立安全连接"))?;
     while tls.is_handshaking() {
         tls.complete_io(&mut tcp).map_err(|error| {
             if pinned && error.to_string().contains("fingerprint mismatch") {
                 tr!("主机身份已变化，可能被冒充；如确认主机重装过，请删除后重新配对")
             } else {
-                tr!("TLS 握手失败：{error}", error = error)
+                tr!("无法建立安全连接")
             }
         })?;
     }

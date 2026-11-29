@@ -584,6 +584,30 @@ pub fn touch_host(db: &Connection, id: &str) {
     );
 }
 
+/// 仅当本地还在用占位名（产品名 / 空 / 地址）时，换成主机回报的电脑名。
+pub fn sync_host_name(db: &Connection, id: &str, name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Ok(());
+    }
+    let Some(host) = get_host(db, id)? else {
+        return Ok(());
+    };
+    let current = host.name.trim();
+    let placeholder = current.is_empty()
+        || current.eq_ignore_ascii_case("multara")
+        || current == host.address;
+    if !placeholder {
+        return Ok(());
+    }
+    db.execute(
+        "UPDATE remote_hosts SET name=?2 WHERE id=?1",
+        params![id, name.chars().take(64).collect::<String>()],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
 pub fn delete_host(db: &Connection, id: &str) -> Result<(), String> {
     db.execute("DELETE FROM remote_hosts WHERE id=?1", [id])
         .map_err(err)?;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { ArrowRightLeft, KeyRound, Plug, Plus, Server, Unplug, X } from "@lucide/vue";
+import { ArrowRightLeft, Plug, Plus, Server, Unplug, X } from "@lucide/vue";
 import type { RemoteHost } from "../../domain/remote";
 import { connStateLabel, formatFingerprint } from "../../components/remote/remote-labels";
 import { confirmDialog } from "../../components/ui/confirm-dialog";
@@ -49,7 +49,6 @@ onMounted(() => void remote.loadHosts());
 <template>
   <div class="remote-toolbar">
     <UiButton variant="primary" @click="adding = true"><Plus :size="16" /> {{ t("remote.hosts.add") }}</UiButton>
-    <UiButton v-if="remote.isRemote" @click="remote.openRequest()"><KeyRound :size="16" /> {{ t("remote.request.open") }}</UiButton>
   </div>
   <p v-if="error" class="form-error">{{ error }}</p>
   <section v-if="!remote.hosts.length" class="panel placeholder">

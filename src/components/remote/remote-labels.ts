@@ -9,10 +9,6 @@ export function permLabel(perm?: string | null) {
   return perm ? t(`remote.perm.${perm}`) : "";
 }
 
-export function requestStatusLabel(status: string) {
-  return t(`remote.requestStatus.${status}`);
-}
-
 export function approvalStatusLabel(status: string) {
   return t(`remote.approvalStatus.${status}`);
 }

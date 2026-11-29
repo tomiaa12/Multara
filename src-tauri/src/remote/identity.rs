@@ -79,3 +79,36 @@ fn restrict_permissions(path: &Path) {
 /// Windows 上应用数据目录本身只有当前用户可写，这里不额外改 ACL。
 #[cfg(not(unix))]
 fn restrict_permissions(_path: &Path) {}
+
+/// 本机对外显示的名字：电脑名。配对、主机列表都用它，不用产品名。
+pub fn local_device_name() -> String {
+    system_computer_name()
+        .or_else(|| env_computer_name())
+        .unwrap_or_else(|| tr!("本机"))
+}
+
+fn env_computer_name() -> Option<String> {
+    ["COMPUTERNAME", "HOSTNAME", "NAME"]
+        .iter()
+        .find_map(|key| std::env::var(key).ok())
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+}
+
+#[cfg(windows)]
+fn system_computer_name() -> Option<String> {
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    use winreg::RegKey;
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let key = hklm
+        .open_subkey(r"SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName")
+        .ok()?;
+    let name: String = key.get_value("ComputerName").ok()?;
+    let name = name.trim().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+#[cfg(not(windows))]
+fn system_computer_name() -> Option<String> {
+    None
+}
