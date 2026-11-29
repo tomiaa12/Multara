@@ -13,6 +13,7 @@ import {
   shellFailed,
   shellResultText,
   toolCallLabel,
+  processFoldCollapsed,
   workFoldLabel,
   type TimelineBlock,
 } from "./timeline-display";
@@ -472,6 +473,15 @@ describe("shell card visibility", () => {
       use,
       result: { ...use, eventType: "tool_result", status: "ok", output: JSON.stringify({ exitCode: 0, stdout: "ok" }) },
     })).toBe(false);
+  });
+});
+
+describe("processFoldCollapsed", () => {
+  test("folds completed runs but keeps user-stopped runs expanded", () => {
+    expect(processFoldCollapsed({ running: false, blockCount: 2, runStatus: "completed" })).toBe(true);
+    expect(processFoldCollapsed({ running: false, blockCount: 2, runStatus: "stopped" })).toBe(false);
+    expect(processFoldCollapsed({ running: true, blockCount: 2, runStatus: "running" })).toBe(false);
+    expect(processFoldCollapsed({ running: false, depth: 1, blockCount: 2, runStatus: "completed" })).toBe(false);
   });
 });
 

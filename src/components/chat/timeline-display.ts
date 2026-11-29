@@ -1,4 +1,4 @@
-import type { TimelineItem } from "../../domain/types";
+import type { RunStatus, TimelineItem } from "../../domain/types";
 import { resolveLocale, translate, type MessageKey } from "../../i18n";
 
 export type ToolKind =
@@ -463,6 +463,19 @@ export function workFoldLabel(elapsedMs?: number | null, language?: string): str
   if (elapsedMs == null) return translate("chat.worked", language);
   const seconds = Math.max(1, Math.round(elapsedMs / 1000));
   return translate("chat.workedFor", language, { time: formatLiveElapsed(seconds, language) });
+}
+
+/** 根级过程区：自然结束后收成「工作了 N」，用户主动停止则保持与运行中相同的展开流。 */
+export function processFoldCollapsed(input: {
+  running: boolean;
+  depth?: number;
+  blockCount: number;
+  runStatus?: RunStatus | null;
+}): boolean {
+  if (input.running || input.depth) return false;
+  if (input.blockCount <= 0) return false;
+  if (input.runStatus === "stopped") return false;
+  return true;
 }
 
 export function formatLiveElapsed(seconds: number, language?: string): string {

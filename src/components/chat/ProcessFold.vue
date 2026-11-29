@@ -13,7 +13,7 @@ import ModeTransitionRow from "./ModeTransitionRow.vue";
 import ThinkingLine from "./ThinkingLine.vue";
 import TodoProgressCard from "./TodoProgressCard.vue";
 import ToolCallRow from "./ToolCallRow.vue";
-import { groupTimeline, workFoldLabel, type TimelineBlock } from "./timeline-display";
+import { groupTimeline, processFoldCollapsed, workFoldLabel, type TimelineBlock } from "./timeline-display";
 import { subAgentTallyLabel } from "./subagent-display";
 
 const props = defineProps<{
@@ -34,7 +34,13 @@ const blocks = computed(() => props.blocks ?? groupTimeline(props.items ?? []));
 const childDepth = computed(() => (props.depth ?? 0) + 1);
 // 折叠态默认不渲染几百上千行的工具明细，展开时再挂载。
 const opened = ref(false);
-const collapsed = computed(() => !props.running && blocks.value.length > 0 && !props.depth);
+const runStatus = computed(() => (props.runId ? store.runStates[props.runId]?.status : undefined));
+const collapsed = computed(() => processFoldCollapsed({
+  running: Boolean(props.running),
+  depth: props.depth,
+  blockCount: blocks.value.length,
+  runStatus: runStatus.value,
+}));
 const foldLabel = computed(() =>
   [
     workFoldLabel(props.elapsedMs, store.data?.settings.language),
