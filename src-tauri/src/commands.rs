@@ -3291,9 +3291,6 @@ fn save_settings_rows(
             "permissionMode",
             "dictationEnabled",
             "dictationLanguage",
-            "genuiEnabled",
-            "canvasesEnabled",
-            "mcpAppsEnabled",
         ]
         .contains(&key.as_str())
         {
@@ -7585,16 +7582,6 @@ fn validate_settings(settings: &HashMap<String, String>) -> Result<(), String> {
     {
         return Err(tr!("无效的文件图标主题"));
     }
-    if ["genuiEnabled", "canvasesEnabled", "mcpAppsEnabled"]
-        .iter()
-        .any(|key| {
-            settings
-                .get(*key)
-                .is_some_and(|value| !["true", "false"].contains(&value.as_str()))
-        })
-    {
-        return Err(tr!("无效的生成式界面设置"));
-    }
     if let Some(value) = settings.get("explorerSettings") {
         let valid = value.len() <= 64 * 1024
             && serde_json::from_str::<serde_json::Value>(value)
@@ -7782,9 +7769,9 @@ pub(crate) fn expand_user_path(value: &str) -> Option<PathBuf> {
     Some(PathBuf::from(value))
 }
 
-/// 实验功能「生成式界面」：决定简报里的 multara-ui 速查段和 multara-ui skill 是否出现。
-pub(crate) fn genui_enabled(db: &Connection) -> bool {
-    setting_value(db, "genuiEnabled", "true") == "true"
+/// 生成式界面已正式发布，不再读 app_settings。
+pub(crate) fn genui_enabled(_db: &Connection) -> bool {
+    true
 }
 
 pub(crate) fn setting_value(db: &Connection, key: &str, default: &str) -> String {
