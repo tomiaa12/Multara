@@ -13,6 +13,7 @@ import { defaultGroupId, isGroupSelectable, pendingSource } from "./pending-sour
 import { deviceOriginLabel } from "./remote-labels";
 
 const REMOTE_ADMIN = "remoteAdmin";
+const HTTP = "http";
 
 /** 主机本机与 remoteAdmin 远程设备共用：数据源在本机命令与 remote.* 之间切换。 */
 const source = pendingSource();
@@ -79,8 +80,15 @@ onBeforeUnmount(() => stops.forEach((stop) => stop()));
       <div class="modal-body">
         <p class="remote-meta">
           <strong>{{ deviceOriginLabel(current.kind, current.userAgent) }}</strong>
+          <span
+            v-if="current.transport === HTTP"
+            class="ds-badge"
+            data-tone="warning"
+            :title="t('remote.device.httpWarn')"
+          >{{ current.transport.toUpperCase() }}</span>
           <br />
           {{ t("remote.pairing.from", { address: current.address }) }}
+          <small v-if="current.network" class="remote-muted">{{ current.network }}</small>
           <br />
           {{ t("remote.pairing.fingerprint") }} <code>{{ current.fingerprintShort }}</code>
         </p>

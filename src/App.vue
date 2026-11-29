@@ -803,7 +803,7 @@ onBeforeUnmount(() => {
         <RemoteStatusItem />
       </div>
     </footer>
-    <RemotePairingDialog v-if="!remote.isRemote" />
+    <RemotePairingDialog v-if="remote.can('remoteAdmin')" />
     <RemoteApprovalWait />
     <EditorLanguagePicker
       v-if="languagePickerOpen && languageAnchor"

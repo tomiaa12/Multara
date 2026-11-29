@@ -193,6 +193,7 @@ fn pair(app: &AppHandle, conn: &Arc<Conn>, args: &Value) -> Result<Value, Remote
         address: &conn.address,
         kind: store::DEVICE_KIND_APP,
         user_agent: "",
+        transport: conn.transport,
     };
     let device = pairing::await_confirmation(app, &request).map_err(|denied| {
         let error = denied.message();

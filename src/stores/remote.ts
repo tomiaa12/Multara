@@ -1,6 +1,8 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { RemoteConnState, RemoteHello, RemoteHost, RemoteHostConnStatus, RemotePage, RemotePerm } from "../domain/remote";
+import { pendingSource } from "../components/remote/pending-source";
+import { adminActionMessage, type RemoteAdminActionEvent } from "../components/remote/remote-admin-toast";
 import { permLabel } from "../components/remote/remote-labels";
 import { showToast } from "../components/ui/toast";
 import { onAppEvent, onLocalEvent } from "../dev/dev-events";
@@ -18,7 +20,9 @@ const WEB_CONN_STATES: Partial<Record<WebTransportState, RemoteConnState>> = {
   connecting: "connecting",
   idle: "connecting",
 };
-/** 主机端：这些本机事件变化时重新统计待处理数。 */
+const REMOTE_ADMIN = "remoteAdmin";
+const ADMIN_ACTION_EVENT = "remote-admin-action";
+/** 主机端：这些本机事件变化时重新统计待处理数；远程管理设备收到的是主机转发的同名事件。 */
 const HOST_PENDING_EVENTS = [
   "remote-approvals-changed",
   "remote-pairing-request",
@@ -86,11 +90,13 @@ export const useRemoteStore = defineStore("remote", () => {
 
   /** 上次提醒时的审批数；首次加载只记录不提醒。 */
   let notifiedCount = -1;
+  /** 本机主机，或带 remoteAdmin 的远程设备才有待处理事项。 */
   async function loadPending() {
-    if (isRemote) return;
+    if (!can(REMOTE_ADMIN)) return;
+    const source = pendingSource(me.value?.device.id);
     const [approvals, pairings] = await Promise.all([
-      remote.listApprovals(true).catch(() => []),
-      remote.pendingPairings().catch(() => []),
+      source.approvals().catch(() => []),
+      source.pairings().catch(() => []),
     ]);
     const actionable = approvals.length;
     if (notifiedCount >= 0 && actionable > notifiedCount) {
@@ -110,7 +116,20 @@ export const useRemoteStore = defineStore("remote", () => {
     // 断线期间主机上的变化用现有加载逻辑整页补齐。
     if (wasOnline) window.location.reload();
     wasOnline = true;
-    void loadMe();
+    void loadMe().then(loadPending);
+  }
+
+  /** 待处理数随事件刷新；事件只推给本机或带 remoteAdmin 的设备，其余设备收不到也不会请求。 */
+  function watchPending() {
+    for (const event of HOST_PENDING_EVENTS) void onAppEvent(event, () => void loadPending());
+  }
+
+  /** 主机本机：远程管理设备处理了配对、审批或权限申请时弹提示。 */
+  function watchAdminActions() {
+    void onAppEvent<RemoteAdminActionEvent>(ADMIN_ACTION_EVENT, ({ payload }) => {
+      const message = adminActionMessage(payload);
+      if (message) showToast(message, "info");
+    });
   }
 
   function watchHostData() {
@@ -127,18 +146,22 @@ export const useRemoteStore = defineStore("remote", () => {
     if (webClient) {
       await loadMe();
       watchHostData();
+      watchPending();
+      void loadPending();
       // 断线期间分组或权限可能变了；数据补齐由 app store 处理
-      void onAppEvent(RECONNECTED_EVENT, () => void loadMe());
+      void onAppEvent(RECONNECTED_EVENT, () => void loadMe().then(loadPending));
       return;
     }
-    await Promise.all([loadHosts(), loadMe(), loadPending()]);
+    await Promise.all([loadHosts(), loadMe()]);
+    await loadPending();
     wasOnline = connState.value === ONLINE;
     void onLocalEvent<RemoteHostConnStatus>("remote-host-status", ({ payload }) => onHostStatus(payload));
+    watchPending();
     if (isRemote) {
       watchHostData();
       return;
     }
-    for (const event of HOST_PENDING_EVENTS) void onAppEvent(event, () => void loadPending());
+    watchAdminActions();
   }
 
   return {

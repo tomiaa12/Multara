@@ -100,6 +100,8 @@ export type RemotePendingPairing = {
   address: string;
   kind: RemoteDeviceKind;
   userAgent: string;
+  transport?: RemoteTransportKind | null;
+  network?: string | null;
 };
 
 /** `remote.groups_brief`：远程确认配对时可选的角色；含 remoteAdmin 的角色远程不可选。 */

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 /**
  * 事件统一走 onAppEvent / onLocalEvent，网页设备才能收到主机推送。
- * 只有事件路由本身和尚未迁移的远程页可以直接 listen。
+ * 只有事件路由本身和尚未迁移的文件可以直接 listen。
  */
 const ALLOWED = [
   "dev/dev-events.ts",
@@ -13,7 +13,6 @@ const ALLOWED = [
   "dev/invokeWorker.ts",
   "App.vue",
 ];
-const ALLOWED_PREFIXES = ["views/remote/"];
 
 const SRC = join(__dirname);
 const SOURCE_FILE = /\.(ts|vue)$/;
@@ -31,7 +30,7 @@ describe("@tauri-apps/api/event listen 白名单", () => {
   it("只有事件路由与白名单文件直接 listen", () => {
     const offenders = walk(SRC)
       .map((path) => relative(SRC, path).split(sep).join("/"))
-      .filter((file) => !ALLOWED.includes(file) && !ALLOWED_PREFIXES.some((prefix) => file.startsWith(prefix)))
+      .filter((file) => !ALLOWED.includes(file))
       .filter((file) => LISTEN_IMPORT.test(readFileSync(join(SRC, file), "utf8")));
     expect(offenders).toEqual([]);
   });

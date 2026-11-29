@@ -47,6 +47,10 @@ pub struct PendingPairing {
     /// `store::DEVICE_KIND_APP` / `store::DEVICE_KIND_WEB`
     pub kind: String,
     pub user_agent: String,
+    /// `server::TRANSPORT_*`，确认框据此标出明文 HTTP
+    pub transport: String,
+    /// 来源地址命中的已知网段
+    pub network: Option<String>,
 }
 
 /// 等待主机确认的一次配对。
@@ -56,6 +60,7 @@ pub struct PairingRequest<'a> {
     pub address: &'a str,
     pub kind: &'a str,
     pub user_agent: &'a str,
+    pub transport: &'a str,
 }
 
 /// 配对没有被放行的原因。
@@ -235,6 +240,13 @@ pub fn verify(
     .map_err(|error| error.message())
 }
 
+fn request_network(app: &AppHandle, address: &str) -> Option<String> {
+    let ip = address.parse::<std::net::SocketAddr>().ok()?.ip();
+    let state = app.state::<crate::database::AppState>();
+    let db = state.lock_db().ok()?;
+    super::network::check(&db, ip).1
+}
+
 /// 配对码校验通过后：在主机界面弹出确认（在线的远程管理设备经事件转发也会收到），
 /// 阻塞等待决定或超时。
 pub fn await_confirmation(app: &AppHandle, request: &PairingRequest<'_>) -> Result<store::Device, Denied> {
@@ -248,6 +260,8 @@ pub fn await_confirmation(app: &AppHandle, request: &PairingRequest<'_>) -> Resu
         address: request.address.to_string(),
         kind: request.kind.to_string(),
         user_agent: request.user_agent.to_string(),
+        transport: request.transport.to_string(),
+        network: request_network(app, request.address),
     };
     pending().insert(
         id.clone(),

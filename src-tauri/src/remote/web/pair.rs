@@ -83,6 +83,7 @@ pub fn handle(ctx: &WebCtx, request: &Request, peer: SocketAddr) -> Response {
             address: &address,
             kind: store::DEVICE_KIND_WEB,
             user_agent: &user_agent,
+            transport: if ctx.https { server::TRANSPORT_HTTPS } else { server::TRANSPORT_HTTP },
         },
     );
     match confirmed {
