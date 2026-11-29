@@ -427,17 +427,28 @@ function removeChipNode(chip: HTMLElement) {
   const spacer = chip.nextSibling;
   const anchor = chip.previousSibling;
   const parent = chip.parentNode;
-  if (isSpacerText(spacer)) spacer.remove();
   unmountChip(chip);
-  chip.remove();
   const selection = window.getSelection();
-  if (!selection || !parent) return;
+  if (!selection) return;
   const range = document.createRange();
-  if (anchor?.isConnected && anchor.parentNode === parent) range.setStartAfter(anchor);
-  else range.setStart(parent, 0);
-  range.collapse(true);
+  if (isSpacerText(spacer)) {
+    range.setStartBefore(chip);
+    range.setEndAfter(spacer);
+  } else {
+    range.selectNode(chip);
+  }
   selection.removeAllRanges();
   selection.addRange(range);
+  if (document.execCommand("delete", false)) return;
+  if (isSpacerText(spacer) && spacer.isConnected) spacer.remove();
+  if (chip.isConnected) chip.remove();
+  if (!parent) return;
+  const caret = document.createRange();
+  if (anchor?.isConnected && anchor.parentNode === parent) caret.setStartAfter(anchor);
+  else caret.setStart(parent, 0);
+  caret.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(caret);
 }
 
 function deleteChipForKey(key: "Backspace" | "Delete") {
@@ -453,7 +464,7 @@ function deleteChipForKey(key: "Backspace" | "Delete") {
     );
     if (!chips.length) return false;
     for (const chip of chips) unmountChip(chip);
-    range.deleteContents();
+    if (!document.execCommand("delete", false)) range.deleteContents();
     return true;
   }
 
