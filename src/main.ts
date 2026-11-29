@@ -1,6 +1,8 @@
+import "./web/crypto-compat";
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import App from "./App.vue";
+import { installViewport } from "./ui/viewport";
 
 function isEditableTarget(target: EventTarget | null) {
   return (
@@ -94,6 +96,8 @@ try {
 } catch {
   applyThemeSetting("system");
 }
+
+installViewport();
 
 if (import.meta.env.DEV) {
   void import("./e2e/devBridge");
