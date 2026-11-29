@@ -50,6 +50,7 @@ import {
   terminalSessions,
 } from "../../stores/terminal-sessions";
 import { readProjectTerminalOpen, writeProjectTerminalOpen } from "../../stores/terminal-layout";
+import { resolveTerminalRevealTab } from "../../stores/terminal-reveal";
 import { inboxBrowserLinks } from "./inbox-browser-links";
 import { placeEditorTab } from "./editor-tabs";
 import InboxBrowser from "./InboxBrowser.vue";
@@ -722,24 +723,15 @@ function onBrowserReveal() {
 function onTerminalReveal() {
   const request = store.terminalReveal;
   if (!request) return;
+  const workspaceIds = new Set(props.workspaces.map((item) => item.id));
+  const tab = resolveTerminalRevealTab(sessions.value, workspaceIds, request);
+  if (!tab) return;
   if (request.workspaceId && props.workspaces.some((item) => item.id === request.workspaceId)) {
     emit("pick-workspace", request.workspaceId);
   }
   terminalOpen.value = true;
+  activeTerminalSessionId.value = tab.id;
   writeLayout();
-  if (request.terminalId && sessions.value.some((item) => item.id === request.terminalId)) {
-    activeTerminalSessionId.value = request.terminalId;
-    return;
-  }
-  const current = props.workspaces.find((item) => item.id === (request.workspaceId || props.workspaceId))
-    ?? workspace.value;
-  if (!current) return;
-  void ensureWorkspaceTerminal({
-    workspaceId: current.id,
-    cwd: current.workPath || current.sourcePath,
-    title: current.name,
-    projectId: current.projectId,
-  });
 }
 
 async function openGitList() {

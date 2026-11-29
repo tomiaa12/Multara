@@ -1,0 +1,48 @@
+// @vitest-environment node
+import { describe, expect, test } from "vitest";
+import type { TerminalTab } from "../components/workbench/TerminalPanel.vue";
+import { resolveTerminalRevealTab } from "./terminal-reveal";
+
+function tab(partial: Partial<TerminalTab> & Pick<TerminalTab, "id" | "workspaceId">): TerminalTab {
+  return {
+    title: "终端",
+    cwd: "/repo",
+    live: true,
+    pending: false,
+    message: "",
+    groupId: partial.id,
+    ...partial,
+  };
+}
+
+describe("resolveTerminalRevealTab", () => {
+  const workspaces = new Set(["ws-a"]);
+
+  test("returns undefined when reveal has no matching session", () => {
+    expect(
+      resolveTerminalRevealTab([], workspaces, { workspaceId: "ws-a", terminalId: "t-missing" }),
+    ).toBeUndefined();
+  });
+
+  test("resolves by terminal id in visible workspace", () => {
+    const hit = tab({ id: "t1", workspaceId: "ws-a" });
+    expect(
+      resolveTerminalRevealTab([hit], workspaces, { terminalId: "t1" }),
+    ).toBe(hit);
+  });
+
+  test("ignores sessions outside visible workspaces", () => {
+    const other = tab({ id: "t2", workspaceId: "ws-other" });
+    expect(
+      resolveTerminalRevealTab([other], workspaces, { terminalId: "t2" }),
+    ).toBeUndefined();
+  });
+
+  test("falls back to live workspace terminal when only workspaceId is set", () => {
+    const live = tab({ id: "t-live", workspaceId: "ws-a" });
+    const offline = tab({ id: "t-off", workspaceId: "ws-a", live: false });
+    expect(
+      resolveTerminalRevealTab([offline, live], workspaces, { workspaceId: "ws-a" }),
+    ).toBe(live);
+  });
+});

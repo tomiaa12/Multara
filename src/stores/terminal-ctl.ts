@@ -2,6 +2,7 @@ import { onAppEvent, pushDevEvent } from "../dev/dev-events";
 import * as backend from "../services/backend";
 import { useAppStore } from "./app";
 import { trackTerminal } from "./running-terminals";
+import type { TerminalTab } from "../components/workbench/TerminalPanel.vue";
 import {
   ensureWorkspaceTerminal,
   liveTerminalForWorkspace,
@@ -43,6 +44,12 @@ function showTerminalInBrowser(tab: ShownTerminal) {
   pushDevEvent("terminal-shown", tab);
 }
 
+function revealIntegratedTerminal(tab: Pick<TerminalTab, "id" | "workspaceId"> | undefined) {
+  if (!tab?.id || !tab.workspaceId) return;
+  if (!terminalSessions.value.some((item) => item.id === tab.id)) return;
+  useAppStore().revealTerminal(tab.workspaceId, tab.id);
+}
+
 function adoptShownTerminal(tab: ShownTerminal) {
   if (!tab?.id || !tab.workspaceId) return;
   if (!terminalSessions.value.some((item) => item.id === tab.id)) {
@@ -67,7 +74,7 @@ function adoptShownTerminal(tab: ShownTerminal) {
     }
   }
   selectTerminalSession(tab.id);
-  useAppStore().revealTerminal(tab.workspaceId, tab.id);
+  revealIntegratedTerminal({ id: tab.id, workspaceId: tab.workspaceId });
 }
 
 /** 监听控制通道发来的 terminal-ctl，在集成终端里开面板 / 跑命令。 */
@@ -95,8 +102,8 @@ async function handleTerminalCtl(payload: TerminalCtlPayload): Promise<TerminalC
       }
       await backend.terminalWrite(id, payload.text ?? "");
       selectTerminalSession(id);
-      useAppStore().revealTerminal(undefined, id);
       const tab = terminalSessions.value.find((item) => item.id === id);
+      revealIntegratedTerminal(tab);
       if (tab) {
         showTerminalInBrowser({
           id: tab.id,
@@ -117,11 +124,11 @@ async function handleTerminalCtl(payload: TerminalCtlPayload): Promise<TerminalC
         }
         selectTerminalSession(id);
         const tab = terminalSessions.value.find((item) => item.id === id);
-        useAppStore().revealTerminal(tab?.workspaceId, id);
+        revealIntegratedTerminal(tab);
         return { ok: true, value: { id, cwd: tab?.cwd, title: tab?.title } };
       }
       const opened = await openOrReuse(payload);
-      useAppStore().revealTerminal(opened.workspaceId, opened.id);
+      revealIntegratedTerminal(opened);
       return {
         ok: true,
         value: { id: opened.id, cwd: opened.cwd, title: opened.title },
@@ -129,7 +136,7 @@ async function handleTerminalCtl(payload: TerminalCtlPayload): Promise<TerminalC
     }
 
     const opened = await openOrReuse(payload);
-    useAppStore().revealTerminal(opened.workspaceId, opened.id);
+    revealIntegratedTerminal(opened);
     showTerminalInBrowser({
       id: opened.id,
       workspaceId: opened.workspaceId,

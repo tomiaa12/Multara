@@ -184,6 +184,7 @@ import InboxBrowser from "../views/inbox/InboxBrowser.vue";
 import { forgetTerminal, runningTerminals, terminalFocus, trackTerminal } from "../stores/running-terminals";
 import { activeTerminalSessionId, terminalSessions } from "../stores/terminal-sessions";
 import { readProjectTerminalOpen, writeProjectTerminalOpen } from "../stores/terminal-layout";
+import { resolveTerminalRevealTab } from "../stores/terminal-reveal";
 import { useAppStore } from "../stores/app";
 import { useRemoteStore } from "../stores/remote";
 import { gateMenuItems, type MenuGate } from "./remote/remote-gate";
@@ -4096,17 +4097,10 @@ watch(() => store.terminalReveal?.nonce, () => {
   if (props.preview) return;
   const request = store.terminalReveal;
   if (!request) return;
-  const byId = request.terminalId
-    ? terminalTabs.value.find((item) => item.id === request.terminalId)
-    : undefined;
-  const byWorkspace = request.workspaceId
-    ? terminalTabs.value.find((item) => item.workspaceId === request.workspaceId && item.live && !item.pending)
-      ?? terminalTabs.value.find((item) => item.workspaceId === request.workspaceId)
-    : undefined;
-  const tab = byId ?? byWorkspace;
-  if (tab && !workspaces.value.some((workspace) => workspace.id === tab.workspaceId)) return;
-  terminalOpen.value = true;
+  const workspaceIds = new Set(workspaces.value.map((item) => item.id));
+  const tab = resolveTerminalRevealTab(terminalTabs.value, workspaceIds, request);
   if (!tab) return;
+  terminalOpen.value = true;
   activeTerminalId.value = tab.id;
   if (tab.pending) void materializeTerminal(tab);
   else void nextTick(() => terminalPanel.value?.focus());
