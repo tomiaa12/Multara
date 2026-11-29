@@ -38,6 +38,7 @@ import {
   openAssignmentAssigneeIds,
 } from "./chat/message-speaker";
 import ChatSessionList, { type SessionListRow } from "./chat/ChatSessionList.vue";
+import { bodyIsResizing } from "../editor/layout-pause";
 import { createDragFrame } from "../ui/drag-frame";
 import { clampSessionListWidth, latestActivity, sessionListLayout, type SessionListLayout } from "./chat/session-list";
 import { loadSessionListPrefs, saveSessionListPrefs } from "../stores/chat-session-list";
@@ -60,9 +61,7 @@ import * as explorerBackend from "../services/explorer-backend";
 import {
   afterProgrammaticStick,
   listIsAtBottom,
-  pinLastExchangeToTop as pinExchange,
   stickListToBottom,
-  syncStickyExchangeMinHeight,
   syncStickyUserTurnPush,
 } from "./chat/chat-scroll";
 import { scrollListToMessage } from "./chat/scroll-to-message";
@@ -1410,10 +1409,6 @@ function removeAttachment(path: string) {
 let suppressScrollFollow = false;
 /** 取消上一次 smooth 滚底的 scrollend / 超时监听。 */
 let cancelStickFollowRelease: (() => void) | null = null;
-/** 粘性置顶进行中：挡住并发 scrollToBottom / ResizeObserver，避免先顶后底闪动。 */
-let pinStickLock = false;
-let messageListResize: ResizeObserver | null = null;
-
 function syncUserTurnPush() {
   const element = messageList.value;
   if (!element) return;
@@ -1440,16 +1435,14 @@ function rememberSessionScroll(sessionId: string | undefined) {
 function scheduleStickToBottom(behavior: ScrollBehavior = "auto") {
   const run = () => {
     const element = messageList.value;
-    if (!element || !followBottom.value || pinStickLock) return;
+    if (!element || !followBottom.value) return;
     cancelStickFollowRelease?.();
     suppressScrollFollow = true;
-    // 粘性提问开启时先保证末轮一屏高，再贴底，否则短气泡会被甩到输入框上方
-    if (props.stickyUserTurn) syncStickyExchangeMinHeight(element, true);
     stickListToBottom(element, behavior);
     cancelStickFollowRelease = afterProgrammaticStick(element, behavior, () => {
       cancelStickFollowRelease = null;
       // smooth 结束后再 snap 一次，吃掉动画期间异步撑高的内容
-      if (followBottom.value && !pinStickLock) stickListToBottom(element, "auto");
+      if (followBottom.value) stickListToBottom(element, "auto");
       syncUserTurnPush();
       suppressScrollFollow = false;
     });
@@ -1502,53 +1495,6 @@ function revealTranscript(sessionId: string | undefined) {
 function scrollToBottom(behavior: ScrollBehavior = "smooth") {
   followBottom.value = true;
   scheduleStickToBottom(behavior);
-}
-
-/** 发送后把最新一轮顶到视口顶部，配合末轮撑满与 .user-turn sticky。 */
-function pinLastExchangeToTop() {
-  const list = messageList.value;
-  if (!list) {
-    scrollToBottom("auto");
-    return;
-  }
-  followBottom.value = true;
-  pinStickLock = true;
-  suppressScrollFollow = true;
-  const pin = () => {
-    const last = syncStickyExchangeMinHeight(list, props.stickyUserTurn);
-    if (!last) {
-      stickListToBottom(list, "auto");
-      return;
-    }
-    pinExchange(list, last);
-  };
-  pin();
-  // 等布局把 min-height 算进 scrollHeight 后再贴一次；期间 pinStickLock 挡住并发贴底
-  requestAnimationFrame(() => {
-    pin();
-    requestAnimationFrame(() => {
-      pinStickLock = false;
-      suppressScrollFollow = false;
-      followBottom.value = true;
-      syncUserTurnPush();
-    });
-  });
-}
-
-function bindMessageListResize() {
-  messageListResize?.disconnect();
-  messageListResize = null;
-  const element = messageList.value;
-  if (!element || typeof ResizeObserver === "undefined") return;
-  messageListResize = new ResizeObserver(() => {
-    if (followBottom.value && !pinStickLock) {
-      if (props.stickyUserTurn) syncStickyExchangeMinHeight(element, true);
-      stickListToBottom(element, "auto");
-    }
-    syncUserTurnPush();
-  });
-  // 观察子节点高度：Markdown / 卡片异步撑高时继续贴底（观察列表自身不会因 scrollHeight 变化触发）。
-  for (const child of element.children) messageListResize.observe(child);
 }
 
 async function startReaskFromMessage(
@@ -1718,8 +1664,7 @@ watch(
     ) {
       followBottom.value = true;
       void nextTick(() => {
-        if (props.stickyUserTurn) pinLastExchangeToTop();
-        else scrollToBottom("auto");
+        scrollToBottom("auto");
       });
       return;
     }
@@ -1727,7 +1672,7 @@ watch(
     // 跟随时内容猛增也继续贴底；不要 applySessionScroll 恢复到旧的半程位置
     //（收件箱发送后曾因此跳回前几个回答）。
     // 流式输出时每个片段都会走到这里，smooth 动画会被反复重启并连带强制布局。
-    // 新提问靠末轮 min-height:100% + sticky，贴底后提问停在视口顶，回答在下方展开。
+    // 新提问靠末轮 flex 撑满一屏 + sticky，贴底后提问停在视口顶，回答在下方展开。
     scrollToBottom(sessionProcessing.value ? "auto" : "smooth");
   },
 );
@@ -1831,6 +1776,7 @@ onMounted(() => {
   if (chatRoot.value) {
     // 隐藏着的气泡实例宽度是 0，会停在抽屉模式且抽屉关着，不会和工作台的列表抢
     panelResize = new ResizeObserver(([entry]) => {
+      if (bodyIsResizing()) return;
       const width = Math.round(entry.contentRect.width);
       if (width === panelWidth.value) return;
       panelWidth.value = width;
@@ -1839,7 +1785,6 @@ onMounted(() => {
   }
   void nextTick(() => {
     sessionTabs.value?.addEventListener("wheel", onTabsWheel, { passive: false });
-    bindMessageListResize();
     if (session.value?.id) revealTranscript(session.value.id);
   });
 });
@@ -1940,19 +1885,11 @@ function closeCanvasModalInstance() {
   canvasModal.value = null;
   if (target) void canvas.close(target.sessionId, target.instanceId);
 }
-watch(messageList, () => bindMessageListResize());
-watch(
-  () => [visibleGroups.value.length, sessionMessages.value.length, showWorking.value] as const,
-  () => {
-    void nextTick(() => bindMessageListResize());
-  },
-);
 watch(
   () => props.stickyUserTurn,
   (enabled) => {
     const list = messageList.value;
     if (!list) return;
-    syncStickyExchangeMinHeight(list, enabled);
     if (enabled && followBottom.value) scheduleStickToBottom("auto");
     else syncStickyUserTurnPush(list, enabled);
   },
@@ -1971,8 +1908,6 @@ onBeforeUnmount(() => {
   window.removeEventListener(BROWSER_ATTACH_IMAGE, onBrowserAttachImage);
   cancelStickFollowRelease?.();
   cancelStickFollowRelease = null;
-  messageListResize?.disconnect();
-  messageListResize = null;
   panelResize?.disconnect();
   panelResize = null;
   window.clearInterval(liveTimer);

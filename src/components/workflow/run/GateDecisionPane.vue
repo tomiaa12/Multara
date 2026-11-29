@@ -356,4 +356,14 @@ function openDiff(projectId: string) {
   flex-wrap: wrap;
   gap: var(--spacing-2);
 }
+/* 手机上决定按钮常驻可见，滚长正文时不用翻回底部 */
+:where(:root[data-size="compact"]) .gate-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0 calc(var(--spacing-3) * -1) calc(var(--spacing-3) * -1);
+  padding: var(--spacing-2) var(--spacing-3) calc(var(--spacing-2) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--color-warning-border);
+  background: linear-gradient(var(--color-warning-subtle), var(--color-warning-subtle)), var(--color-surface);
+}
 </style>

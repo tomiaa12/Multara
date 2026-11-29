@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import WorkflowRunBar from "../components/workflow/WorkflowRunBar.vue";
 import { isWorkflowRunSession } from "../domain/workflow";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onDeactivated, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ArrowLeft, ListTodo } from "@lucide/vue";
+import { ArrowLeft, ListTodo, SlidersHorizontal } from "@lucide/vue";
+import { LIST_DETAIL_MODE, useListDetail } from "../ui/list-detail";
+import { SHELL_APPBAR_ACTIONS_ID } from "../components/shell/shell";
+import { useAppBarActions } from "./use-appbar-actions";
 import type { EditorSelectionContext } from "../domain/types";
 import ChatComposer from "../components/chat/ChatComposer.vue";
 import {
@@ -26,7 +29,25 @@ const contexts = ref<EditorSelectionContext[]>([]);
 const descriptionNodes = ref<ComposerNode[]>([{ type: "text", value: "" }]);
 const descriptionKey = ref(0);
 const stage = ref({ content: false, width: 0, terminal: false });
-const rail = ref<{ openWorkspaceFile: (workspaceId: string, path: string, startLine?: number) => void } | null>(null);
+const rail = ref<{
+  openWorkspaceFile: (workspaceId: string, path: string, startLine?: number) => void;
+  openDetails: () => void;
+  closeStage: () => Promise<boolean>;
+} | null>(null);
+/** 右侧工具面板（含任务属性）当作「详情」：并排级别内联，单栏级别为覆盖抽屉，系统返回关闭 */
+const STAGE_PANE_ID = "stage";
+const stagePane = computed<string | null>({
+  get: () => (stage.value.content ? STAGE_PANE_ID : null),
+  set: (value) => {
+    if (!value) void rail.value?.closeStage();
+  },
+});
+const { mode: paneMode } = useListDetail(stagePane);
+// keep-alive 离开页面时抽屉的返回记录还在栈里，下一次系统返回会被它吃掉，所以离开就收起
+onDeactivated(() => {
+  if (paneMode.value === LIST_DETAIL_MODE.detail) stagePane.value = null;
+});
+const showAppBarActions = useAppBarActions();
 const activity = ref<InstanceType<typeof TaskActivity> | null>(null);
 
 const task = computed(() => store.data?.tasks.find((item) => item.id === route.params.taskId));
@@ -149,9 +170,14 @@ async function saveTitle() {
   <div
     v-if="task"
     class="inbox-page task-detail-page"
-    :class="{ 'has-stage': stage.content, 'has-terminal': stage.terminal }"
+    :class="{ 'has-stage': stage.content, 'has-terminal': stage.terminal, 'is-stage-drawer': paneMode !== LIST_DETAIL_MODE.split }"
     :style="stageStyle"
   >
+    <Teleport v-if="showAppBarActions" defer :to="`#${SHELL_APPBAR_ACTIONS_ID}`">
+      <button type="button" class="shell-appbar-icon" :aria-label="t('tasks.propertiesPanel')" @click="rail?.openDetails()">
+        <SlidersHorizontal :size="18" />
+      </button>
+    </Teleport>
     <section class="inbox-detail chat-surface">
       <div class="task-issue">
         <div class="task-issue-body side-closed">

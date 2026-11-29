@@ -20,8 +20,6 @@ import { feishuRecipients, formatAgentPrompt, parseUserPromptNodes, visiblePromp
 import { externalPathChip, workspacePathChip } from "../components/chat/composer-path-chips";
 import {
   listIsAtBottom,
-  pinLastExchangeToTop,
-  syncStickyExchangeMinHeight,
   syncStickyUserTurnPush,
 } from "../components/chat/chat-scroll";
 import { scrollListToMessage } from "../components/chat/scroll-to-message";
@@ -645,16 +643,7 @@ function pinDockedLastExchange(force = false) {
   if (!list || !selfScroll.value) return;
   if (!force && !followBottom.value) return;
   suppressScrollFollow = true;
-  if (props.thread) {
-    const last = syncStickyExchangeMinHeight(list, true);
-    if (!last) {
-      list.scrollTop = list.scrollHeight;
-    } else {
-      pinLastExchangeToTop(list, last);
-    }
-  } else {
-    list.scrollTop = list.scrollHeight;
-  }
+  list.scrollTop = list.scrollHeight;
   syncUserTurnPush(logEl.value ?? list);
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
@@ -692,8 +681,6 @@ function revealDockedScroll(options: {
   }
   if (options.force) followBottom.value = true;
   if (!followBottom.value) {
-    // 仍刷新末轮 min-height，但不改 scrollTop，避免上滚阅读时被拽走
-    if (props.thread) syncStickyExchangeMinHeight(list, true);
     syncUserTurnPush(logEl.value ?? list);
     return;
   }

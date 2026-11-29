@@ -9,6 +9,7 @@ import { settleDiffEditor } from "../../editor/monaco-settle";
 import { applyMonacoTheme } from "../../editor/monaco-workspace";
 import { languageFromFilePath } from "../../monaco-language";
 import { monaco, monacoLanguageId } from "../../monaco";
+import { MEDIUM_MIN_WIDTH } from "../../ui/viewport";
 
 export type MultiDiffPoolFile = {
   diffId: string;
@@ -19,7 +20,8 @@ export type MultiDiffPoolFile = {
   binary: boolean;
 };
 
-const SIDE_BY_SIDE_BREAKPOINT = 560;
+/** 编辑器宽度不到中等级别下限就改用行内 Diff，与 viewport.ts 同源 */
+const SIDE_BY_SIDE_BREAKPOINT = MEDIUM_MIN_WIDTH;
 const AUTO_HEIGHT_MIN = 80;
 
 function nextFrame() {

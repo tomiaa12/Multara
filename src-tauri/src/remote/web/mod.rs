@@ -2,6 +2,8 @@
 //! 设备、权限、审计与 Multara 控制端共用 `remote_devices` / `server::CONNS` / `gateway`。
 
 mod assets;
+#[cfg(debug_assertions)]
+mod dev_proxy;
 mod http;
 mod pair;
 mod server;

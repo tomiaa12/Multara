@@ -2,7 +2,9 @@
  * 看板卡片拖拽：用指针事件实现，不用 HTML5 拖放。
  * Tauri 开着 dragDropEnabled（接系统文件拖入）时，WebView 里的 HTML5 dragover / drop 不可靠，
  * 卡片拖不到别的列。文件树拖拽同理，见 components/chat/workspace-file-drag.ts。
+ * 触屏：传 startDelayMs，按住满时长才开始拖，之前的移动交给浏览器滚动（看板横滚 / 列内竖滚）。
  */
+import { LONG_PRESS_MOVE_TOLERANCE_PX } from "../ui/long-press";
 
 export const TASK_DRAG_START_DISTANCE = 5;
 const EDGE_SIZE = 56;
@@ -61,6 +63,11 @@ export interface TaskCardDragHandlers {
   onCancel: () => void;
 }
 
+export interface TaskCardDragOptions {
+  /** 按住满这么久才开始拖；期间手指移动超过长按容差视为滚动，放弃这次拖动 */
+  startDelayMs?: number;
+}
+
 /**
  * 从卡片 pointerdown 开始跟踪；移动超过阈值才算拖动，否则松手照常触发 click。
  * 返回 true 表示已接管这次按下。
@@ -70,12 +77,15 @@ export function beginTaskCardDrag(
   taskId: string,
   board: HTMLElement | null,
   handlers: TaskCardDragHandlers,
+  { startDelayMs = 0 }: TaskCardDragOptions = {},
 ): boolean {
   if (event.button !== 0 || activeSession) return false;
   const card = event.currentTarget as HTMLElement | null;
   if (!card) return false;
   const rect = card.getBoundingClientRect();
   const session: Session = {
+    delayed: startDelayMs > 0,
+    delayTimer: 0,
     taskId,
     card,
     board,
@@ -92,18 +102,37 @@ export function beginTaskCardDrag(
     ghost: null,
     frame: 0,
   };
-  try {
-    card.setPointerCapture(event.pointerId);
-  } catch {
-    return false;
-  }
+  // 延迟启动时先不抓指针，浏览器才能照常滚动；到时再抓
+  if (!session.delayed && !capture(session)) return false;
   activeSession = session;
   card.addEventListener("pointermove", onMove);
   card.addEventListener("pointerup", onUp);
   card.addEventListener("pointercancel", onCancel);
   card.addEventListener("lostpointercapture", onCancel);
   window.addEventListener("keydown", onKeydown, true);
+  if (session.delayed) {
+    window.addEventListener("touchmove", blockTouchScroll, { passive: false });
+    session.delayTimer = window.setTimeout(() => {
+      if (activeSession !== session) return;
+      capture(session);
+      start(session);
+    }, startDelayMs);
+  }
   return true;
+}
+
+function capture(session: Session) {
+  try {
+    session.card.setPointerCapture(session.pointerId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 拖动开始后不让浏览器把同一次触摸当成滚动（滚动开始会派发 pointercancel 打断拖动） */
+function blockTouchScroll(event: TouchEvent) {
+  if (activeSession?.started) event.preventDefault();
 }
 
 export function cancelTaskCardDrag() {
@@ -115,6 +144,8 @@ export function cancelTaskCardDrag() {
 }
 
 interface Session {
+  delayed: boolean;
+  delayTimer: number;
   taskId: string;
   card: HTMLElement;
   board: HTMLElement | null;
@@ -182,7 +213,11 @@ function onMove(event: PointerEvent) {
   session.y = event.clientY;
   if (session.started) return;
   const distance = Math.hypot(event.clientX - session.startX, event.clientY - session.startY);
-  if (distance >= TASK_DRAG_START_DISTANCE) start(session);
+  if (!session.delayed) {
+    if (distance >= TASK_DRAG_START_DISTANCE) start(session);
+    return;
+  }
+  if (distance > LONG_PRESS_MOVE_TOLERANCE_PX) end(session);
 }
 
 function onUp(event: PointerEvent) {
@@ -210,6 +245,8 @@ function onKeydown(event: KeyboardEvent) {
 function end(session: Session) {
   activeSession = null;
   cancelAnimationFrame(session.frame);
+  window.clearTimeout(session.delayTimer);
+  window.removeEventListener("touchmove", blockTouchScroll);
   const { card } = session;
   card.removeEventListener("pointermove", onMove);
   card.removeEventListener("pointerup", onUp);

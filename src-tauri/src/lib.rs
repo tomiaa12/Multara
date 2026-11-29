@@ -76,6 +76,8 @@ mod macos_menu;
 pub mod win_shutdown;
 #[cfg(windows)]
 mod win_taskbar_icon;
+#[cfg(windows)]
+mod win_resize;
 
 use channel::feishu_send::{list_feishu_contacts, resend_feishu_send};
 use commands::{
@@ -237,12 +239,22 @@ fn reveal_main_window(app: &tauri::App, theme_setting: Option<&str>) -> tauri::R
     window.show()?;
     #[cfg(windows)]
     win_taskbar_icon::apply(&window);
+    #[cfg(windows)]
+    win_resize::hold_webview_until_resize_ends(&window);
     let _ = window.set_focus();
     Ok(())
 }
 
 /// 插件默认只在进程 Exit 时写盘；`tauri:dev` 热重载会直接杀掉进程，位置大小就丢了。
 /// 移动 / 缩放后防抖落盘，关闭前再写一次。
+#[tauri::command]
+fn open_devtools(window: tauri::WebviewWindow) {
+    #[cfg(debug_assertions)]
+    window.open_devtools();
+    #[cfg(not(debug_assertions))]
+    let _ = window;
+}
+
 fn persist_main_window_state(window: &tauri::WebviewWindow) {
     let app = window.app_handle().clone();
     let scheduled = Arc::new(AtomicBool::new(false));
@@ -342,6 +354,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            open_devtools,
             bootstrap,
             sync_app_locale,
             workflow::commands::list_workflows,

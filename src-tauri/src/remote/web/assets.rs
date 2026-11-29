@@ -1,7 +1,7 @@
+#![cfg_attr(debug_assertions, allow(dead_code))]
 //! 静态资源：经 `AppHandle::asset_resolver()` 读取打包进二进制的前端。
 //!
-//! debug 构建（未启用 `custom-protocol`，即 `tauri dev` / 直接 `cargo build`）下 Tauri 不嵌入资源，
-//! `asset_resolver` 自己回落读取 `frontendDist`（项目根 `dist/`），需要先 `pnpm build`。
+//! 正式包把前端嵌进二进制，由这里读出。开发时网页访问不走这里，改向本机 Vite（1420）取同一份页面。
 //! release 下找不到的路径 Tauri 会回落 index.html，这里按 MIME 识别出来再决定 404 还是 SPA 回落。
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -34,7 +34,7 @@ pub fn normalize_path(raw: &str) -> Option<String> {
     Some(format!("/{}", segments.join("/")))
 }
 
-fn percent_decode(value: &str) -> Option<String> {
+pub(super) fn percent_decode(value: &str) -> Option<String> {
     let bytes = value.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;

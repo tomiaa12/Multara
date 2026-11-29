@@ -2,13 +2,10 @@
 import { describe, expect, test, vi } from "vitest";
 import {
   afterProgrammaticStick,
-  listContentHeight,
   listIsAtBottom,
-  pinLastExchangeToTop,
   SMOOTH_SCROLL_FOLLOW_SUPPRESS_MS,
   stickListToBottom,
   stickyUserTurnPushOffsets,
-  syncStickyExchangeMinHeight,
   syncStickyUserTurnPush,
   userTurnCoversAnswer,
 } from "./chat-scroll";
@@ -37,48 +34,6 @@ describe("listIsAtBottom", () => {
     list.scrollTop = 0;
     stickListToBottom(list);
     expect(list.scrollTop).toBe(420);
-  });
-});
-
-describe("syncStickyExchangeMinHeight", () => {
-  test("only the last exchange gets the content-box height", () => {
-    const list = document.createElement("div");
-    Object.defineProperty(list, "clientHeight", { value: 480 });
-    list.style.paddingTop = "16px";
-    list.style.paddingBottom = "16px";
-    const first = document.createElement("section");
-    first.className = "message-exchange";
-    first.style.minHeight = "480px";
-    const last = document.createElement("section");
-    last.className = "message-exchange";
-    list.append(first, last);
-    document.body.append(list);
-
-    expect(listContentHeight(list)).toBe(448);
-    expect(syncStickyExchangeMinHeight(list, true)).toBe(last);
-    expect(first.style.minHeight).toBe("");
-    expect(last.style.minHeight).toBe("448px");
-
-    syncStickyExchangeMinHeight(list, false);
-    expect(last.style.minHeight).toBe("");
-    list.remove();
-  });
-});
-
-describe("pinLastExchangeToTop", () => {
-  test("only sticks to bottom without delta overscroll", () => {
-    const list = document.createElement("div");
-    Object.defineProperties(list, {
-      scrollHeight: { value: 900, configurable: true },
-      clientHeight: { value: 400 },
-    });
-    list.scrollTop = 100;
-    const last = document.createElement("section");
-    // 即使 last 视觉上高于视口，也不再减 scrollTop
-    last.getBoundingClientRect = () => ({ top: 40, bottom: 440, left: 0, right: 0, width: 0, height: 400 }) as DOMRect;
-    list.getBoundingClientRect = () => ({ top: 100, bottom: 500, left: 0, right: 0, width: 0, height: 400 }) as DOMRect;
-    pinLastExchangeToTop(list, last);
-    expect(list.scrollTop).toBe(900);
   });
 });
 

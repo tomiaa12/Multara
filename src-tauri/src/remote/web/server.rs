@@ -16,10 +16,11 @@ use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use tauri::{Emitter, Manager};
 
 use super::{
-    assets,
     http::{self, Request, Response, STATUS_FORBIDDEN, STATUS_METHOD_NOT_ALLOWED, STATUS_MISDIRECTED, STATUS_NOT_FOUND, STATUS_UNAVAILABLE},
     pair, session, socket, WebCtx,
 };
+#[cfg(not(debug_assertions))]
+use super::assets;
 use crate::database::AppState;
 use crate::remote::{frame, network};
 
@@ -216,7 +217,17 @@ fn route(ctx: &WebCtx, request: &Request, host: &str, peer: SocketAddr) -> Respo
             }
         }
         _ if path.starts_with(API_PREFIX) => Response::status(STATUS_NOT_FOUND),
-        _ if is_read => assets::serve(ctx, path),
+        _ if is_read => frontend(ctx, request),
         _ => Response::status(STATUS_METHOD_NOT_ALLOWED),
     }
+}
+
+#[cfg(debug_assertions)]
+fn frontend(_ctx: &WebCtx, request: &Request) -> Response {
+    super::dev_proxy::forward(&request.target)
+}
+
+#[cfg(not(debug_assertions))]
+fn frontend(ctx: &WebCtx, request: &Request) -> Response {
+    assets::serve(ctx, &request.path)
 }

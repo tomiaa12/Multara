@@ -1356,6 +1356,7 @@ onBeforeUnmount(() => {
 
 defineExpose({
   focus: () => fitVisible(true),
+  fit: () => scheduleFit(false),
   write: writeText,
   clear: () => hosts.get(props.activeId)?.term.clear(),
   search: () => hosts.get(props.activeId)?.search,

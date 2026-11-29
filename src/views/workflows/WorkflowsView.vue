@@ -9,6 +9,7 @@ import { useRemoteStore } from "../../stores/remote";
 import { runStatusLabel, runStatusTone } from "../../components/workflow/run/run-format";
 import { useWorkflowsStore } from "../../stores/workflows";
 import * as backend from "../../services/backend";
+import { importWorkflowFromBrowser, usesBrowserFileIo } from "./workflow-web-io";
 import { t } from "../../i18n";
 import type { WorkflowSummary } from "../../domain/workflow";
 
@@ -105,16 +106,12 @@ async function create() {
 async function importFlow() {
   error.value = "";
   try {
-    const created = backend.hasBackend()
-      ? await (async () => {
+    const created = usesBrowserFileIo()
+      ? await importWorkflowFromBrowser()
+      : await (async () => {
           const path = await backend.pickWorkflowImportFile();
           if (!path) return null;
           return backend.importWorkflow(path);
-        })()
-      : await (async () => {
-          const text = await backend.pickWorkflowJsonText();
-          if (!text) return null;
-          return backend.importWorkflowText(text);
         })();
     if (!created) return;
     await router.push(`/workflows/${created.id}`);

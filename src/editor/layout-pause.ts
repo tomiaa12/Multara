@@ -1,6 +1,6 @@
 const RESIZE_CLASSES = ["is-resizing-panels", "is-resizing-row", "is-resizing-panes"];
 
-function isResizing() {
+export function bodyIsResizing() {
   return RESIZE_CLASSES.some((name) => document.body.classList.contains(name));
 }
 
@@ -16,7 +16,7 @@ type LayoutEditor = {
 export function pauseEditorLayoutWhileResizing(editor: LayoutEditor) {
   let paused = false;
   const sync = () => {
-    const resizing = isResizing();
+    const resizing = bodyIsResizing();
     if (resizing === paused) return;
     paused = resizing;
     editor.updateOptions({ automaticLayout: !resizing });

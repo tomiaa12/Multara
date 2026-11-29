@@ -29,6 +29,7 @@ function clientPointInRange(range: Range, x: number, y: number) {
 document.addEventListener(
   "mousedown",
   (event) => {
+    if (import.meta.env.DEV && !isWebClient()) return;
     if (event.button !== 2 || isEditableTarget(event.target)) return;
     event.preventDefault();
 
@@ -61,6 +62,12 @@ document.addEventListener(
 document.addEventListener(
   "contextmenu",
   (event) => {
+    if (import.meta.env.DEV && !isWebClient()) {
+      void import("@tauri-apps/api/core")
+        .then(({ invoke }) => invoke("open_devtools"))
+        .catch(() => undefined);
+      return;
+    }
     if (isEditableTarget(event.target)) return;
     event.preventDefault();
   },
@@ -102,7 +109,7 @@ try {
 
 installViewport();
 
-if (import.meta.env.DEV) {
+if (import.meta.env.DEV && !isWebClient()) {
   void import("./e2e/devBridge");
   void import("./dev/invokeWorker");
 }

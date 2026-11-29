@@ -10,11 +10,18 @@ import {
   CircleDashed,
   CircleX,
   Clock3,
+  Columns3,
+  List,
   MoreHorizontal,
   Plus,
   Rows3,
   Users,
 } from "@lucide/vue";
+import { LONG_PRESS_DELAY_MS } from "../ui/long-press";
+import { useViewport } from "../ui/viewport";
+import { SHELL_APPBAR_ACTIONS_ID } from "../components/shell/shell";
+import { useAppBarActions } from "./use-appbar-actions";
+import TaskStatusList from "./TaskStatusList.vue";
 import type { Task, TaskChangedFile, TaskStatus } from "../domain/types";
 import AgentAvatar from "../components/AgentAvatar.vue";
 import AgentLiveStatus from "../components/AgentLiveStatus.vue";
@@ -30,6 +37,18 @@ import { readTaskMeta } from "./task-meta";
 import { beginTaskCardDrag, cancelTaskCardDrag, type TaskDropTarget } from "./task-card-drag";
 const ORDER_KEY = "multara.task-board-order";
 const DISPLAY_KEY = "multara.task-board-display";
+/** 紧凑级别默认按状态分组的列表，可切回横向看板 */
+const COMPACT_VIEW_KEY = "multara.tasks.compact-view";
+const COMPACT_VIEW = { list: "list", board: "board" } as const;
+type CompactView = (typeof COMPACT_VIEW)[keyof typeof COMPACT_VIEW];
+const { isCompact } = useViewport();
+const showAppBarActions = useAppBarActions();
+const compactView = ref<CompactView>(readStorage(COMPACT_VIEW_KEY) === COMPACT_VIEW.board ? COMPACT_VIEW.board : COMPACT_VIEW.list);
+const showStatusList = computed(() => isCompact.value && compactView.value === COMPACT_VIEW.list);
+function setCompactView(view: CompactView) {
+  compactView.value = view;
+  writeStorage(COMPACT_VIEW_KEY, view);
+}
 const store = useAppStore();
 const remote = useRemoteStore();
 const router = useRouter();
@@ -203,6 +222,9 @@ const agentsById = computed(() => new Map(agents.value.map((agent) => [agent.id,
 function columnTasks(status: TaskStatus) {
   return tasksByColumn.value.get(status) ?? [];
 }
+const statusGroups = computed(() =>
+  columns.value.map((column) => ({ id: column.id, label: column.label, tasks: columnTasks(column.id) })),
+);
 
 function taskAgentItem(agentId: string) {
   const agent = agentFor(agentId);
@@ -309,7 +331,7 @@ function onCardPointerDown(event: PointerEvent, task: Task) {
       clearDragState();
       suppressNextClick();
     },
-  });
+  }, { startDelayMs: event.pointerType === "mouse" ? 0 : LONG_PRESS_DELAY_MS });
 }
 
 async function dropTask(taskId: string, target: TaskDropTarget) {
@@ -384,10 +406,36 @@ function onColumnMenu(id: string) {
 
 <template>
   <div class="tasks-page">
+    <Teleport v-if="showAppBarActions" defer :to="`#${SHELL_APPBAR_ACTIONS_ID}`">
+      <button
+        type="button"
+        class="shell-appbar-icon"
+        :aria-label="t('tasks.create')"
+        :disabled="remote.locked('taskCreate')"
+        @click="openCreate()"
+      >
+        <Plus :size="20" />
+      </button>
+    </Teleport>
     <header class="task-toolbar">
       <div class="task-toolbar-title">
         <h1>{{ t("tasks.title") }}</h1>
+        <nav v-if="isCompact" class="ds-segmented task-view-toggle" :aria-label="t('responsive.tasks.view')">
+          <button
+            type="button"
+            :class="{ active: compactView === COMPACT_VIEW.list }"
+            :aria-label="t('responsive.tasks.viewList')"
+            @click="setCompactView(COMPACT_VIEW.list)"
+          ><List :size="14" /></button>
+          <button
+            type="button"
+            :class="{ active: compactView === COMPACT_VIEW.board }"
+            :aria-label="t('responsive.tasks.viewBoard')"
+            @click="setCompactView(COMPACT_VIEW.board)"
+          ><Columns3 :size="14" /></button>
+        </nav>
         <UiButton
+          class="task-toolbar-create"
           variant="primary"
           size="small"
           :disabled="remote.locked('taskCreate')"
@@ -468,7 +516,15 @@ function onColumnMenu(id: string) {
       <span v-if="!squads.length" class="task-scope-note">{{ t("tasks.noSquads") }}</span>
     </div>
     <p v-if="error" class="task-board-error">{{ error }}</p>
-    <div ref="boardRef" v-drag-pan class="task-board vs-scroll">
+    <TaskStatusList
+      v-if="showStatusList"
+      :groups="statusGroups"
+      :codes="taskCodes"
+      :agent-item="taskAgentItem"
+      @open="openTask"
+      @menu="openCardMenu"
+    />
+    <div v-else ref="boardRef" v-drag-pan class="task-board vs-scroll">
       <section
         v-for="column in columns"
         :key="column.id"
@@ -509,6 +565,7 @@ function onColumnMenu(id: string) {
             class="task-card"
             :data-task-id="task.id"
             data-pan-ignore
+            data-no-longpress
             :class="{
               'is-dragging': dragId === task.id,
               'is-drop-before': dropStatus === column.id && dropBeforeId === task.id && dragId !== task.id,
@@ -571,6 +628,17 @@ function onColumnMenu(id: string) {
                 :size="18"
               />
               <small>{{ t("tasks.updatedAt", { time: relativeTime(task.updatedAt) }) }}</small>
+              <!-- 触屏上长按用于拖拽，菜单走这个可见入口 -->
+              <UiButton
+                variant="ghost"
+                size="icon"
+                class="task-card-more"
+                :aria-label="t('responsive.sheet.actions')"
+                @pointerdown.stop
+                @click.stop="openCardMenu($event, task)"
+              >
+                <MoreHorizontal :size="15" />
+              </UiButton>
             </footer>
           </article>
           <p v-if="!columnTasks(column.id).length" key="__empty" class="task-column-empty">{{ t("tasks.columnEmpty") }}</p>

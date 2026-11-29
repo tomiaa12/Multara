@@ -58,6 +58,9 @@ import {
   type RequirementCategoryState,
 } from "./dashboard/requirement-categories";
 import RequirementRun from "./dashboard/RequirementRun.vue";
+import { LIST_DETAIL_MODE, type ListDetailMode } from "../ui/list-detail";
+import { SHELL_APPBAR_ACTIONS_ID } from "../components/shell/shell";
+import { useAppBarActions } from "./use-appbar-actions";
 import {
   isRequirementHomeMode,
   readRunRail,
@@ -126,6 +129,7 @@ function tagsFor(projectId: string): RequirementCategory[] {
 }
 const hasProjects = computed(() => Boolean(store.data?.projects.length));
 const compactHome = computed(() => rows.value.length > 5);
+const showAppBarActions = useAppBarActions();
 const activeRows = computed(() => rows.value.filter((row) => !row.archived));
 const archivedCount = computed(() => rows.value.length - activeRows.value.length);
 const runningCount = computed(() => activeRows.value.filter((row) => row.filters.includes("running")).length);
@@ -361,6 +365,7 @@ const homeModeTabs = computed(() => [
 const runActive = computed(() => hasProjects.value && requirementHomeMode.value === "run");
 const runStage = ref({ content: false, width: 0, terminal: false });
 const runRail = ref(readRunRail());
+const runPane = ref<ListDetailMode>(LIST_DETAIL_MODE.split);
 
 function onHomeMode(value: string) {
   if (!isRequirementHomeMode(value)) return;
@@ -396,7 +401,13 @@ const runShellStyle = computed(() => {
       'has-terminal': runActive && runStage.terminal,
     }"
     :style="runShellStyle"
+    :data-pane="runActive ? runPane : undefined"
   >
+    <Teleport v-if="showAppBarActions && (runActive || hasProjects)" defer :to="`#${SHELL_APPBAR_ACTIONS_ID}`">
+      <button type="button" class="shell-appbar-icon" :aria-label="t('dashboard.create')" @click="openCreate">
+        <Plus :size="20" />
+      </button>
+    </Teleport>
     <RequirementRun
       v-if="runActive"
       :rows="rows"
@@ -413,6 +424,7 @@ const runShellStyle = computed(() => {
       @manage-workspaces="openManageWorkspaces"
       @layout="onRunLayout"
       @rail="onRunRail"
+      @pane="runPane = $event"
     />
     <template v-else-if="!hasProjects">
       <div v-if="error" class="error-card">{{ error }}</div>
@@ -429,7 +441,7 @@ const runShellStyle = computed(() => {
           <UiButton class="req-cleanup" variant="ghost" @click="showCleanup = true">
             {{ t("dashboard.cleanup") }}
           </UiButton>
-          <UiButton variant="primary" @click="openCreate">
+          <UiButton class="req-header-create" variant="primary" @click="openCreate">
             <Plus :size="15" /> {{ t("dashboard.create") }}
           </UiButton>
         </div>

@@ -12,6 +12,7 @@ import {
   type ComposerRecentPlace,
 } from "../../stores/composer-recent-paths";
 import * as backend from "../../services/backend";
+import { isWebClient } from "../../services/runtime-env";
 import ChatComposerField from "./ChatComposerField.vue";
 import ComposerSuggestMenu, {
   type ComposerSuggestCategoryItem,
@@ -626,7 +627,7 @@ async function onSuggestSelect(item: ComposerSuggestItem) {
   if (item.id === SYSTEM_PICK_ID) {
     stripSuggestTrigger();
     closeSuggest();
-    emit("pick-files-or-folders");
+    pickFromSystem();
     return;
   }
   if (item.kind === "canvas") {
@@ -718,7 +719,26 @@ function closeSuggest() {
 
 function onSuggestCategoryAction(action: "pick-files-or-folders") {
   closeSuggest();
-  if (action === "pick-files-or-folders") emit("pick-files-or-folders");
+  if (action === "pick-files-or-folders") pickFromSystem();
+}
+
+const webFileInput = ref<HTMLInputElement | null>(null);
+
+/** 网页端没有主机文件对话框：用浏览器选图（手机可拍照），交给宿主的粘贴图片流程上传 */
+function pickFromSystem() {
+  if (!isWebClient()) {
+    emit("pick-files-or-folders");
+    return;
+  }
+  // 必须在点击手势的同步栈里触发，前面不能有 await
+  webFileInput.value?.click();
+}
+
+function onWebFilesPicked(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  input.value = "";
+  if (files.length) emit("paste-image", files);
 }
 
 /** 发送旁 + 打开与 @ 相同的引用面板；再点一次关闭 */
@@ -839,6 +859,15 @@ defineExpose({
       @submit="onSubmit"
       @paste-image="emit('paste-image', $event)"
       @paste-os-files="emit('paste-os-files', $event)"
+    />
+    <input
+      v-if="isWebClient()"
+      ref="webFileInput"
+      type="file"
+      accept="image/*"
+      multiple
+      hidden
+      @change="onWebFilesPicked"
     />
     <div class="composer-footer">
       <div class="composer-footer-start">

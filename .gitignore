@@ -24,3 +24,4 @@ src-tauri/codeoss/
 .cursor/mcp.json
 .cursor/mcp.json.*
 .cursor/*.json.bak
+screenshots/wb-tmp/*

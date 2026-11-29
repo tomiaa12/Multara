@@ -29,6 +29,8 @@ pub struct Request {
     pub method: String,
     /// 不含查询串，未解码。
     pub path: String,
+    /// 路径加查询串，原样保留，开发时代理给 Vite。
+    pub target: String,
     pub headers: HashMap<String, String>,
     pub body: Vec<u8>,
 }
@@ -94,6 +96,7 @@ pub fn read_request<R: BufRead>(reader: &mut R) -> Result<Option<Request>, u16> 
         return Err(STATUS_BAD_REQUEST);
     }
     let path = target.split_once('?').map_or(target, |(path, _)| path).to_string();
+    let target = target.to_string();
     let mut headers = HashMap::new();
     loop {
         let header = read_line(reader, &mut budget)?;
@@ -120,6 +123,7 @@ pub fn read_request<R: BufRead>(reader: &mut R) -> Result<Option<Request>, u16> 
     Ok(Some(Request {
         method,
         path,
+        target,
         headers,
         body,
     }))
@@ -317,6 +321,7 @@ mod tests {
         let first = read_request(&mut reader).unwrap().unwrap();
         assert_eq!(first.method, "POST");
         assert_eq!(first.path, "/__multara/pair");
+        assert_eq!(first.target, "/__multara/pair?x=1");
         assert_eq!(first.body, b"{}");
         assert!(first.is_json());
         assert!(first.is_websocket_upgrade());

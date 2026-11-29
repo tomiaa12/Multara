@@ -32,7 +32,9 @@ const props = withDefaults(defineProps<{
   selectedNodeId?: string | null;
   selectedEdgeId?: string | null;
   minimap?: boolean;
-}>(), { readonly: false, overlay: undefined, diagnostics: () => [], selectedNodeId: null, selectedEdgeId: null, minimap: true });
+  /** 运行视图只读但仍要点选节点看详情，所以与 readonly 分开 */
+  selectable?: boolean;
+}>(), { readonly: false, overlay: undefined, diagnostics: () => [], selectedNodeId: null, selectedEdgeId: null, minimap: true, selectable: true });
 
 export interface CanvasConnect {
   source: string;
@@ -258,6 +260,7 @@ const minimapColor = (node: Node) => NODE_KIND_META[(node.data?.node?.kind ?? "n
       :is-valid-connection="isValidConnection"
       :nodes-draggable="!readonly"
       :nodes-connectable="!readonly"
+      :elements-selectable="selectable"
       :edges-updatable="false"
       :delete-key-code="null"
       :selection-key-code="readonly ? null : 'Shift'"

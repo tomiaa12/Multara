@@ -76,7 +76,11 @@ watch(() => props.sessionId, load);
   margin: 0 var(--spacing-3) var(--spacing-3);
 }
 .agent-session :deep(.shared-chat-panel.is-sticky-user-turn .message-exchange:last-child) {
+  flex: none;
   min-height: 0;
+}
+.agent-session :deep(.shared-chat-panel.is-sticky-user-turn .message-exchange:last-child)::after {
+  content: none;
 }
 .session-fallback {
   display: flex;

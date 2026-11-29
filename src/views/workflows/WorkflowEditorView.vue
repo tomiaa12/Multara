@@ -19,7 +19,9 @@ import { showToast } from "../../components/ui/toast";
 import { useAppStore } from "../../stores/app";
 import { useWorkflowsStore } from "../../stores/workflows";
 import * as backend from "../../services/backend";
+import { exportWorkflowFromBrowser, importWorkflowFromBrowser, usesBrowserFileIo } from "./workflow-web-io";
 import { t } from "../../i18n";
+import { useViewport } from "../../ui/viewport";
 import { checkConnection } from "../../domain/workflow-graph";
 import {
   defaultConfig,
@@ -46,6 +48,8 @@ const focusRequest = ref<{ nodeId: string; field: string; nonce: number } | null
 const nameDraft = ref("");
 const actionError = ref("");
 const busy = ref("");
+/** 手机宽度只看图和运行，编辑留给更宽的屏幕 */
+const { isCompact: readonly } = useViewport();
 
 // ---------- 加载 ----------
 async function load() {
@@ -252,6 +256,7 @@ async function paste() {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (readonly.value) return;
   const target = event.target;
   if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true'], .modal-backdrop")) return;
   const mod = event.metaKey || event.ctrlKey;
@@ -356,8 +361,8 @@ async function exportFlow() {
   actionError.value = "";
   try {
     await store.saveNow();
-    if (!backend.hasBackend()) {
-      backend.downloadWorkflowExport(workflowId.value);
+    if (usesBrowserFileIo()) {
+      await exportWorkflowFromBrowser(workflowId.value, store.workflow?.slug ?? "");
       return;
     }
     const path = await backend.pickWorkflowExportPath(store.workflow?.slug || "workflow");
@@ -371,16 +376,12 @@ async function exportFlow() {
 async function importFlow() {
   actionError.value = "";
   try {
-    const created = backend.hasBackend()
-      ? await (async () => {
+    const created = usesBrowserFileIo()
+      ? await importWorkflowFromBrowser()
+      : await (async () => {
           const path = await backend.pickWorkflowImportFile();
           if (!path) return null;
           return backend.importWorkflow(path);
-        })()
-      : await (async () => {
-          const text = await backend.pickWorkflowJsonText();
-          if (!text) return null;
-          return backend.importWorkflowText(text);
         })();
     if (!created) return;
     await router.push(`/workflows/${created.id}`);
@@ -427,7 +428,7 @@ const canRun = computed(() => Boolean(store.workflow?.publishedVersion));
     <div v-else-if="loadError || !draft" class="error-card">{{ loadError || t("workflow.editor.notFound") }}</div>
     <div v-else class="wf-body">
       <header class="ed-top">
-        <input v-model="nameDraft" class="ed-name" :aria-label="t('workflow.editor.name')" @blur="commitName" @keydown.enter.prevent="($event.target as HTMLInputElement).blur()" />
+        <input v-model="nameDraft" class="ed-name" :readonly="readonly" :aria-label="t('workflow.editor.name')" @blur="commitName" @keydown.enter.prevent="($event.target as HTMLInputElement).blur()" />
         <span class="ed-state" :class="store.saveState">
           <LoaderCircle v-if="store.saveState === 'saving'" :size="12" class="spin" />
           <Check v-else-if="store.saveState === 'saved'" :size="12" />
@@ -436,26 +437,31 @@ const canRun = computed(() => Boolean(store.workflow?.publishedVersion));
         <UiButton v-if="store.saveState === 'conflict'" size="small" @click="store.reloadAfterConflict()">{{ t("workflow.editor.reload") }}</UiButton>
         <span class="grow" />
         <span v-if="actionError" class="ed-error" :title="actionError">{{ actionError }}</span>
-        <UiButton variant="ghost" size="icon" :tip="t('workflow.editor.undo')" :disabled="!store.canUndo" @click="store.undo()"><Undo2 :size="15" /></UiButton>
-        <UiButton variant="ghost" size="icon" :tip="t('workflow.editor.redo')" :disabled="!store.canRedo" @click="store.redo()"><Redo2 :size="15" /></UiButton>
-        <UiButton variant="ghost" size="icon" :tip="t('workflow.editor.autoLayout')" @click="canvas?.autoLayout()"><LayoutDashboard :size="15" /></UiButton>
-        <UiButton variant="ghost" size="icon" :tip="t('workflow.editor.saveTemplate')" :disabled="!selNodes.length" @click="openSaveTemplate"><Save :size="15" /></UiButton>
-        <UiButton variant="ghost" size="icon" :tip="t('workflow.editor.export')" @click="exportFlow"><Download :size="15" /></UiButton>
-        <UiButton variant="ghost" size="icon" :tip="t('workflow.editor.import')" @click="importFlow"><Upload :size="15" /></UiButton>
+        <template v-if="!readonly">
+          <UiButton variant="ghost" size="icon" :tip="t('workflow.editor.undo')" :disabled="!store.canUndo" @click="store.undo()"><Undo2 :size="15" /></UiButton>
+          <UiButton variant="ghost" size="icon" :tip="t('workflow.editor.redo')" :disabled="!store.canRedo" @click="store.redo()"><Redo2 :size="15" /></UiButton>
+          <UiButton variant="ghost" size="icon" :tip="t('workflow.editor.autoLayout')" @click="canvas?.autoLayout()"><LayoutDashboard :size="15" /></UiButton>
+          <UiButton variant="ghost" size="icon" :tip="t('workflow.editor.saveTemplate')" :disabled="!selNodes.length" @click="openSaveTemplate"><Save :size="15" /></UiButton>
+          <UiButton variant="ghost" size="icon" :tip="t('workflow.editor.export')" @click="exportFlow"><Download :size="15" /></UiButton>
+          <UiButton variant="ghost" size="icon" :tip="t('workflow.editor.import')" @click="importFlow"><Upload :size="15" /></UiButton>
+        </template>
         <UiButton variant="ghost" size="small" @click="router.push(`/workflows/${workflowId}/runs`)"><History :size="14" /> {{ t("workflow.editor.runs") }}</UiButton>
-        <UiButton size="small" :disabled="busy === 'validate'" @click="validate"><ShieldCheck :size="14" /> {{ t("workflow.editor.validate") }}</UiButton>
+        <UiButton v-if="!readonly" size="small" :disabled="busy === 'validate'" @click="validate"><ShieldCheck :size="14" /> {{ t("workflow.editor.validate") }}</UiButton>
         <UiButton size="small" :tip="t('workflow.editor.testRunHint')" @click="openRun(true)"><FlaskConical :size="14" /> {{ t("workflow.editor.testRun") }}</UiButton>
         <UiButton size="small" :disabled="!canRun" :tip="canRun ? '' : t('workflow.editor.runNeedsPublish')" @click="openRun(false)"><Play :size="14" /> {{ t("workflow.editor.run") }}</UiButton>
-        <UiButton variant="primary" size="small" :disabled="busy === 'publish'" @click="openPublish"><Rocket :size="14" /> {{ t("workflow.editor.publish") }}</UiButton>
+        <UiButton v-if="!readonly" variant="primary" size="small" :disabled="busy === 'publish'" @click="openPublish"><Rocket :size="14" /> {{ t("workflow.editor.publish") }}</UiButton>
       </header>
 
       <div class="ed-main">
-        <NodePalette @add="addPayload($event)" @place="placeFromPointer" @delete-template="deleteTemplate" />
+        <NodePalette v-if="!readonly" @add="addPayload($event)" @place="placeFromPointer" @delete-template="deleteTemplate" />
         <div class="ed-canvas">
           <FlowCanvas
             ref="canvas"
             :definition="draft"
             :diagnostics="diagnostics"
+            :readonly="readonly"
+            :selectable="!readonly"
+            :minimap="!readonly"
             @selection-change="onSelection"
             @pane-click="onSelection({ nodes: [], edges: [] })"
             @connect="onConnect"
@@ -470,7 +476,7 @@ const canRun = computed(() => Boolean(store.workflow?.publishedVersion));
             @click="problemsOpen = true"
           ><CircleAlert :size="13" /> {{ t("workflow.editor.errorsBadge", { count: errorCount }) }}</button>
         </div>
-        <aside class="ed-inspector">
+        <aside v-if="!readonly" class="ed-inspector">
           <WorkflowOutcome v-if="rightPanel === 'settings'" tasks-only :workflow-id="workflowId" />
           <NodeInspector
             v-else-if="rightPanel === 'node'"
@@ -572,6 +578,8 @@ const canRun = computed(() => Boolean(store.workflow?.publishedVersion));
 .grow { flex: 1; }
 .ed-error { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-error); font-size: var(--font-size-xs); }
 .ed-main { display: flex; flex: 1; min-height: 0; }
+:where(:root[data-size="compact"]) .ed-top { flex-wrap: wrap; height: auto; padding-block: var(--spacing-1-5); }
+:where(:root[data-size="compact"]) .ed-name { width: auto; flex: 1 1 100%; }
 .ed-canvas { position: relative; flex: 1; min-width: 0; }
 .ed-inspector { display: flex; flex-direction: column; width: 340px; flex: none; min-height: 0; overflow: hidden; border-left: 1px solid var(--color-border); background: var(--color-surface); padding: var(--spacing-3); }
 .ed-inspector > :deep(*) { flex: 1; min-height: 0; overflow: auto; }

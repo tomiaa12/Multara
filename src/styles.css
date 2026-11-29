@@ -551,6 +551,19 @@
   min-width: 0;
   flex: 1;
 }
+/* 紧凑：操作按钮不缩，标题单行省略 */
+:where(:root[data-size="compact"]) .chat-surface-header:not(.is-tabs) {
+  gap: var(--spacing-1);
+  padding: var(--spacing-1-5) var(--spacing-2);
+}
+:where(:root[data-size="compact"]) .chat-surface-header:not(.is-tabs) > :is(.ui-button, .ds-tooltip-trigger) {
+  flex: none;
+}
+:where(:root[data-size="compact"]) .chat-surface-header:not(.is-tabs) > div > :is(strong, small) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .chat-surface-header.is-tabs {
   padding: 0 6px 0 0;
   min-height: 35px;
@@ -684,6 +697,8 @@
   font-size: var(--font-size-md);
 }
 .message-list {
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   flex: 1;
   overflow-x: clip;
@@ -698,13 +713,18 @@
   padding-top: 15vh;
   text-align: center;
 }
-/* 末轮至少一屏高：跟到底时提问在视口顶，回答在下方展开（配合 .user-turn sticky）。
- * 明确高度由 syncStickyExchangeMinHeight 写成像素（overflow 里 100% 不可靠）；此处仅作无脚本时的兜底。 */
+/* 末轮至少一屏。basis 用滚动容器的确定高度，flex:1 把剩下的空白留在回答下面，提问停在这一屏顶。 */
 .message-exchange:last-child {
   box-sizing: border-box;
 }
 .shared-chat-panel.is-sticky-user-turn .message-exchange:last-child {
-  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 100%;
+}
+.shared-chat-panel.is-sticky-user-turn .message-exchange:last-child::after {
+  content: "";
+  flex: 1 0 auto;
 }
 .message-exchange + .message-exchange {
   margin-top: var(--spacing-8);
@@ -842,6 +862,9 @@
   color: inherit;
   word-break: break-all;
   overflow-wrap: anywhere;
+  /* 屏外回答不参与折行。拖侧栏只排视口里的几条，避免整段历史把主线程占满。 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 8rem;
 }
 /* 一次 @ 派活 = 一张卡片：派活 + 对方的回复在同一个框里 */
 .assistant-turn.internal {
@@ -2953,6 +2976,23 @@ textarea:not(.inputarea):not(.ui-textarea):not(.ds-input) {
   .floating-chat.closing {
     animation: none;
   }
+}
+/* 紧凑 / 中等：页面自带贴底输入框时，气泡按钮会压住发送键，收起 */
+:root:is([data-size="compact"], [data-size="medium"]) body:has(:is(.task-detail-page, [data-pane="detail"])) .floating-chat-host > .ds-tooltip-trigger:has(> .chat-fab) {
+  display: none;
+}
+/* 紧凑：全屏页，高度跟随软键盘弹出后的可见区域，内容避开安全区 */
+.floating-chat.is-fullscreen {
+  left: 0;
+  width: auto;
+  min-width: 0;
+  height: var(--app-height, 100dvh);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border-left: 0;
+  box-shadow: none;
+}
+.floating-chat.is-fullscreen > .floating-chat-sash {
+  display: none;
 }
 /* 左缘拖条：加宽 / 收窄气泡聊天侧栏（overflow:hidden 下不能伸出面板外） */
 .floating-chat-sash {
@@ -9965,6 +10005,97 @@ body.is-dragging-task * {
 :where(:root[data-size="compact"], :root[data-size="medium"]) .task-popover {
   top: 100%;
 }
+/* 紧凑：新建移到应用栏 */
+:where(:root[data-size="compact"]) :is(.task-toolbar-create, .req-header-create, .req-mode-create, .task-toolbar-title h1, .req-run-head) {
+  display: none;
+}
+.task-card-more {
+  display: none;
+}
+/* 触屏：卡片上可滚动看板，长按满时长才开始拖（task-card-drag.ts）；菜单走可见的「⋯」 */
+:root[data-touch] .task-column-list > article.task-card {
+  touch-action: manipulation;
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-ease),
+    scale var(--motion-duration-normal) var(--motion-ease);
+}
+:root[data-touch] .task-column-list > article.task-card:active {
+  scale: 0.98;
+}
+:root[data-touch] .task-column-list > article.task-card .task-card-more {
+  display: inline-flex;
+  margin: calc(-1 * var(--spacing-2)) calc(-1 * var(--spacing-2)) calc(-1 * var(--spacing-2)) 0;
+  pointer-events: auto;
+}
+/* 紧凑看板：列宽接近满屏，按列吸附；拖拽贴边自动滚动时关掉吸附，否则每帧被吸回 */
+:where(:root[data-size="compact"]) .task-board {
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: var(--spacing-4);
+}
+:where(:root[data-size="compact"]) .task-column {
+  flex: 0 0 calc(100% - var(--spacing-8));
+  max-width: none;
+  scroll-snap-align: start;
+}
+body.is-dragging-task .task-board {
+  scroll-snap-type: none;
+}
+.task-view-toggle > button {
+  display: inline-grid;
+  place-items: center;
+}
+.task-status-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.task-status-tabs {
+  padding: var(--spacing-3) var(--spacing-4) 0;
+}
+.task-status-rows {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  min-height: 0;
+  padding: var(--spacing-3) var(--spacing-4) var(--spacing-6);
+  overflow: auto;
+}
+.task-status-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding: var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+.task-status-row-main {
+  display: grid;
+  flex: 1;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+.task-status-row h3 {
+  margin: 0;
+  color: var(--color-text-strong);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.task-status-row .task-card-meta small {
+  margin-left: auto;
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+}
+:root[data-touch] .task-status-row-more {
+  min-width: 44px;
+  min-height: 44px;
+}
 .task-create-dialog {
   display: flex;
   flex-direction: column;
@@ -10574,33 +10705,15 @@ body.is-dragging-task * {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto auto;
 }
-:where(:root[data-size="compact"]) .task-issue {
-  overflow: auto;
-}
 :where(:root[data-size="compact"]) .task-issue-body,
 :where(:root[data-size="compact"]) .task-issue-body.side-closed,
 :where(:root[data-size="compact"]) .task-issue-body.has-review,
 :where(:root[data-size="compact"]) .task-issue-body.has-review.side-closed {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto;
-}
-:where(:root[data-size="compact"]) .task-issue:not(.task-detail-preview) > .task-issue-body > .task-issue-main,
-:where(:root[data-size="compact"]) .task-issue-scroll {
-  overflow: visible;
-}
-:where(:root[data-size="compact"]) .task-feed-fill {
-  flex: none;
-}
-:where(:root[data-size="compact"]) .task-activity.is-docked {
-  height: auto;
-  overflow: visible;
-}
-:where(:root[data-size="compact"]) .task-activity.is-docked .task-activity-log {
-  flex: none;
-  overflow: visible;
+  grid-template-rows: minmax(0, 1fr) auto auto;
 }
 :where(:root[data-size="compact"]) .task-issue-side {
-  overflow: visible;
+  max-height: 40dvh;
   border-top: 1px solid var(--color-border);
   border-left: 0;
 }
@@ -11553,6 +11666,8 @@ body.is-dragging-inbox-float * {
   min-width: 0;
 }
 .task-activity.is-thread .task-activity-log {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   overflow-x: hidden;
@@ -11564,11 +11679,16 @@ body.is-dragging-inbox-float * {
   overflow: visible;
   padding: 0 0 16px;
 }
-/* 收件箱 thread：末轮撑满列表内容区，发送后贴底时提问 sticky 停在视口顶。
-   任务详情整栏滚动，不再把末轮撑成一屏。 */
+/* 收件箱 thread：末轮撑满一屏，空白留在回答下面。任务详情整栏滚动，不撑这一屏。 */
 .task-activity.is-thread .message-exchange:last-child {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 100%;
   box-sizing: border-box;
-  min-height: 100%;
+}
+.task-activity.is-thread .message-exchange:last-child::after {
+  content: "";
+  flex: 1 0 auto;
 }
 .task-activity.is-thread > .task-activity-dock,
 .task-activity.is-docked > .task-activity-dock {
@@ -11653,78 +11773,85 @@ body.is-dragging-inbox-float * {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-sm);
 }
-/* 平板及以下：列表与详情上下排列，列表限高 */
+/* 中等：列表栏固定窄宽并排（ui/list-detail.ts 的 split）；工具面板、文件审查不占列，改为右侧覆盖层 */
 :where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(160px, 40%) minmax(0, 1fr);
-}
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-terminal {
-  grid-template-rows: minmax(160px, 40%) minmax(0, 1fr) auto;
-}
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-terminal > .inbox-rail {
-  grid-row: 1;
-}
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-terminal > .inbox-chat-terminal {
-  grid-column: 1;
-  grid-row: 3;
-}
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-terminal > .inbox-detail,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-terminal > .inbox-stage,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-terminal > .task-issue-side {
-  grid-row: auto;
-}
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-task-side {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(160px, 40%) minmax(0, 1fr) auto;
-}
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-task-side > .task-issue-side {
-  overflow: visible;
-  border-top: 1px solid var(--color-border);
-  border-left: 0;
-}
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-rail {
-  border-right: 0;
-  border-bottom: 1px solid var(--color-border);
-}
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-rail,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-task-side.has-rail,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-file-review.has-rail,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-tool.has-rail,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-task-side.has-tool.has-rail,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-file-review.has-tool.has-rail,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-stage,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-task-side.has-stage,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-file-review.has-stage,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-stage.has-rail,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-task-side.has-stage.has-rail,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.has-file-review.has-stage.has-rail,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.req-run,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page.req-run.has-stage {
   position: relative;
-  grid-template-columns: minmax(0, 1fr);
 }
-:where(:root[data-size="compact"], :root[data-size="medium"]) .req-run-rail-resize,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-rail-resize {
+:where(:root[data-size="medium"]) .inbox-page,
+:where(:root[data-size="medium"]) .inbox-page.has-file-review,
+:where(:root[data-size="medium"]) .inbox-page.has-task-side,
+:where(:root[data-size="medium"]) .inbox-page.has-stage,
+:where(:root[data-size="medium"]) .inbox-page.has-task-side.has-stage,
+:where(:root[data-size="medium"]) .inbox-page.has-file-review.has-stage,
+:where(:root[data-size="medium"]) .inbox-page.req-run,
+:where(:root[data-size="medium"]) .inbox-page.req-run.has-stage {
+  grid-template-columns: 280px minmax(0, 1fr);
+}
+:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page > .panel-resize-handle {
   display: none;
 }
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-stage,
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-tool-panel {
+:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page > .inbox-stage,
+:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-page > .inbox-file-review {
   position: absolute;
   z-index: 15;
-  top: 40%;
-  right: 12px;
-  bottom: calc(42px + 48px + 12px);
-  width: min(var(--inbox-stage-width, var(--inbox-tool-width, 420px)), calc(100% - 24px));
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(var(--inbox-stage-width, 420px), 100%);
   box-shadow: var(--shadow-md);
 }
-:where(:root[data-size="compact"], :root[data-size="medium"]) .inbox-tool-rail {
+:where(:root[data-size="compact"]) .inbox-page > .inbox-stage,
+:where(:root[data-size="compact"]) .inbox-page > .inbox-file-review {
+  left: 0;
+  width: auto;
+  box-shadow: none;
+}
+/* 列表 / 详情单栏：只显示当前一栏，终端叠在下面 */
+.inbox-page:where([data-pane="list"], [data-pane="detail"]) {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.inbox-page[data-pane="list"] > :not(.inbox-rail),
+.inbox-page[data-pane="detail"] > .inbox-rail {
+  display: none;
+}
+.inbox-page:where([data-pane="list"], [data-pane="detail"]) > :where(.inbox-rail, .inbox-detail) {
+  flex: 1 1 auto;
+}
+.inbox-page[data-pane="list"] > .inbox-rail {
+  border-right: 0;
+}
+/* 折叠屏半折叠：两栏分在铰链两侧，详情栏正好占右半屏 */
+:root[data-segments="2h"] .inbox-page[data-pane="split"] {
+  grid-template-columns: minmax(0, 1fr) env(viewport-segment-width 1 0);
+  column-gap: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
+}
+:root[data-segments="2v"] .inbox-page[data-pane="split"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) env(viewport-segment-height 0 1);
+  row-gap: calc(env(viewport-segment-top 0 1) - env(viewport-segment-bottom 0 0));
+}
+/* 任务详情：单栏级别工具面板（任务属性等）为覆盖抽屉，紧凑级别铺满 */
+.inbox-page.task-detail-page.is-stage-drawer {
+  grid-template-columns: minmax(0, 1fr);
+}
+.task-detail-page.is-stage-drawer > .inbox-stage {
   position: absolute;
-  z-index: 16;
-  right: 12px;
-  bottom: calc(42px + 48px + 16px);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md, 8px);
-  box-shadow: var(--shadow-md);
+  z-index: 41;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(var(--inbox-stage-width, 420px), 100%);
+  box-shadow: var(--shadow-lg);
+}
+:where(:root[data-size="compact"]) .task-detail-page.is-stage-drawer > .inbox-stage {
+  left: 0;
+  width: auto;
+  box-shadow: none;
+}
+.task-detail-page.is-stage-drawer > .inbox-chat-terminal {
+  grid-column: 1;
 }
 .squad-directory {
   --ui-directory-columns: minmax(0, 1.5fr) minmax(0, 0.9fr) minmax(120px, 1fr) 36px;
