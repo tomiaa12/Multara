@@ -329,6 +329,8 @@ const catalog: MessageCatalog = {
   "runtimeAccount.loginFailed": "로그인에 실패했습니다. 다시 시도하거나 네트워크를 확인하세요.",
   "runtimeAccount.switched": "전환했습니다. 새 작업은 이 계정을 사용합니다",
   "runtimeAccount.restartHint": "전환했습니다. 이 CLI가 다른 곳에서 실행 중이니 다시 시작해야 새 계정이 적용됩니다",
+  "runtimeAccount.currentOnlyPrefix": "로그인",
+  "runtimeAccount.revealIdentifier": "마우스를 올리면 전체 계정 식별자 표시",
   "runtimeUsage.title": "구독 사용량",
   "runtimeUsage.refresh": "사용량 새로고침",
   "runtimeUsage.loading": "사용량 읽는 중…",

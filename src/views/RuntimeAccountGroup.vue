@@ -11,6 +11,12 @@ import {
   type RuntimeAccount,
   type RuntimeAccountStatus,
 } from "../services/backend";
+import RuntimeAccountMasked from "./RuntimeAccountMasked.vue";
+import {
+  accountIdentifierForMask,
+  accountPlainCustomName,
+  accountRemoveConfirmName,
+} from "./runtime-account-mask";
 
 /** 默认显示几个账号；每点一次「展开更多」再多显示这么多 */
 const ACCOUNT_PAGE_SIZE = 3;
@@ -34,13 +40,22 @@ const accounts = computed(() =>
 const visibleAccounts = computed(() => accounts.value.slice(0, visibleCount.value));
 const hiddenCount = computed(() => accounts.value.length - visibleAccounts.value.length);
 const signedIn = computed(() => props.status.live.signedIn === true || accounts.value.length > 0);
+const liveLabelHint = computed(() => {
+  if (props.status.tier === "d") return false;
+  if (props.status.reason) return false;
+  if (accounts.value.length) return false;
+  if (props.status.live.signedIn == null) return false;
+  if (!props.status.live.signedIn) return false;
+  return Boolean(props.status.live.label);
+});
 const hint = computed(() => {
   if (props.status.tier === "d") return t("runtimeAccount.unregistered");
   if (props.status.reason) return props.status.reason;
   if (accounts.value.length) return "";
   if (props.status.live.signedIn == null) return t("runtimeAccount.unknown");
   if (!props.status.live.signedIn) return t("runtimeAccount.signedOut");
-  return t("runtimeAccount.currentOnly", { name: props.status.live.label || t("runtimeAccount.signedIn") });
+  if (liveLabelHint.value) return "";
+  return t("runtimeAccount.currentOnly", { name: t("runtimeAccount.signedIn") });
 });
 
 async function act(key: string, task: () => Promise<RuntimeAccountStatus>) {
@@ -67,7 +82,8 @@ function switchTo(account: RuntimeAccount) {
 }
 
 async function remove(account: RuntimeAccount) {
-  if (!(await confirmDialog(t("runtimeAccount.removeConfirm", { name: accountTitle(account) }), { danger: true }))) {
+  const confirmName = accountRemoveConfirmName(account, t("runtimeAccount.unnamed"));
+  if (!(await confirmDialog(t("runtimeAccount.removeConfirm", { name: confirmName }), { danger: true }))) {
     return;
   }
   return act(`remove:${account.id}`, () => removeRuntimeAccount(props.runtime.id, account.id));
@@ -85,8 +101,12 @@ async function saveRename() {
   }
 }
 
-function accountTitle(account: RuntimeAccount) {
-  return account.name || account.label || t("runtimeAccount.unnamed");
+function accountPlainTitle(account: RuntimeAccount) {
+  return accountPlainCustomName(account);
+}
+
+function accountMaskedIdentifier(account: RuntimeAccount) {
+  return accountIdentifierForMask(account);
 }
 </script>
 
@@ -110,9 +130,16 @@ function accountTitle(account: RuntimeAccount) {
         </template>
         <template v-else>
           <span class="runtime-accounts-name">
-            <strong>{{ accountTitle(account) }}</strong>
+            <strong>
+              <template v-if="accountPlainTitle(account)">{{ accountPlainTitle(account) }}</template>
+              <RuntimeAccountMasked v-else-if="accountMaskedIdentifier(account)" :value="accountMaskedIdentifier(account)!" />
+              <template v-else>{{ t("runtimeAccount.unnamed") }}</template>
+            </strong>
             <small>
-              <template v-if="account.name && account.label">{{ account.label }} · </template>
+              <template v-if="accountPlainTitle(account) && account.label">
+                <RuntimeAccountMasked :value="account.label" />
+                ·
+              </template>
               {{ t("runtimeAccount.capturedAt") }} <UiRelativeTime :value="account.capturedAt" />
             </small>
           </span>
@@ -142,7 +169,11 @@ function accountTitle(account: RuntimeAccount) {
       </li>
     </ul>
     <div class="runtime-accounts-foot">
-      <span v-if="hint" class="runtime-accounts-hint">{{ hint }}</span>
+      <span v-if="liveLabelHint" class="runtime-accounts-hint runtime-accounts-hint-live">
+        {{ t("runtimeAccount.currentOnlyPrefix") }}
+        <RuntimeAccountMasked v-if="status.live.label" :value="status.live.label" />
+      </span>
+      <span v-else-if="hint" class="runtime-accounts-hint">{{ hint }}</span>
       <UiButton v-if="hiddenCount > 0" size="small" variant="ghost" @click="visibleCount += ACCOUNT_PAGE_SIZE">
         <ChevronDown :size="14" /> {{ t("runtimeAccount.showMore", { n: hiddenCount }) }}
       </UiButton>
@@ -208,6 +239,12 @@ function accountTitle(account: RuntimeAccount) {
 .runtime-accounts-hint {
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
+}
+.runtime-accounts-hint-live {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-1);
 }
 .runtime-accounts-foot {
   display: flex;

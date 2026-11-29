@@ -329,6 +329,8 @@ const catalog: MessageCatalog = {
   "runtimeAccount.loginFailed": "Sign-in failed. Try again or check your network.",
   "runtimeAccount.switched": "Switched. New tasks will use this account",
   "runtimeAccount.restartHint": "Switched. This CLI is still running elsewhere; restart it to use the new account",
+  "runtimeAccount.currentOnlyPrefix": "Signed in as",
+  "runtimeAccount.revealIdentifier": "Show full account identifier on hover",
   "runtimeUsage.title": "Subscription usage",
   "runtimeUsage.refresh": "Refresh usage",
   "runtimeUsage.loading": "Reading usage…",

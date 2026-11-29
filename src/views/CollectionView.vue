@@ -27,6 +27,7 @@ import RuntimeAccountsDialog from "./RuntimeAccountsDialog.vue";
 import RuntimeLoginTerminal from "./RuntimeLoginTerminal.vue";
 import RuntimeUsageBars from "./RuntimeUsageBars.vue";
 import { hasAccounts, useRuntimeAccountSummaries } from "./runtime-account-summaries";
+import RuntimeAccountMasked from "./RuntimeAccountMasked.vue";
 import { supportsRuntimeUsage, useRuntimeUsages } from "./runtime-usages";
 import type { RuntimeAccountStatus } from "../services/backend";
 
@@ -498,7 +499,9 @@ function runtimeSubtitle(runtime: Runtime) {
               <strong>{{ runtime.name }}</strong>
               <small>
                 {{ runtimeSubtitle(runtime) }}
-                <template v-if="accountSummaries[runtime.id]?.live.label"> · {{ accountSummaries[runtime.id]?.live.label }}</template>
+                <template v-if="accountSummaries[runtime.id]?.live.label">
+                  · <RuntimeAccountMasked :value="accountSummaries[runtime.id]!.live.label!" />
+                </template>
                 <span v-if="runtime.kind === 'gateway'" class="tag">{{ t("runtime.gatewayBadge") }}</span>
               </small>
               <RuntimeUsageBars
@@ -559,7 +562,9 @@ function runtimeSubtitle(runtime: Runtime) {
               <strong>{{ runtime.name }}</strong>
               <small>
                 {{ runtimeSubtitle(runtime) }}
-                <template v-if="accountSummaries[runtime.id]?.live.label"> · {{ accountSummaries[runtime.id]?.live.label }}</template>
+                <template v-if="accountSummaries[runtime.id]?.live.label">
+                  · <RuntimeAccountMasked :value="accountSummaries[runtime.id]!.live.label!" />
+                </template>
                 <span v-if="runtime.kind === 'gateway'" class="tag">{{ t("runtime.gatewayBadge") }}</span>
               </small>
               <small v-if="runtime.description">{{ runtime.description }}</small>

@@ -329,6 +329,8 @@ const catalog: MessageCatalog = {
   "runtimeAccount.loginFailed": "登入失敗，請重試或檢查網路。",
   "runtimeAccount.switched": "已切換，新任務會使用這個帳號",
   "runtimeAccount.restartHint": "已切換。這個 CLI 還在別處執行，重新啟動它才會使用新帳號",
+  "runtimeAccount.currentOnlyPrefix": "目前登入",
+  "runtimeAccount.revealIdentifier": "游標停留顯示完整帳號標識",
   "runtimeUsage.title": "訂閱用量",
   "runtimeUsage.refresh": "重新整理用量",
   "runtimeUsage.loading": "正在讀取用量…",
