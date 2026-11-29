@@ -5144,7 +5144,14 @@ async function runExplorerKey(result: ExplorerKeyResult, workspaceId?: string, e
     return;
   }
   if (result.action === "rename") {
-    if (item.path) startRename(item.workspaceId, fileEntryFromItem(item));
+    const targetItem = item?.path
+      ? item
+      : (() => {
+        const selected = selectedTree.value;
+        if (!selected?.path) return null;
+        return treeItem(selected.workspaceId, selected.path, selected.isDirectory);
+      })();
+    if (targetItem?.path) startRename(targetItem.workspaceId, fileEntryFromItem(targetItem));
     return;
   }
   if (result.action === "delete" || result.action === "delete-permanent") {

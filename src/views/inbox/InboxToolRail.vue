@@ -805,6 +805,30 @@ async function openFile(workspaceId: string, path: string, pin = false): Promise
   return true;
 }
 
+function onFileTreeRenamed(payload: { workspaceId: string; from: string; to: string }) {
+  const fromKey = `${payload.workspaceId}\n${payload.from}`;
+  const toKey = `${payload.workspaceId}\n${payload.to}`;
+  const fromPrefix = `${payload.from}/`;
+  for (const tab of editorTabs.value) {
+    const previousKey = tab.key;
+    if (tab.key === fromKey) {
+      tab.key = toKey;
+      tab.path = payload.to;
+      tab.name = fileNameOf(payload.to);
+      if (activeEditorKey.value === previousKey) activeEditorKey.value = toKey;
+      continue;
+    }
+    if (!tab.path.startsWith(fromPrefix)) continue;
+    tab.path = `${payload.to}${tab.path.slice(payload.from.length)}`;
+    tab.key = `${tab.workspaceId}\n${tab.path}`;
+    tab.name = fileNameOf(tab.path);
+    if (activeEditorKey.value === previousKey) activeEditorKey.value = tab.key;
+  }
+  if (filePreview.value?.workspaceId === payload.workspaceId && filePreview.value.path === payload.from) {
+    filePreview.value = { ...filePreview.value, path: payload.to };
+  }
+}
+
 function closeEmptyFilesTab() {
   if (filePreview.value && fileEditor.dirty(filePreview.value)) return;
   if (!editorTabs.value.some((tab) => tab.emptyFiles)) return;
@@ -1836,6 +1860,7 @@ onBeforeUnmount(() => {
                 :workspace="item"
                 @open="openFile(item.id, $event)"
                 @pin="openFile(item.id, $event, true)"
+                @renamed="onFileTreeRenamed"
               />
             </section>
             </template>

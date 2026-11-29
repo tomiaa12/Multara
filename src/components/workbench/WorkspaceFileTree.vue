@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type { Workspace } from "../../domain/types";
 import { t } from "../../i18n";
 import * as backend from "../../services/backend";
+import { isApplePlatform } from "../../utils/platform";
 import Codicon from "../ui/Codicon.vue";
 import FileTypeIcon from "../FileTypeIcon.vue";
 import UiTooltip from "../ui/UiTooltip.vue";
 import ExplorerTreeList from "./ExplorerTreeList.vue";
 import { buildExplorerRows, type ExplorerRowNode } from "./explorer/explorer-rows";
+import { renameSelection, wellFormedFileName } from "./explorer/explorer-names";
+import { explorerKey } from "./explorer-keys";
 import { treeGuideLeft, treeRowPad } from "./tree-layout";
+import { fileNameOf } from "./workspace-mode";
 import type { FileEntry } from "../../domain/types";
 
 const EXPANDED_PREFIX = "multara.fileTree.expanded.";
@@ -27,12 +31,23 @@ const props = defineProps<{
 const emit = defineEmits<{
   open: [path: string];
   pin: [path: string];
+  renamed: [payload: { workspaceId: string; from: string; to: string; isDirectory: boolean }];
 }>();
 
+const allowRename = computed(() => Boolean(props.workspace) && !props.listDirectory);
 const levels = ref<Record<string, FileEntry[]>>({});
 const expanded = ref(new Set<string>());
 const loading = ref(false);
 const failed = ref(false);
+const focusedPath = ref("");
+const renameEdit = ref<{
+  path: string;
+  parentPath: string;
+  name: string;
+  isDirectory: boolean;
+  depth: number;
+} | null>(null);
+const renameInput = ref<HTMLInputElement | null>(null);
 
 const storageKey = computed(() => `${EXPANDED_PREFIX}${props.stateKey}.${props.workspace?.id ?? "local"}`);
 
@@ -111,7 +126,101 @@ async function toggle(path: string) {
   writeExpanded();
 }
 
-function onRow(entry: { path: string; isDirectory: boolean }) {
+function parentPathOf(path: string) {
+  const parts = path.split("/").filter(Boolean);
+  return parts.length > 1 ? parts.slice(0, -1).join("/") : "";
+}
+
+function joinRelative(parentPath: string, name: string) {
+  return parentPath ? `${parentPath}/${name}` : name;
+}
+
+function rowSelected(path: string) {
+  return (props.selectedPath ?? focusedPath.value) === path;
+}
+
+function onRowClick(entry: { path: string; isDirectory: boolean; depth: number }, event: MouseEvent) {
+  focusedPath.value = entry.path;
+  const row = event.currentTarget;
+  if (row instanceof HTMLElement) row.focus({ preventScroll: true });
+  if (entry.isDirectory) {
+    void toggle(entry.path);
+    return;
+  }
+  emit("open", entry.path);
+}
+
+async function commitRename() {
+  const edit = renameEdit.value;
+  const workspace = props.workspace;
+  if (!edit || !workspace) return;
+  const name = wellFormedFileName(edit.name).replace(/\\/g, "/");
+  const nextPath = joinRelative(edit.parentPath, name);
+  renameEdit.value = null;
+  if (!name || nextPath === edit.path) return;
+  try {
+    await backend.renameWorkspaceEntry(workspace.id, edit.path, nextPath);
+    focusedPath.value = nextPath;
+    emit("renamed", {
+      workspaceId: workspace.id,
+      from: edit.path,
+      to: nextPath,
+      isDirectory: edit.isDirectory,
+    });
+    await loadDir(edit.parentPath);
+  } catch {
+    focusedPath.value = edit.path;
+  }
+}
+
+function onRenameKeydown(event: KeyboardEvent) {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    event.stopPropagation();
+    void commitRename();
+    return;
+  }
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    renameEdit.value = null;
+  }
+}
+
+async function startRename(entry: { path: string; isDirectory: boolean; depth: number }) {
+  if (!allowRename.value || !props.workspace) return;
+  const name = fileNameOf(entry.path);
+  renameEdit.value = {
+    path: entry.path,
+    parentPath: parentPathOf(entry.path),
+    name,
+    isDirectory: entry.isDirectory,
+    depth: entry.depth,
+  };
+  await nextTick();
+  const input = renameInput.value;
+  if (!input) return;
+  const [start, end] = renameSelection(name, entry.isDirectory);
+  input.focus({ preventScroll: true });
+  input.setSelectionRange(start, end);
+}
+
+function onRowKeydown(entry: { path: string; isDirectory: boolean; depth: number }, event: KeyboardEvent) {
+  if (event.isComposing || renameEdit.value) return;
+  if (event.target instanceof HTMLElement && event.target.closest(".tree-inline-input")) return;
+  const result = explorerKey(event, { isMac: isApplePlatform() });
+  if (!result) return;
+  if (result.action === "rename") {
+    if (!allowRename.value) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void startRename(entry);
+    return;
+  }
+  if (result.action !== "open") return;
+  event.preventDefault();
+  event.stopPropagation();
+  focusedPath.value = entry.path;
   if (entry.isDirectory) {
     void toggle(entry.path);
     return;
@@ -140,11 +249,11 @@ watch(() => props.workspace?.id ?? props.stateKey, () => {
           class="tree-entry"
           role="button"
           tabindex="0"
-          :class="{ 'is-sticky': sticky, selected: props.selectedPath === entry.path }"
+          :class="{ 'is-sticky': sticky, selected: rowSelected(entry.path) }"
           :style="{ paddingLeft: `${treeRowPad(entry.depth)}px`, '--tree-depth': entry.depth }"
-          @click="onRow(entry)"
+          @click="onRowClick(entry, $event)"
           @dblclick.stop="onPin(entry)"
-          @keydown.enter.prevent="onRow(entry)"
+          @keydown="onRowKeydown(entry, $event)"
         >
           <span
             v-for="level in entry.depth"
@@ -166,7 +275,18 @@ watch(() => props.workspace?.id ?? props.stateKey, () => {
             :directory="entry.isDirectory"
             :open="entry.expanded"
           />
-          <UiTooltip :content="entry.compact ? entry.compact.names.join('/') : entry.name">
+          <input
+            v-if="renameEdit?.path === entry.path"
+            ref="renameInput"
+            v-model="renameEdit.name"
+            class="tree-inline-input"
+            spellcheck="false"
+            @click.stop
+            @pointerdown.stop
+            @keydown.stop="onRenameKeydown"
+            @blur="commitRename"
+          />
+          <UiTooltip v-else :content="entry.compact ? entry.compact.names.join('/') : entry.name">
             <span class="tree-name">{{ entry.compact ? entry.compact.names.join(" / ") : entry.name }}</span>
           </UiTooltip>
         </div>
