@@ -369,7 +369,7 @@
 }
 .chat-session-sash:hover,
 .chat-session-sash:active {
-  background: var(--color-focus);
+  background: var(--color-border-strong);
 }
 .chat-session-list {
   display: grid;
@@ -3013,7 +3013,7 @@ textarea:not(.inputarea):not(.ui-textarea):not(.ds-input) {
 }
 .floating-chat-sash:hover,
 .floating-chat-sash:active {
-  background: var(--color-focus);
+  background: var(--color-border-strong);
 }
 .chat-header-actions {
   display: flex;
@@ -4722,7 +4722,7 @@ button.read-row-line.is-clickable:hover .read-row-text {
 }
 .panel-resize-handle:hover::after,
 .panel-resize-handle:focus-visible::after {
-  background: var(--color-primary);
+  background: var(--color-border-strong);
 }
 body.is-resizing-panels {
   cursor: col-resize !important;
@@ -6374,7 +6374,7 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
 }
 .ui-pane-sash.is-hover::before,
 .ui-pane-sash.is-active::before {
-  background: var(--color-primary);
+  background: var(--color-border-strong);
 }
 /* 对齐 VS Code SplitView：仅禁用自身 is-disabled / 首项 / 收起项顶部分割条。
  * 上一个抽屉收起时，当前展开抽屉的 sash 仍可拖（向上借更远的可压缩空间）。 */
