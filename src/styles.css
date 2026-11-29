@@ -15278,7 +15278,15 @@ label.settings-row:hover {
   justify-content: flex-end;
   align-items: center;
   height: 22px;
-  padding: 0 6px;
+  padding: 0 6px 6px;
+}
+.search-toolbar .ui-button[data-variant="ghost"],
+.search-toolbar .ui-button[data-variant="ghost"]:hover:not(:disabled),
+.search-toolbar .ui-button[data-variant="ghost"]:active:not(:disabled) {
+  border-color: transparent;
+  background: transparent;
+  background-color: transparent;
+  box-shadow: none;
 }
 .search-toolbar button,
 .search-toolbar .ui-button,
@@ -15367,12 +15375,14 @@ label.settings-row:hover {
 .search-details-bar {
   display: flex;
   align-items: center;
+  gap: 4px;
   min-height: 22px;
   margin: 4px 0 0 18px;
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }
 .search-details-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-details-bar button { flex: 0 0 auto; margin-left: auto; }
 .search-details { display: grid; gap: 2px; margin: 0 0 6px 18px; }
 .search-file-pattern { display: flex; flex-direction: column; min-width: 0; }
 .search-file-pattern > span,
@@ -15465,9 +15475,22 @@ label.settings-row:hover {
   background: #27678280;
   color: inherit;
 }
+.search-match mark.is-replace-preview {
+  text-decoration: line-through;
+  background: #f8514940;
+}
+.search-replace-match {
+  background: #2ea04340;
+}
 [data-theme="light"] .search-match mark {
   background: #0069CC1A;
   color: inherit;
+}
+[data-theme="light"] .search-match mark.is-replace-preview {
+  background: #cf222c26;
+}
+[data-theme="light"] .search-replace-match {
+  background: #1a7f3726;
 }
 
 .bottom-panel {

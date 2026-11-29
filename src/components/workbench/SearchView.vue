@@ -9,18 +9,22 @@ import { previewSearchFiles, setPreviewFileContent } from "./preview-workspace";
 import {
   emptySearchOptions,
   fileIncluded,
+  previewReplacement,
   replaceInDocument,
   searchDocument,
   type SearchOptions,
   type TextSearchMatch,
 } from "./workspace-search";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   workspaces: Workspace[];
   preview: boolean;
   active: boolean;
+  openEditors?: Array<{ workspaceId: string; path: string }>;
   applyReplace: (workspaceId: string, path: string, content: string) => Promise<boolean>;
-}>();
+}>(), {
+  openEditors: () => [],
+});
 
 const emit = defineEmits<{
   open: [workspaceId: string, path: string, line: number];
@@ -225,10 +229,15 @@ function cancelSearch() {
 function parts(match: TextSearchMatch) {
   const start = Math.max(0, match.previewColumn - 1);
   const end = Math.min(match.preview.length, start + match.length);
+  const hit = match.preview.slice(start, end);
+  const replacementPreview = showReplace.value && replacement.value
+    ? previewReplacement(hit, replacement.value, options.value.preserveCase)
+    : "";
   return {
     before: match.preview.slice(0, start),
-    hit: match.preview.slice(start, end),
+    hit,
     after: match.preview.slice(end),
+    replacementPreview,
   };
 }
 
@@ -253,7 +262,20 @@ async function runSearch() {
       ? props.workspaces.filter((workspace) => workspace.id === scopeWorkspaceId.value)
       : props.workspaces;
     for (const workspace of workspaces) {
-      if (props.preview) {
+      if (options.value.onlyOpenEditors) {
+        const openPaths = props.openEditors.filter((item) => item.workspaceId === workspace.id);
+        for (const item of openPaths) {
+          const content = await readFile(workspace.id, item.path);
+          if (content == null) continue;
+          const found = searchDocument(item.path, content, query, 2000 - next.length);
+          if (found.error) message = found.error;
+          hitLimit = hitLimit || found.truncated;
+          for (const match of found.matches) {
+            next.push({ ...match, workspaceId: workspace.id, workspaceName: workspace.name });
+          }
+          if (next.length >= 2000) break;
+        }
+      } else if (props.preview) {
         for (const file of previewSearchFiles(workspace.id)) {
           const found = searchDocument(file.path, file.content, query, 2000 - next.length);
           if (found.error) message = found.error;
@@ -429,7 +451,7 @@ async function readFile(workspaceId: string, path: string) {
         </div>
       </UiCollapse>
       <div class="search-details-bar">
-        <span>{{ showDetails ? "" : t('search.includeFiles') }}</span>
+        <span>{{ t('search.includeFiles') }}</span>
         <UiTooltip :content="t('search.details')"><button type="button" :aria-expanded="showDetails" @click="showDetails = !showDetails">
           <Codicon name="ellipsis" :size="16" />
         </button></UiTooltip>
@@ -438,7 +460,16 @@ async function readFile(workspaceId: string, path: string) {
         <div v-if="showDetails" class="search-details">
           <label class="search-file-pattern">
             <span>{{ t('search.includeFiles') }}</span>
-            <input v-model="options.include" :placeholder="t('search.includePlaceholder')" :aria-label="t('search.includeFiles')" spellcheck="false" />
+            <span class="search-pattern-input">
+              <input v-model="options.include" :placeholder="t('search.includePlaceholder')" :aria-label="t('search.includeFiles')" spellcheck="false" />
+              <UiTooltip :content="t('search.onlyOpenEditors')"><button
+                type="button"
+                :class="{ active: options.onlyOpenEditors }"
+                @click="options.onlyOpenEditors = !options.onlyOpenEditors"
+              >
+                <Codicon name="book" :size="14" />
+              </button></UiTooltip>
+            </span>
           </label>
           <label class="search-file-pattern">
             <span>{{ t('search.excludeFiles') }}</span>
@@ -450,7 +481,7 @@ async function readFile(workspaceId: string, path: string) {
                 :class="{ active: options.useExcludeSettings }"
                 @click="options.useExcludeSettings = !options.useExcludeSettings"
               >
-                <Codicon name="book" :size="14" />
+                <Codicon name="exclude" :size="14" />
               </button></UiTooltip>
             </span>
           </label>
@@ -514,7 +545,7 @@ async function readFile(workspaceId: string, path: string) {
               >
                 <span class="search-match-line">{{ match.line }}</span>
                 <span class="search-match-text">
-                  <span>{{ parts(match).before }}</span><mark>{{ parts(match).hit }}</mark><span>{{ parts(match).after }}</span>
+                  <span>{{ parts(match).before }}</span><mark :class="{ 'is-replace-preview': parts(match).replacementPreview }">{{ parts(match).hit }}</mark><span v-if="parts(match).replacementPreview" class="search-replace-match">{{ parts(match).replacementPreview }}</span><span>{{ parts(match).after }}</span>
                 </span>
               </button>
             </div>

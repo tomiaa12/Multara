@@ -7,6 +7,7 @@ export interface SearchOptions {
   exclude: string;
   preserveCase: boolean;
   useExcludeSettings: boolean;
+  onlyOpenEditors: boolean;
 }
 
 export interface TextSearchMatch {
@@ -48,7 +49,12 @@ export function emptySearchOptions(): SearchOptions {
     exclude: "",
     preserveCase: false,
     useExcludeSettings: true,
+    onlyOpenEditors: false,
   };
+}
+
+export function previewReplacement(hit: string, replacement: string, preserveCase: boolean): string {
+  return applyCase(hit, replacement, preserveCase);
 }
 
 export function fileIncluded(path: string, options: Pick<SearchOptions, "include" | "exclude" | "useExcludeSettings">): boolean {

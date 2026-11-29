@@ -2405,6 +2405,7 @@ Who is this for? Any constraints?
   "search.details": "Search details",
   "search.excludeFiles": "Files to exclude",
   "search.useExclude": "Use exclude settings and ignore files",
+  "search.onlyOpenEditors": "Search only in Open Editors",
   "search.searching": "Searching…",
   "search.noResults": "No results found",
   "search.summary": "{matches} results in {files} files",

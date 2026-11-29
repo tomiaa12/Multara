@@ -2405,6 +2405,7 @@ const catalog: MessageCatalog = {
   "search.details": "搜索详细信息",
   "search.excludeFiles": "要排除的文件",
   "search.useExclude": "使用排除设置和忽略文件",
+  "search.onlyOpenEditors": "仅在打开的文件中搜索",
   "search.searching": "正在搜索…",
   "search.noResults": "未找到结果",
   "search.summary": "{matches} 个结果，{files} 个文件",

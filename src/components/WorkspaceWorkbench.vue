@@ -306,6 +306,11 @@ provide(
     })),
   ),
 );
+const searchOpenEditorPaths = computed(() =>
+  editorTabs.value
+    .filter((tab) => !tab.canvas && !tab.browser && !tab.gitDiff)
+    .map((tab) => ({ workspaceId: tab.workspaceId, path: tab.path })),
+);
 const markdownModes = ref<Record<string, "preview" | "source">>({});
 const isMacOS = isApplePlatform();
 const explorerKeys = explorerShortcutLabels(isMacOS);
@@ -6412,6 +6417,7 @@ defineExpose({
         :workspaces="workspaces"
         :preview="preview"
         :active="leftTab === 'search'"
+        :open-editors="searchOpenEditorPaths"
         :apply-replace="applySearchReplace"
         @open="(workspaceId, path, line) => openFileAt(workspaceId, path, line, line)"
       />
