@@ -432,6 +432,67 @@ function openAddWorkspaceModal(paths: string[] = []) {
   showAddWorkspaceModal.value = true;
 }
 
+const osFolderDropPrompt = ref<{ items: DroppedItem[]; target: ExplorerItem | null } | null>(null);
+
+const osFolderDropMessage = computed(() => {
+  const prompt = osFolderDropPrompt.value;
+  if (!prompt) return "";
+  if (prompt.items.length === 1) {
+    return t("workbench.osDrop.folder", { name: prompt.items[0]?.name ?? "" });
+  }
+  return t("workbench.osDrop.folders");
+});
+
+const osFolderDropCopyLabel = computed(() => {
+  const count = osFolderDropPrompt.value?.items.length ?? 0;
+  return count > 1 ? t("workbench.osDrop.copyFolders") : t("workbench.osDrop.copyFolder");
+});
+
+const osFolderDropAddLabel = computed(() => {
+  const count = osFolderDropPrompt.value?.items.length ?? 0;
+  return count > 1 ? t("workbench.osDrop.addFolders") : t("workbench.osDrop.addFolder");
+});
+
+function isExternalOsFolderDrop(items: DroppedItem[]) {
+  const folders = items.filter(
+    (item) => item.isDirectory && item.nativePath && !resolveDroppedOsFile(item.nativePath),
+  );
+  return folders.length > 0 && folders.length === items.length;
+}
+
+function isExplorerRootDropTarget(target: ExplorerItem | null) {
+  return !target || (target.isDirectory && !target.path);
+}
+
+function defaultExplorerDropTarget(): ExplorerItem | null {
+  const selected = selectedTree.value;
+  if (selected) {
+    return treeItem(selected.workspaceId, selected.path, selected.isDirectory);
+  }
+  const workspaceId = workspaces.value[0]?.id;
+  if (!workspaceId) return null;
+  return treeItem(workspaceId, "", true);
+}
+
+function closeOsFolderDropPrompt() {
+  osFolderDropPrompt.value = null;
+}
+
+async function resolveOsFolderDrop(choice: "copy" | "add" | null) {
+  const prompt = osFolderDropPrompt.value;
+  osFolderDropPrompt.value = null;
+  if (!prompt || !choice) return;
+  const paths = prompt.items
+    .map((item) => item.nativePath)
+    .filter((path): path is string => Boolean(path));
+  if (choice === "add") {
+    openAddWorkspaceModal(paths);
+    return;
+  }
+  const anchor = prompt.target ?? defaultExplorerDropTarget();
+  await explorer.importDropped(prompt.items, anchor);
+}
+
 const treeEdit = ref<{
   workspaceId: string;
   parentPath: string;
@@ -5274,6 +5335,14 @@ function onTreeBlankClick(event: MouseEvent) {
   clearTreeSelection();
 }
 
+function onTreeBlankContextMenu(event: MouseEvent) {
+  const target = event.target as HTMLElement | null;
+  if (target?.closest(".tree-entry, .tree-workspace-head, .context-menu")) return;
+  const workspaceId = selectedTree.value?.workspaceId ?? workspaces.value[0]?.id;
+  if (!workspaceId) return;
+  openTreeMenu(workspaceId, null, event);
+}
+
 function workbenchDropZone(event: DragEvent) {
   const fromTarget = event.target instanceof Element
     ? event.target
@@ -5308,12 +5377,9 @@ function resolveDroppedOsFile(raw: string): { workspaceId: string; path: string 
 async function importOsDroppedItems(items: DroppedItem[], zone: string | null, clientX: number, clientY: number) {
   if (!items.length || !zone || zone === "composer") return;
   const target = treeItemFromPoint(clientX, clientY);
-  if (zone === "explorer" && !target) {
-    const folders = items.filter((item) => item.isDirectory && item.nativePath && !resolveDroppedOsFile(item.nativePath));
-    if (folders.length && folders.length === items.length) {
-      openAddWorkspaceModal(folders.map((item) => item.nativePath));
-      return;
-    }
+  if (zone === "explorer" && isExternalOsFolderDrop(items) && isExplorerRootDropTarget(target)) {
+    osFolderDropPrompt.value = { items, target };
+    return;
   }
   if (zone === "terminal" && items[0]?.nativePath) {
     const resolved = resolveDroppedOsFile(items[0].nativePath);
@@ -6472,17 +6538,19 @@ defineExpose({
               >
                 <Codicon v-if="tab.gitDiff?.commitFiles?.length" name="diff-multiple" :size="15" />
                 <FileTypeIcon v-else :name="fileNameOf(tab.path)" />
-                <span :class="{ 'is-preview-name': !tab.pinned }">{{ editorTabName(tab) }}</span>
-                <i v-if="isEditorTabDirty(tab)" class="ui-pane-dirty" />
-                <UiButton
-                  class="ui-pane-close"
-                  variant="ghost"
-                  size="icon"
-                  :tip="t('common.close')"
-                  @click="closeEditorTab(tab, $event)"
-                >
-                  <Codicon name="close" />
-                </UiButton>
+                <span class="ui-pane-item-label" :class="{ 'is-preview-name': !tab.pinned }">{{ editorTabName(tab) }}</span>
+                <span class="ui-pane-item-trail">
+                  <i v-if="isEditorTabDirty(tab)" class="ui-pane-dirty" />
+                  <UiButton
+                    class="ui-pane-close"
+                    variant="ghost"
+                    size="icon"
+                    :tip="t('common.close')"
+                    @click="closeEditorTab(tab, $event)"
+                  >
+                    <Codicon name="close" />
+                  </UiButton>
+                </span>
               </div>
             </UiTooltip>
           </template>
@@ -6549,7 +6617,7 @@ defineExpose({
             <Codicon name="more" />
           </UiButton>
           </template>
-        <div class="explorer-folders">
+        <div class="explorer-folders" @contextmenu="onTreeBlankContextMenu">
         <div v-motion="'fade'" v-if="explorerFindOpen" class="explorer-find">
           <input
             v-model="explorerFindQuery"
@@ -6581,6 +6649,7 @@ defineExpose({
           class="file-tree vs-scroll"
           data-workspace-drop="explorer"
           @click="onTreeBlankClick"
+          @contextmenu="onTreeBlankContextMenu"
           @dragstart.prevent
         >
           <section
@@ -7291,6 +7360,16 @@ defineExpose({
           >
             {{ choice.label }}
           </button>
+        </div>
+      </div>
+    </UiModal>
+    <UiModal v-if="osFolderDropPrompt" @click.self="closeOsFolderDropPrompt">
+      <div class="modal explorer-os-folder-drop" role="dialog" aria-modal="true" :aria-label="osFolderDropMessage">
+        <h2>{{ osFolderDropMessage }}</h2>
+        <div class="modal-actions">
+          <UiButton @click="closeOsFolderDropPrompt">{{ t("common.cancel") }}</UiButton>
+          <UiButton @click="resolveOsFolderDrop('copy')">{{ osFolderDropCopyLabel }}</UiButton>
+          <UiButton variant="primary" @click="resolveOsFolderDrop('add')">{{ osFolderDropAddLabel }}</UiButton>
         </div>
       </div>
     </UiModal>
