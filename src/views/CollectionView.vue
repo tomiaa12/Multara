@@ -33,6 +33,7 @@ import type { RuntimeAccountStatus } from "../services/backend";
 const RUNTIME_VIEW_KEY = "multara.runtimes.view";
 const RUNTIME_FILTER_KEY = "multara.runtimes.filter";
 const SQUAD_AVATAR_VISIBLE = 3;
+const AGENT_LIST_SELECT_MENU_MIN_WIDTH = 140;
 
 function agentListDescription(agent: Agent) {
   if (isMiku(agent)) return t("miku.description");
@@ -111,6 +112,9 @@ const runtimeFilterItems = computed(() => [
   },
 ]);
 const agentQuery = ref("");
+const selectedAgentIds = ref(new Set<string>());
+const selectAllVisibleEl = ref<HTMLInputElement | null>(null);
+const selectedAgentCount = computed(() => selectedAgentIds.value.size);
 const visibleAgents = computed(() => {
   const query = agentQuery.value.trim().toLowerCase();
   return (store.data?.agents ?? [])
@@ -121,6 +125,56 @@ const visibleAgents = computed(() => {
     .slice()
     .sort((left, right) => Number(isMiku(right)) - Number(isMiku(left)));
 });
+
+const allVisibleAgentsSelected = computed(() => {
+  const agents = visibleAgents.value;
+  if (!agents.length) return false;
+  return agents.every((agent) => selectedAgentIds.value.has(agent.id));
+});
+
+const someVisibleAgentsSelected = computed(() => {
+  const agents = visibleAgents.value;
+  if (!agents.length) return false;
+  const selected = agents.filter((agent) => selectedAgentIds.value.has(agent.id)).length;
+  return selected > 0 && selected < agents.length;
+});
+
+watch(someVisibleAgentsSelected, (indeterminate) => {
+  const input = selectAllVisibleEl.value;
+  if (input) input.indeterminate = indeterminate;
+});
+
+function agentRowSelected(agentId: string) {
+  return selectedAgentIds.value.has(agentId);
+}
+
+function setAgentRowSelected(agentId: string, checked: boolean) {
+  const next = new Set(selectedAgentIds.value);
+  if (checked) next.add(agentId);
+  else next.delete(agentId);
+  selectedAgentIds.value = next;
+}
+
+function onSelectAllVisibleAgents(event: Event) {
+  const checked = (event.target as HTMLInputElement).checked;
+  const next = new Set(selectedAgentIds.value);
+  for (const agent of visibleAgents.value) {
+    if (checked) next.add(agent.id);
+    else next.delete(agent.id);
+  }
+  selectedAgentIds.value = next;
+}
+
+async function applyBatchAgentRuntime(runtimeId: string | null) {
+  const nextRuntimeId = runtimeId ?? "";
+  if (!nextRuntimeId || !selectedAgentIds.value.size) return;
+  const ids = [...selectedAgentIds.value];
+  for (const agentId of ids) {
+    const agent = store.data?.agents.find((item) => item.id === agentId);
+    if (!agent) continue;
+    await setAgentRuntime(agent, nextRuntimeId);
+  }
+}
 
 const runningAgentCount = computed(
   () => (store.data?.agents ?? []).filter((agent) => agentStatusKey(agent) === "running").length,
@@ -552,7 +606,35 @@ function runtimeSubtitle(runtime: Runtime) {
     <div v-else-if="kind === 'agents'" class="agent-directory">
       <div class="agent-directory-head">
         <span>{{ t("collection.col.agent") }}</span>
-        <span>{{ t("collection.col.runtime") }}</span>
+        <span class="agent-directory-runtime-head">
+          <span>{{ t("collection.col.runtime") }}</span>
+          <div
+            v-if="selectedAgentCount"
+            class="agent-directory-batch-runtime"
+          >
+            <label class="check-row agent-directory-batch-select-all">
+              <input
+                ref="selectAllVisibleEl"
+                type="checkbox"
+                class="ui-checkbox"
+                :checked="allVisibleAgentsSelected"
+                @change="onSelectAllVisibleAgents"
+              />
+              <span class="agent-directory-batch-count">{{ t("collection.batchRuntimeCount", { n: selectedAgentCount }) }}</span>
+            </label>
+            <RuntimeSelect
+              size="sm"
+              variant="ghost"
+              class="agent-directory-inline-select"
+              :model-value="''"
+              :online-only="false"
+              :menu-min-width="AGENT_LIST_SELECT_MENU_MIN_WIDTH"
+              :placeholder="t('collection.batchSetRuntime')"
+              :aria-label="t('collection.batchSetRuntime')"
+              @update:model-value="applyBatchAgentRuntime"
+            />
+          </div>
+        </span>
         <span>{{ t("collection.col.model") }}</span>
         <span>{{ t("collection.col.status") }}</span>
         <span>{{ t("collection.col.tasks") }}</span>
@@ -570,12 +652,21 @@ function runtimeSubtitle(runtime: Runtime) {
             </span>
           </span>
         </RouterLink>
-        <span class="agent-directory-field" @click.stop @mousedown.stop>
+        <span class="agent-directory-field agent-directory-runtime-cell" @click.stop @mousedown.stop>
+          <input
+            type="checkbox"
+            class="ui-checkbox agent-directory-row-check"
+            :checked="agentRowSelected(agent.id)"
+            :aria-label="t('collection.selectAgentForBatch', { name: agent.name })"
+            @change="setAgentRowSelected(agent.id, ($event.target as HTMLInputElement).checked)"
+          />
           <RuntimeSelect
             size="sm"
             variant="ghost"
+            class="agent-directory-inline-select"
             :model-value="agent.runtimeId"
             :online-only="false"
+            :menu-min-width="AGENT_LIST_SELECT_MENU_MIN_WIDTH"
             :placeholder="t('collection.pickRuntime')"
             @update:model-value="setAgentRuntime(agent, $event ?? '')"
           />
@@ -584,8 +675,10 @@ function runtimeSubtitle(runtime: Runtime) {
           <RuntimeModelSelect
             compact
             size="sm"
+            class="agent-directory-inline-select"
             :model-value="agent.model || 'auto'"
             :runtime-id="agent.runtimeId"
+            :menu-min-width="AGENT_LIST_SELECT_MENU_MIN_WIDTH"
             @update:model-value="setAgentModel(agent, $event)"
           />
         </span>

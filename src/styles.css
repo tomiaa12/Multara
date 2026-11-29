@@ -6650,6 +6650,60 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
   font-size: 10px;
   line-height: 1.15;
 }
+.agent-directory-runtime-head {
+  display: grid;
+  gap: var(--spacing-1);
+  min-width: 0;
+}
+.agent-directory-batch-runtime {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+.agent-directory-batch-select-all {
+  margin: 0;
+}
+.agent-directory-batch-count {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-normal);
+}
+.agent-directory-runtime-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+.agent-directory-row-check {
+  flex: none;
+}
+.agent-directory:not(.runtime-directory):not(.squad-directory) .agent-directory-field .ds-select {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+}
+.agent-directory:not(.runtime-directory):not(.squad-directory) .agent-directory-field .ds-select .ds-select-trigger {
+  box-sizing: border-box;
+  width: auto;
+  max-width: 100%;
+}
+.agent-directory:not(.runtime-directory):not(.squad-directory) .agent-directory-field .ds-select .ds-select-value {
+  flex: 0 1 auto;
+}
+.agent-directory:not(.runtime-directory):not(.squad-directory) .agent-directory-field .runtime-model-select {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+}
+.agent-directory:not(.runtime-directory):not(.squad-directory) .agent-directory-field .runtime-model-select .runtime-model-control {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+}
 .scm-graph-body {
   display: grid;
   align-content: start;

@@ -17,6 +17,7 @@ const props = withDefaults(defineProps<{
   clearable?: boolean;
   size?: "sm" | "md" | "lg";
   variant?: "default" | "ghost";
+  menuMinWidth?: number;
 }>(), {
   onlineOnly: true,
   required: false,
@@ -60,6 +61,7 @@ function providerOf(option?: SelectOption | null) {
     :clearable="clearable"
     :size="size"
     :variant="variant"
+    :menu-min-width="menuMinWidth"
   >
     <template #option-leading="{ option }">
       <ProviderLogo v-if="option" class="runtime-select-logo" :provider="providerOf(option)" :size="18" />

@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{
   runtimeId: string;
   compact?: boolean;
   size?: "sm" | "md" | "lg";
+  menuMinWidth?: number;
 }>(), {
   compact: false,
   size: "md",
@@ -80,6 +81,7 @@ const selectValue = computed({
         searchable
         creatable
         :search-placeholder="t('runtimeModel.searchPlaceholder')"
+        :menu-min-width="menuMinWidth"
       />
       <UiInput
         v-else
