@@ -3,11 +3,13 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::{
+    admin::{self, Actor},
     client, gateway,
     frame::RemoteError,
     identity, network, pairing,
     server::{self, HostStatus},
     store, terminals,
+    web::{self, WebStatus},
 };
 use crate::database::AppState;
 
@@ -50,7 +52,9 @@ pub async fn remote_host_set_enabled(enabled: bool, app: AppHandle) -> Result<Ho
             server::listen(app)?;
         } else {
             server::stop();
-            pairing::cancel_code();
+            if !web::running() {
+                pairing::cancel_code();
+            }
         }
         server::status(app)
     })
@@ -114,7 +118,7 @@ pub fn remote_host_connection_log() -> Vec<network::ConnectionAttempt> {
 pub async fn remote_pairing_create(app: AppHandle) -> Result<pairing::PairingCode, String> {
     off_main(app, |app| {
         let status = server::status(app)?;
-        if !status.running {
+        if !status.running && !web::running() {
             return Err(tr!("请先开启主机模式"));
         }
         pairing::create_code(&status.fingerprint, &status.addresses, status.port)
@@ -142,9 +146,8 @@ pub async fn remote_pairing_confirm(
     app: AppHandle,
 ) -> Result<Option<store::Device>, String> {
     off_main(app, move |app| {
-        let device = pairing::confirm(app, &id, accept, &name, &owner_note, &group_id)?;
-        let _ = app.emit(server::DEVICES_CHANGED_EVENT, ());
-        Ok(device)
+        admin::pairing_confirm(app, Actor::Local, &id, accept, &name, &owner_note, &group_id)
+            .map_err(|error| error.message)
     })
     .await
 }
@@ -155,15 +158,27 @@ pub struct DeviceView {
     #[serde(flatten)]
     pub device: store::Device,
     pub online: bool,
+    /// 在线时取自连接：`app` / `http` / `https`。
+    pub transport: Option<String>,
+    /// 当前（或最近一次）来源地址所在的已知网段。
+    pub network: Option<String>,
     pub running: u32,
     pub total_tokens: i64,
     pub cost_usd: f64,
 }
 
+fn address_ip(address: &str) -> Option<std::net::IpAddr> {
+    address
+        .parse::<std::net::SocketAddr>()
+        .map(|addr| addr.ip())
+        .or_else(|_| address.parse())
+        .ok()
+}
+
 #[tauri::command]
 pub async fn remote_devices_list(app: AppHandle) -> Result<Vec<DeviceView>, String> {
     off_main(app, |app| {
-        let online = server::online_device_ids();
+        let connections = server::paired_connections();
         let state = app.state::<AppState>();
         let db = state.lock_db()?;
         store::list_devices(&db)?
@@ -179,8 +194,12 @@ pub async fn remote_devices_list(app: AppHandle) -> Result<Vec<DeviceView>, Stri
                         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                     )
                     .unwrap_or((0, 0, 0.0));
+                let conn = connections.iter().find(|(id, _)| *id == device.id).map(|(_, conn)| conn);
+                let address = conn.map(|conn| conn.address.as_str()).or(device.last_address.as_deref());
                 Ok(DeviceView {
-                    online: online.contains(&device.id),
+                    online: conn.is_some(),
+                    transport: conn.map(|conn| conn.transport.to_string()),
+                    network: address.and_then(address_ip).and_then(|ip| network::check(&db, ip).1),
                     running,
                     total_tokens,
                     cost_usd,
@@ -269,26 +288,31 @@ pub async fn remote_approvals_list(pending_only: bool, app: AppHandle) -> Result
 #[tauri::command]
 pub async fn remote_approval_decide(id: String, approve: bool, app: AppHandle) -> Result<(), String> {
     off_main(app, move |app| {
-        let approval = {
-            let state = app.state::<AppState>();
-            let db = state.lock_db()?;
-            let approval = store::decide_approval(&db, &id, approve)?;
-            store::audit_device(
-                &db,
-                &approval.device_id,
-                "approval_decided",
-                Some(&approval.cmd),
-                None,
-                "ok",
-                serde_json::json!({ "approved": approve }),
-            );
-            approval
-        };
-        gateway::notify_approval(&approval.device_id, &approval);
-        let _ = app.emit(gateway::APPROVALS_CHANGED_EVENT, ());
-        Ok(())
+        admin::approval_decide(app, Actor::Local, &id, approve).map_err(|error| error.message)
     })
     .await
+}
+
+// ---------- 网页访问 ----------
+
+#[tauri::command]
+pub async fn remote_web_get_status(app: AppHandle) -> Result<WebStatus, String> {
+    off_main(app, web::status).await
+}
+
+#[tauri::command]
+pub async fn remote_web_set_enabled(enabled: bool, app: AppHandle) -> Result<WebStatus, String> {
+    off_main(app, move |app| web::set_enabled(app, enabled)).await
+}
+
+#[tauri::command]
+pub async fn remote_web_set_port(port: u16, app: AppHandle) -> Result<WebStatus, String> {
+    off_main(app, move |app| web::set_port(app, port)).await
+}
+
+#[tauri::command]
+pub async fn remote_web_set_https(https: bool, app: AppHandle) -> Result<WebStatus, String> {
+    off_main(app, move |app| web::set_https(app, https)).await
 }
 
 #[tauri::command]

@@ -29,13 +29,18 @@ const MAX_INFLIGHT: usize = 8;
 /// 令牌桶：每秒补充的请求数与桶容量。
 const RATE_PER_SEC: f64 = 30.0;
 const RATE_BURST: f64 = 60.0;
-const MAX_UNPAIRED_PER_IP: usize = 2;
+pub(super) const MAX_UNPAIRED_PER_IP: usize = 2;
 pub const DEVICES_CHANGED_EVENT: &str = "remote-devices-changed";
+/// 连接来源：Multara 控制端（mTLS 长度前缀帧）或浏览器（HTTP / HTTPS 上的 WebSocket）。
+pub const TRANSPORT_APP: &str = "app";
+pub const TRANSPORT_HTTP: &str = "http";
+pub const TRANSPORT_HTTPS: &str = "https";
 
 pub struct Conn {
     pub id: u64,
     pub address: String,
     pub fingerprint: String,
+    pub transport: &'static str,
     device_id: Mutex<Option<String>>,
     sender: Sender<Frame>,
     stop: AtomicBool,
@@ -44,6 +49,38 @@ pub struct Conn {
 }
 
 impl Conn {
+    pub(super) fn new(
+        address: String,
+        fingerprint: String,
+        device_id: Option<String>,
+        sender: Sender<Frame>,
+        transport: &'static str,
+    ) -> Self {
+        Self {
+            id: NEXT_CONN.fetch_add(1, Ordering::SeqCst),
+            address,
+            fingerprint,
+            transport,
+            device_id: Mutex::new(device_id),
+            sender,
+            stop: AtomicBool::new(false),
+            inflight: AtomicUsize::new(0),
+            bucket: Mutex::new((RATE_BURST, Instant::now())),
+        }
+    }
+
+    pub(super) fn is_web(&self) -> bool {
+        self.transport != TRANSPORT_APP
+    }
+
+    pub(super) fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
+    pub(super) fn request_stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+
     pub fn device_id(&self) -> Option<String> {
         self.device_id
             .lock()
@@ -115,7 +152,7 @@ fn last_error() -> std::sync::MutexGuard<'static, Option<String>> {
         .unwrap_or_else(PoisonError::into_inner)
 }
 
-fn conns() -> std::sync::MutexGuard<'static, HashMap<u64, Arc<Conn>>> {
+pub(super) fn conns() -> std::sync::MutexGuard<'static, HashMap<u64, Arc<Conn>>> {
     CONNS
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
@@ -242,14 +279,19 @@ pub fn listen(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// 停止监听并断开所有连接。
+/// 停止监听并断开所有 Multara 控制端连接；网页连接由网页访问自己的开关管理。
 pub fn stop() {
     if let Some(listener) = listener_slot().take() {
         listener.stop.store(true, Ordering::SeqCst);
     }
     conns()
         .values()
-        .for_each(|conn| conn.stop.store(true, Ordering::SeqCst));
+        .filter(|conn| !conn.is_web())
+        .for_each(|conn| conn.request_stop());
+}
+
+pub fn running() -> bool {
+    listener_slot().is_some()
 }
 
 fn accept_loop(app: AppHandle, socket: TcpListener, config: Arc<ServerConfig>, stop: Arc<AtomicBool>) {
@@ -326,16 +368,13 @@ fn handle_connection(
     let _ = app.emit(network::CONNECTIONS_CHANGED_EVENT, ());
     tcp.set_read_timeout(Some(frame::READ_POLL)).map_err(|error| error.to_string())?;
     let (sender, outbound) = mpsc::channel();
-    let conn = Arc::new(Conn {
-        id: NEXT_CONN.fetch_add(1, Ordering::SeqCst),
-        address: address.clone(),
+    let conn = Arc::new(Conn::new(
+        address.clone(),
         fingerprint,
-        device_id: Mutex::new(device.as_ref().map(|device| device.id.clone())),
+        device.as_ref().map(|device| device.id.clone()),
         sender,
-        stop: AtomicBool::new(false),
-        inflight: AtomicUsize::new(0),
-        bucket: Mutex::new((RATE_BURST, Instant::now())),
-    });
+        TRANSPORT_APP,
+    ));
     conns().insert(conn.id, Arc::clone(&conn));
     if let Some(device) = &device {
         on_device_online(app, &device.id, &address);
@@ -353,7 +392,7 @@ fn handle_connection(
     Ok(())
 }
 
-fn dispatch(app: &AppHandle, conn: &Arc<Conn>, frame: Frame) -> Option<Frame> {
+pub(super) fn dispatch(app: &AppHandle, conn: &Arc<Conn>, frame: Frame) -> Option<Frame> {
     let Frame::Req { id, cmd, args, approval } = frame else {
         return None;
     };
@@ -399,7 +438,7 @@ pub fn on_device_online(app: &AppHandle, device_id: &str, address: &str) {
     let _ = app.emit(DEVICES_CHANGED_EVENT, ());
 }
 
-fn on_device_offline(app: &AppHandle, device_id: &str, end: &frame::LoopEnd) {
+pub(super) fn on_device_offline(app: &AppHandle, device_id: &str, end: &frame::LoopEnd) {
     let reason = match end {
         frame::LoopEnd::Closed => "closed".to_string(),
         frame::LoopEnd::Timeout => "timeout".to_string(),

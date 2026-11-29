@@ -44,7 +44,7 @@ impl Role {
             | Perm::GitWrite
             | Perm::GitPush
             | Perm::ProjectWrite => Role::Developer,
-            Perm::TaskManage | Perm::Terminal | Perm::ProjectDelete => Role::Owner,
+            Perm::TaskManage | Perm::Terminal | Perm::ProjectDelete | Perm::RemoteAdmin => Role::Owner,
         };
         self >= minimum
     }
@@ -69,6 +69,8 @@ pub enum Perm {
     GitWrite,
     GitPush,
     Terminal,
+    /// 远程确认配对、处理审批与权限申请；本身就是审批者，不算高危。
+    RemoteAdmin,
 }
 
 pub const ALL_PERMS: &[Perm] = &[
@@ -88,6 +90,7 @@ pub const ALL_PERMS: &[Perm] = &[
     Perm::GitWrite,
     Perm::GitPush,
     Perm::Terminal,
+    Perm::RemoteAdmin,
 ];
 
 impl Perm {
@@ -109,6 +112,7 @@ impl Perm {
             Perm::GitWrite => "gitWrite",
             Perm::GitPush => "gitPush",
             Perm::Terminal => "terminal",
+            Perm::RemoteAdmin => "remoteAdmin",
         }
     }
 
@@ -216,6 +220,8 @@ fn revoked_device(device_id: &str) -> DeviceCtx {
             paired_at: String::new(),
             last_seen_at: None,
             last_address: None,
+            kind: store::DEVICE_KIND_APP.to_string(),
+            user_agent: String::new(),
         },
         group: Group {
             id: String::new(),

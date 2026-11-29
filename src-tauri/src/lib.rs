@@ -38,6 +38,7 @@ pub mod mcp_vars;
 pub mod merge_flow;
 pub mod models;
 pub mod native_pick;
+pub mod net;
 pub mod ops;
 pub mod plan;
 pub mod plan_prompts;
@@ -643,6 +644,10 @@ pub fn run() {
             remote::commands::remote_host_sync_name,
             remote::commands::remote_approvals_list,
             remote::commands::remote_approval_decide,
+            remote::commands::remote_web_get_status,
+            remote::commands::remote_web_set_enabled,
+            remote::commands::remote_web_set_port,
+            remote::commands::remote_web_set_https,
             remote::commands::remote_audit_query,
             remote::commands::remote_hosts_list,
             remote::commands::remote_identity,

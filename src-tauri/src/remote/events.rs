@@ -10,7 +10,8 @@ use tauri::{AppHandle, Listener, Manager};
 
 use super::{
     frame::Frame,
-    permission::DeviceCtx,
+    gateway, pairing,
+    permission::{DeviceCtx, Perm},
     rules::arg,
     scope::{self, Access},
     server, store, terminals,
@@ -28,6 +29,15 @@ const FORWARDED: &[&str] = &[
     "workflow-run-changed",
     "workflow-node-changed",
     "workflow-node-log",
+    pairing::PAIRING_REQUEST_EVENT,
+    pairing::PAIRING_CHANGED_EVENT,
+    gateway::APPROVALS_CHANGED_EVENT,
+];
+/// 只推给带 remoteAdmin 的设备：配对确认、审批与权限申请的待办变化。
+const ADMIN_EVENTS: &[&str] = &[
+    pairing::PAIRING_REQUEST_EVENT,
+    pairing::PAIRING_CHANGED_EVENT,
+    gateway::APPROVALS_CHANGED_EVENT,
 ];
 /// 可见性判定的缓存时长：流式输出时 run-event 很密，不能每条都查库；权限变更最多延迟这么久生效。
 const ACCESS_TTL: Duration = Duration::from_secs(5);
@@ -157,6 +167,7 @@ fn forward(app: &AppHandle, receiver: mpsc::Receiver<(&'static str, String)>) {
                 continue;
             };
             let allowed = match name {
+                name if ADMIN_EVENTS.contains(&name) => ctx.can(Perm::RemoteAdmin),
                 "terminal-data" | "terminal-exit" => arg(&payload, "id")
                     .and_then(terminals::owner)
                     .is_some_and(|owner| owner == device_id),

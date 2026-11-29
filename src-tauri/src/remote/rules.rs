@@ -713,6 +713,8 @@ mod tests {
                 paired_at: String::new(),
                 last_seen_at: None,
                 last_address: None,
+                kind: store::DEVICE_KIND_APP.into(),
+                user_agent: String::new(),
             },
             group: store::Group {
                 id: "g".into(),

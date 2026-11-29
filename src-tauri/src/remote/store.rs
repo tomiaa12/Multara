@@ -8,6 +8,11 @@ pub const DEFAULT_GROUP_ID: &str = "remote-default";
 pub const HOST_ENABLED_KEY: &str = "remoteHostEnabled";
 pub const HOST_PORT_KEY: &str = "remoteHostPort";
 pub const DEFAULT_PORT: u16 = 43130;
+pub const DEVICE_KIND_APP: &str = "app";
+pub const DEVICE_KIND_WEB: &str = "web";
+const OWNER_GROUP_ID: &str = "remote-preset-owner";
+/// 内置管理员分组补上 remoteAdmin 只做一次：之后用户在主机上去掉它，不能被升级再加回来。
+const REMOTE_ADMIN_SEEDED_KEY: &str = "remoteAdminSeeded";
 /// 分组可单独开关的只读页面；需求、收件箱、任务等核心页面由权限控制，不在这里。
 pub const PAGE_WORKFLOWS: &str = "workflows";
 pub const PAGE_AUTOMATION: &str = "automation";
@@ -113,6 +118,32 @@ pub fn migrate(db: &Connection) -> rusqlite::Result<()> {
             ],
         )?;
     }
+    seed_remote_admin(db)
+}
+
+/// 旧库的内置管理员分组建于 remoteAdmin 出现之前，升级时补一次。
+fn seed_remote_admin(db: &Connection) -> rusqlite::Result<()> {
+    if setting(db, REMOTE_ADMIN_SEEDED_KEY).is_some() {
+        return Ok(());
+    }
+    let perms: Option<String> = db
+        .query_row("SELECT perms FROM remote_groups WHERE id=?1", [OWNER_GROUP_ID], |row| row.get(0))
+        .optional()?;
+    if let Some(perms) = perms {
+        let mut current: Vec<Perm> = perms.split(',').filter_map(Perm::parse).collect();
+        if !current.contains(&Perm::RemoteAdmin) {
+            current.push(Perm::RemoteAdmin);
+            db.execute(
+                "UPDATE remote_groups SET perms=?2 WHERE id=?1",
+                params![OWNER_GROUP_ID, join_perms(current.into_iter())],
+            )?;
+        }
+    }
+    db.execute(
+        "INSERT INTO app_settings (key, value) VALUES (?1, 'true')
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        [REMOTE_ADMIN_SEEDED_KEY],
+    )?;
     Ok(())
 }
 
@@ -121,7 +152,7 @@ const BUILTIN_GROUP_IDS: &[&str] = &[
     DEFAULT_GROUP_ID,
     "remote-preset-runner",
     "remote-preset-developer",
-    "remote-preset-owner",
+    OWNER_GROUP_ID,
 ];
 
 fn builtin_roles() -> [(&'static str, String, Role); 4] {
@@ -188,6 +219,9 @@ pub struct Device {
     pub paired_at: String,
     pub last_seen_at: Option<String>,
     pub last_address: Option<String>,
+    /// `DEVICE_KIND_APP`（Multara 控制端）或 `DEVICE_KIND_WEB`（浏览器）。
+    pub kind: String,
+    pub user_agent: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -402,11 +436,13 @@ fn read_device(row: &rusqlite::Row<'_>) -> rusqlite::Result<Device> {
         paired_at: row.get(5)?,
         last_seen_at: row.get(6)?,
         last_address: row.get(7)?,
+        kind: row.get(8)?,
+        user_agent: row.get(9)?,
     })
 }
 
 const DEVICE_COLUMNS: &str =
-    "id, name, owner_note, fingerprint, group_id, paired_at, last_seen_at, last_address";
+    "id, name, owner_note, fingerprint, group_id, paired_at, last_seen_at, last_address, kind, user_agent";
 
 pub fn list_devices(db: &Connection) -> Result<Vec<Device>, String> {
     let mut statement = db
@@ -442,22 +478,37 @@ pub fn get_device(db: &Connection, id: &str) -> Result<Option<Device>, String> {
     .map_err(err)
 }
 
-pub fn insert_device(
-    db: &Connection,
-    name: &str,
-    owner_note: &str,
-    fingerprint: &str,
-    group_id: &str,
-    address: &str,
-) -> Result<Device, String> {
+pub struct NewDevice<'a> {
+    pub name: &'a str,
+    pub owner_note: &'a str,
+    pub fingerprint: &'a str,
+    pub group_id: &'a str,
+    pub address: &'a str,
+    pub kind: &'a str,
+    pub user_agent: &'a str,
+}
+
+pub fn insert_device(db: &Connection, input: &NewDevice<'_>) -> Result<Device, String> {
     let id = uuid::Uuid::new_v4().to_string();
+    let fingerprint = input.fingerprint;
     db.execute(
-        "INSERT INTO remote_devices (id, name, owner_note, fingerprint, group_id, paired_at, last_address)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO remote_devices (id, name, owner_note, fingerprint, group_id, paired_at, last_address, kind, user_agent)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT(fingerprint) DO UPDATE SET
            name=excluded.name, owner_note=excluded.owner_note, group_id=excluded.group_id,
-           paired_at=excluded.paired_at, last_address=excluded.last_address",
-        params![id, name, owner_note, fingerprint, group_id, now(), address],
+           paired_at=excluded.paired_at, last_address=excluded.last_address,
+           kind=excluded.kind, user_agent=excluded.user_agent",
+        params![
+            id,
+            input.name,
+            input.owner_note,
+            fingerprint,
+            input.group_id,
+            now(),
+            input.address,
+            input.kind,
+            input.user_agent
+        ],
     )
     .map_err(err)?;
     device_by_fingerprint(db, fingerprint)?.ok_or_else(|| tr!("设备不存在"))

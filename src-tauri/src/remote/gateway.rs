@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::{
+    admin::{self, Actor},
     frame::{Frame, RemoteError},
     identity, ipc,
     pairing,
@@ -186,7 +187,15 @@ fn pair(app: &AppHandle, conn: &Arc<Conn>, args: &Value) -> Result<Value, Remote
         audit_pair("denied", &error);
         RemoteError::new("pair_failed", error)
     })?;
-    let device = pairing::await_confirmation(app, &device_name, &conn.fingerprint, &conn.address).map_err(|error| {
+    let request = pairing::PairingRequest {
+        device_name: &device_name,
+        fingerprint: &conn.fingerprint,
+        address: &conn.address,
+        kind: store::DEVICE_KIND_APP,
+        user_agent: "",
+    };
+    let device = pairing::await_confirmation(app, &request).map_err(|denied| {
+        let error = denied.message();
         audit_pair("denied", &error);
         RemoteError::new("pair_rejected", error)
     })?;
@@ -219,7 +228,71 @@ fn hello(ctx: &DeviceCtx) -> Value {
     })
 }
 
+/// `remote.*` 里需要 remoteAdmin 的管理命令（不经 rules 白名单，权限在这里统一校验）。
+const ADMIN_COMMANDS: &[&str] = &[
+    "pairing_pending",
+    "pairing_confirm",
+    "groups_brief",
+    "approvals_list",
+    "approval_decide",
+    "requests_list",
+    "request_decide",
+];
+
+fn admin_command(app: &AppHandle, ctx: &DeviceCtx, command: &str, args: &Value) -> Result<Value, RemoteError> {
+    let required = |key: &str| arg(args, key).ok_or_else(|| RemoteError::new("bad_args", tr!("缺少参数：{key}", key = key)));
+    let flag = |key: &str| args.get(key).and_then(Value::as_bool).unwrap_or(false);
+    let text = |key: &str| arg(args, key).unwrap_or_default();
+    match command {
+        "pairing_pending" => serde_json::to_value(pairing::list_pending()).map_err(internal),
+        "pairing_confirm" => {
+            let device = admin::pairing_confirm(
+                app,
+                Actor::Device(ctx),
+                required("id")?,
+                flag("accept"),
+                text("name"),
+                text("ownerNote"),
+                text("groupId"),
+            )?;
+            serde_json::to_value(device).map_err(internal)
+        }
+        "groups_brief" => admin::groups_brief(app),
+        "approvals_list" => {
+            let state = app.state::<AppState>();
+            let db = state.lock_db().map_err(internal)?;
+            serde_json::to_value(store::list_approvals(&db, flag("pendingOnly")).map_err(internal)?).map_err(internal)
+        }
+        "approval_decide" => {
+            admin::approval_decide(app, Actor::Device(ctx), required("id")?, flag("approve"))?;
+            Ok(Value::Null)
+        }
+        "requests_list" => serde_json::to_value(admin::requests_list(app)?).map_err(internal),
+        "request_decide" => {
+            let action = match (arg(args, "action"), args.get("approve").and_then(Value::as_bool)) {
+                (Some(action), _) => action,
+                (None, Some(true)) => admin::REQUEST_APPROVE,
+                (None, Some(false)) => admin::REQUEST_REJECT,
+                (None, None) => return Err(RemoteError::new("bad_args", tr!("缺少参数：{key}", key = "action"))),
+            };
+            admin::request_decide(app, ctx, required("id")?, action)?;
+            Ok(Value::Null)
+        }
+        _ => Err(RemoteError::new("not_allowed", tr!("这个操作不支持远程调用"))),
+    }
+}
+
 fn remote_command(app: &AppHandle, ctx: &DeviceCtx, command: &str, args: &Value) -> Result<Value, RemoteError> {
+    if ADMIN_COMMANDS.contains(&command) {
+        let cmd = format!("remote.{command}");
+        let result = admin::require_admin(ctx).and_then(|()| admin_command(app, ctx, command, args));
+        if let Err(error) = &result {
+            if let Ok(db) = app.state::<AppState>().lock_db() {
+                audit(&db, ctx, &cmd, None, outcome_of(error), json!({ "error": error.message }));
+            }
+        }
+        return result;
+    }
     let state = app.state::<AppState>();
     let db = state.lock_db().map_err(internal)?;
     match command {

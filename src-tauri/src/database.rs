@@ -563,6 +563,8 @@ pub(crate) fn migrate(db: &Connection) -> rusqlite::Result<()> {
     migrate_workspace_checkout_key(db)?;
     // 远程访问：发起者主体（`device:<id>` / `channel:<installation>:<sender>`），NULL 表示本机。
     crate::remote::store::migrate(db)?;
+    ensure_column(&columns, "remote_devices", "kind", "TEXT NOT NULL DEFAULT 'app'")?;
+    ensure_column(&columns, "remote_devices", "user_agent", "TEXT NOT NULL DEFAULT ''")?;
     ensure_column(&columns, "chat_sessions", "origin_principal", "TEXT")?;
     ensure_column(&columns, "agent_runs", "origin_principal", "TEXT")?;
     ensure_column(&columns, "workspaces", "origin_principal", "TEXT")?;
