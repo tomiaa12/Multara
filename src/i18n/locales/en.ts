@@ -2521,6 +2521,7 @@ Who is this for? Any constraints?
   "chat.editingUndoAllConfirm": "Undo changes in all {count} files? This cannot be undone.",
   "chat.editingKeepAllTitle": "Keep changes in every file",
   "chat.chip.terminal": "Terminal {range}",
+  "chat.chip.pastedText": "Pasted text #{index} · +{extra} lines",
   "scm.branchPickerTooltip": "{label}, check out branch or tag…",
   "scm.publishBranch": "Publish branch",
   "scm.syncChanges": "Sync changes",

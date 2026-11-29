@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, createVNode, nextTick, onBeforeUnmount, onMounted, ref, render, watch } from "vue";
-import { Bot, FolderKanban, GitBranch, Hash, MessageSquare, Network, Sparkles, Workflow, X } from "@lucide/vue";
+import { Bot, Clipboard, FolderKanban, GitBranch, Hash, MessageSquare, Network, Sparkles, Workflow, X } from "@lucide/vue";
 import FileTypeIcon from "../FileTypeIcon.vue";
 import Codicon from "../ui/Codicon.vue";
 import { t } from "../../i18n";
@@ -15,8 +15,16 @@ import {
   type ComposerFeishuChipNode,
   type ComposerFileChipNode,
   type ComposerNode,
+  type ComposerPasteTextChipNode,
   type ComposerReferenceChipNode,
+  isPasteTextChip,
 } from "./composer-content";
+import {
+  isMultilineClipboardText,
+  nextPasteChipIndex,
+  pastedExtraLineCount,
+  pastedTextChipTitle,
+} from "./composer-paste-chip";
 import { createComposerIme } from "./composer-ime";
 import { listOsDroppedEntries, type OsDroppedEntry } from "./workspace-file-drag";
 import { insertComposerLineBreak, LINE_BREAK_PAD, stripLineBreakPad } from "./composer-linebreak";
@@ -67,10 +75,17 @@ function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionConte
   chip.className = "composer-chip";
   chip.contentEditable = "false";
   chip.dataset.contextId = item.id;
-  const feishu = "feishu" in item && item.feishu === true ? item : null;
-  const reference = feishu || !("referenceKind" in item) ? null : item as ComposerReferenceChipNode;
-  const file = feishu || reference ? null : item as ComposerFileChipNode | EditorSelectionContext;
-  if (feishu) {
+  const pasted = isPasteTextChip(item) ? item : null;
+  const feishu = pasted || !("feishu" in item) || item.feishu !== true ? null : item;
+  const reference = pasted || feishu || !("referenceKind" in item) ? null : item as ComposerReferenceChipNode;
+  const file = pasted || feishu || reference ? null : item as ComposerFileChipNode | EditorSelectionContext;
+  if (pasted) {
+    chipText.set(pasted.id, pasted.text);
+    chip.dataset.chipKind = "paste";
+    chip.dataset.pasteIndex = String(pasted.pasteIndex);
+    chip.dataset.extraLines = String(pasted.extraLines);
+    chip.title = pastedTextChipTitle(pasted.text);
+  } else if (feishu) {
     chip.dataset.feishu = "1";
     chip.dataset.installationId = feishu.installationId;
     chip.dataset.openId = feishu.openId;
@@ -101,7 +116,9 @@ function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionConte
 
   const icon = document.createElement("span");
   icon.className = "composer-chip-icon";
-  if (feishu) {
+  if (pasted) {
+    render(createVNode(Clipboard, { size: 12 }), icon);
+  } else if (feishu) {
     render(createVNode(MessageSquare, { size: 12 }), icon);
   } else if (reference) {
     let component = Bot;
@@ -124,16 +141,20 @@ function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionConte
 
   const label = document.createElement("span");
   label.className = "composer-chip-label";
-  label.textContent = chipLabel(feishu ?? reference ?? {
-    type: "chip",
-    id: file?.id ?? "",
-    path: file?.path ?? "",
-    startLine: file?.startLine ?? 0,
-    endLine: file?.endLine ?? 0,
-    text: file?.text ?? "",
-    isDirectory: file?.isDirectory,
-    source: file?.source,
-  });
+  if (pasted) {
+    label.textContent = chipLabel(pasted);
+  } else {
+    label.textContent = chipLabel(feishu ?? reference ?? {
+      type: "chip",
+      id: file?.id ?? "",
+      path: file?.path ?? "",
+      startLine: file?.startLine ?? 0,
+      endLine: file?.endLine ?? 0,
+      text: file?.text ?? "",
+      isDirectory: file?.isDirectory,
+      source: file?.source,
+    });
+  }
 
   const remove = document.createElement("button");
   remove.type = "button";
@@ -160,6 +181,17 @@ function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionConte
 
 function contextFromChip(chip: HTMLElement): ComposerNode & { type: "chip" } {
   const id = chip.dataset.contextId ?? "";
+  if (chip.dataset.chipKind === "paste") {
+    const pasteChip: ComposerPasteTextChipNode = {
+      type: "chip",
+      id,
+      pastedText: true,
+      pasteIndex: Number(chip.dataset.pasteIndex || "1"),
+      extraLines: Number(chip.dataset.extraLines || "0"),
+      text: chipText.get(id) ?? "",
+    };
+    return pasteChip;
+  }
   if (chip.dataset.feishu === "1") {
     const feishuChip: ComposerFeishuChipNode = {
       type: "chip",
@@ -641,6 +673,20 @@ function onPaste(event: ClipboardEvent) {
     return;
   }
   const text = event.clipboardData?.getData("text/plain") ?? "";
+  if (text && isMultilineClipboardText(text)) {
+    event.preventDefault();
+    const pasteIndex = nextPasteChipIndex(editor.value);
+    const pasteChip: ComposerPasteTextChipNode = {
+      type: "chip",
+      id: crypto.randomUUID(),
+      pastedText: true,
+      pasteIndex,
+      extraLines: pastedExtraLineCount(text),
+      text,
+    };
+    insertNodesAtCaret([pasteChip]);
+    return;
+  }
   if (text) {
     event.preventDefault();
     document.execCommand("insertText", false, text);

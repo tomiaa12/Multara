@@ -45,6 +45,18 @@ export function decodeComposerClipboard(raw: string): ComposerNode[] | null {
         });
         continue;
       }
+      if (node.type === "chip" && node.pastedText === true) {
+        const text = typeof node.text === "string" ? node.text : "";
+        nodes.push({
+          type: "chip",
+          id: typeof node.id === "string" ? node.id : "",
+          pastedText: true,
+          pasteIndex: Number(node.pasteIndex) || 1,
+          extraLines: Number(node.extraLines) || 0,
+          text,
+        });
+        continue;
+      }
       if (node.type !== "chip" || typeof node.path !== "string") continue;
       nodes.push({
         type: "chip",

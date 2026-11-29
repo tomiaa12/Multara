@@ -2521,6 +2521,7 @@ const catalog: MessageCatalog = {
   "chat.editingUndoAllConfirm": "確定撤銷全部 {count} 個檔案的改動？此操作不可撤銷。",
   "chat.editingKeepAllTitle": "保留所有改動檔案",
   "chat.chip.terminal": "終端機 {range}",
+  "chat.chip.pastedText": "貼上的文字 #{index} · 多 {extra} 行",
   "scm.branchPickerTooltip": "{label}，簽出分支或標記…",
   "scm.publishBranch": "發布分支",
   "scm.syncChanges": "同步變更",

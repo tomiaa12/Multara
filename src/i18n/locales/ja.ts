@@ -2522,6 +2522,7 @@ const catalog: MessageCatalog = {
   "chat.editingUndoAllConfirm": "{count} 個のファイルの変更をすべて元に戻しますか？この操作は取り消せません。",
   "chat.editingKeepAllTitle": "変更されたすべてのファイルを保持",
   "chat.chip.terminal": "ターミナル {range}",
+  "chat.chip.pastedText": "貼り付けテキスト #{index} · +{extra} 行",
   "scm.branchPickerTooltip": "{label}、ブランチまたはタグをチェックアウト…",
   "scm.publishBranch": "ブランチを公開",
   "scm.syncChanges": "変更を同期",

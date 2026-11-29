@@ -40,7 +40,20 @@ export type ComposerFeishuChipNode = {
   detail?: string;
 };
 
-export type ComposerChipNode = ComposerFileChipNode | ComposerReferenceChipNode | ComposerFeishuChipNode;
+export type ComposerPasteTextChipNode = {
+  type: "chip";
+  id: string;
+  pastedText: true;
+  pasteIndex: number;
+  extraLines: number;
+  text: string;
+};
+
+export type ComposerChipNode =
+  | ComposerFileChipNode
+  | ComposerReferenceChipNode
+  | ComposerFeishuChipNode
+  | ComposerPasteTextChipNode;
 
 export type ComposerNode =
   | { type: "text"; value: string }
@@ -82,6 +95,8 @@ const REFERENCE_PATTERN =
   /\[实体引用\][ \t]+(agent|squad|skill|mcp|task|requirement|session|workflow|automation)[ \t]+([^\s]+)[ \t]+([^\n]+)/g;
 const ASSIGNMENT_PATTERN =
   /\[指派要求\][^\n]*\n(?:-[^\n]*\n?)+/g;
+const PASTE_PATTERN =
+  /\[粘贴文本\][ \t]+(\d+)\n(`{3,})[^\n]*\n([\s\S]*?)\2(?!`)/g;
 
 export function isReferenceChip(node: ComposerNode): node is ComposerReferenceChipNode {
   return node.type === "chip" && "referenceKind" in node;
@@ -89,6 +104,10 @@ export function isReferenceChip(node: ComposerNode): node is ComposerReferenceCh
 
 export function isFeishuChip(node: ComposerNode): node is ComposerFeishuChipNode {
   return node.type === "chip" && "feishu" in node && node.feishu === true;
+}
+
+export function isPasteTextChip(node: ComposerNode): node is ComposerPasteTextChipNode {
+  return node.type === "chip" && "pastedText" in node && node.pastedText === true;
 }
 
 /** 同一集成、同一个 open_id 只留第一次。 */
@@ -142,6 +161,9 @@ function isOpaqueDirectoryId(name: string) {
 }
 
 export function chipLabel(item: ComposerChipNode) {
+  if (isPasteTextChip(item)) {
+    return t("chat.chip.pastedText", { index: item.pasteIndex, extra: item.extraLines });
+  }
   if (isFeishuChip(item)) return `@${item.label}`;
   if (isReferenceChip(item)) {
     if (item.referenceKind === "requirement") return t("chat.chip.requirement", { name: item.label });
@@ -214,6 +236,10 @@ export function formatAgentPrompt(
   const citations = nodes.flatMap((node) => {
     if (isReferenceChip(node)) {
       return [`[实体引用] ${node.referenceKind} ${encodeURIComponent(node.referenceId)} ${encodeURIComponent(node.label)}`];
+    }
+    if (isPasteTextChip(node)) {
+      if (!node.text.trim()) return [];
+      return [`[粘贴文本] ${node.pasteIndex}\n${fencedBlock(node.text)}`];
     }
     if (!isFileChip(node)) return [];
     if (!node.path && !(node.isDirectory && node.workspaceId)) return [];
@@ -317,6 +343,20 @@ export function parseUserPromptNodes(content: string): ComposerNode[] {
         startLine: 0,
         endLine: 0,
         text: content?.replace(/\n$/, "") ?? "",
+      });
+      return "";
+    })
+    .replace(PASTE_PATTERN, (_raw, index: string, _fence: string | undefined, body: string | undefined) => {
+      const pasteIndex = Number(index) || 1;
+      const text = body?.replace(/\n$/, "") ?? "";
+      const extraLines = Math.max(0, text.split(/\r\n|\r|\n/).length - 1);
+      citations.push({
+        type: "chip",
+        id: `paste:${pasteIndex}:${text.length}`,
+        pastedText: true,
+        pasteIndex,
+        extraLines,
+        text,
       });
       return "";
     })
