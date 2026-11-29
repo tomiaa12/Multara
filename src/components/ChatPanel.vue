@@ -916,14 +916,14 @@ const sessionListRows = computed<SessionListRow[]>(() => {
   return sessions.value
     .filter((item) => sessionHasSentMessage(item, store.messages[item.id]))
     .map((item) => ({
-    id: item.id,
-    title: item.title,
-    activityAt: latestActivity(item.updatedAt, item.createdAt, store.messages[item.id]?.at(-1)?.createdAt),
-    open: opened.has(item.id),
-    active: item.id === session.value?.id,
-    running: store.sessionProcessing(item.id),
-    awaitingPlan: Boolean(store.planStates(item.id).latestAwaitingKey),
-  }));
+      id: item.id,
+      title: item.title,
+      activityAt: latestActivity(item.updatedAt, item.createdAt, store.messages[item.id]?.at(-1)?.createdAt),
+      open: opened.has(item.id),
+      active: item.id === session.value?.id,
+      running: store.sessionProcessing(item.id),
+      awaitingPlan: Boolean(store.planStates(item.id).latestAwaitingKey),
+    }));
 });
 
 function persistSessionListPrefs() {
