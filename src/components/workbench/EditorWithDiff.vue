@@ -3,6 +3,8 @@ import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from "vue";
 import { loader, VueMonacoEditor } from "@guolao/vue-monaco-editor";
 import type * as MonacoNS from "monaco-editor";
 import { monaco, monacoLanguageId } from "../../monaco";
+import { bindMonacoEditorChrome } from "../../editor/monaco-editor-chrome";
+import { monacoOverflowWidgetsRoot } from "../../editor/monaco-overflow-widgets";
 import { monacoReadOnlyMessage } from "../../editor/monaco-nls";
 import { pauseEditorLayoutWhileResizing } from "../../editor/layout-pause";
 import { settleMonacoEditor } from "../../editor/monaco-settle";
@@ -93,6 +95,8 @@ const editorOptions = computed(() => {
     dropIntoEditor: { enabled: false },
     stickyScroll: { enabled: props.stickyScroll ?? true },
     wordWrap: props.wordWrap ? "on" : "off",
+    fixedOverflowWidgets: true,
+    overflowWidgetsDomNode: monacoOverflowWidgetsRoot(),
     ...monacoZoomOptions,
   };
 });
@@ -109,6 +113,7 @@ function onEditorMount(editor: MonacoNS.editor.IStandaloneCodeEditor) {
   conflictRef.value = null;
   editorRef.value = editor;
   editorDisposables.push({ dispose: pauseEditorLayoutWhileResizing(editor) });
+  editorDisposables.push(bindMonacoEditorChrome(editor));
   const locate = () => ({ workspaceId: props.workspaceId, filePath: props.filePath });
   if (props.git !== false) {
     overlayRef.value = new DiffOverlayManager(

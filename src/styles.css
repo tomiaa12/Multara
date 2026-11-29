@@ -8073,6 +8073,14 @@ body.is-dragging-workspace-file * {
 .editor-main .monaco-editor .overlayWidgets {
   z-index: 2;
 }
+/* Monaco 内置右键菜单与查找浮层：高于编辑区底部终端，挂 body 时与 overflow root 同级 */
+.context-view,
+.monaco-menu-container {
+  z-index: var(--z-floating);
+}
+.monaco-overflow-widgets-root .find-widget {
+  position: fixed;
+}
 .merge-conflict-lens {
   display: inline-flex !important;
   align-items: center;
