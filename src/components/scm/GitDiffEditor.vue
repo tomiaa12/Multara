@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { registerDiffBreadcrumbs } from "../../editor/diff-breadcrumbs";
+import { pauseEditorLayoutWhileResizing } from "../../editor/layout-pause";
 import { monacoReadOnlyMessage } from "../../editor/monaco-nls";
 import { monacoOverflowWidgetsRoot } from "../../editor/monaco-overflow-widgets";
 import { settleDiffEditor } from "../../editor/monaco-settle";
 import { applyMonacoTheme } from "../../editor/monaco-workspace";
 import { languageFromFilePath } from "../../monaco-language";
 import { monaco, monacoLanguageId } from "../../monaco";
+import { MEDIUM_MIN_WIDTH } from "../../ui/viewport";
 
 const props = withDefaults(
   defineProps<{
@@ -33,7 +35,8 @@ let modifiedModel: monaco.editor.ITextModel | null = null;
 let sizeDisposable: { dispose: () => void } | null = null;
 let mountGeneration = 0;
 
-const SIDE_BY_SIDE_BREAKPOINT = 560;
+/** 编辑器宽度不到中等级别下限就改用行内 Diff，与 viewport.ts 同源 */
+const SIDE_BY_SIDE_BREAKPOINT = MEDIUM_MIN_WIDTH;
 const AUTO_HEIGHT_MIN = 80;
 
 function nextFrame() {
@@ -42,7 +45,11 @@ function nextFrame() {
   });
 }
 
+let stopLayoutPause: (() => void) | null = null;
+
 function dispose() {
+  stopLayoutPause?.();
+  stopLayoutPause = null;
   sizeDisposable?.dispose();
   sizeDisposable = null;
   editor?.dispose();
@@ -146,6 +153,8 @@ async function mount() {
   const semantic = { "semanticHighlighting.enabled": true as const };
   editor.getOriginalEditor().updateOptions(semantic);
   editor.getModifiedEditor().updateOptions(semantic);
+  stopLayoutPause?.();
+  stopLayoutPause = pauseEditorLayoutWhileResizing(editor);
   monaco.editor.setTheme(props.theme);
   applyModelLanguage(language);
   if (props.autoHeight) {

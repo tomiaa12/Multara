@@ -30,7 +30,8 @@
 .app-shell.is-sidebar-collapsed {
   --shell-sidebar: 56px;
 }
-.app-shell.is-sidebar-resizing {
+.app-shell.is-sidebar-resizing,
+body.is-resizing-panels .app-shell {
   transition: none;
 }
 
@@ -613,6 +614,10 @@ button.statusbar-item {
 }
 :where(:root[data-size="compact"], :root[data-size="medium"]) .header-actions {
   flex-wrap: wrap;
+}
+/* 紧凑：应用栏已经显示页面标题 */
+:where(:root[data-size="compact"]) .page-header h1 {
+  display: none;
 }
 :where(:root[data-size="compact"], :root[data-size="medium"]) .header-actions .ui-input {
   flex: 1 1 200px;

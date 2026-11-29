@@ -68,6 +68,8 @@ describe("layout", () => {
     expect(sessionListLayout(320)).toBe("drawer");
     expect(sessionListLayout(480)).toBe("drawer");
     expect(sessionListLayout(720)).toBe("side");
+    expect(sessionListLayout(520, "side")).toBe("side");
+    expect(sessionListLayout(480, "side")).toBe("drawer");
   });
 
   test("clamps the side width so the chat keeps its minimum", () => {

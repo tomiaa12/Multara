@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { Archive, ArrowRight, Inbox as InboxIcon, MailOpen, Trash2 } from "@lucide/vue";
+import { Archive, ArrowRight, ChevronLeft, Inbox as InboxIcon, MailOpen, Trash2 } from "@lucide/vue";
+import { createDragFrame } from "../ui/drag-frame";
+import { LIST_DETAIL_MODE, useListDetail } from "../ui/list-detail";
+import { useViewport } from "../ui/viewport";
 import ChatPanel from "../components/ChatPanel.vue";
 import WorkflowRunView from "./workflows/WorkflowRunView.vue";
 import { isWorkflowRunSession, workflowRunIdFromSession } from "../domain/workflow";
@@ -34,6 +37,10 @@ const RAIL_WIDTH_KEY = "multara.inbox.railWidth";
 const reviewFile = ref<{ workspaceId: string; filePath: string } | null>(null);
 const reviewWidth = ref(REVIEW_DEFAULT_WIDTH);
 const railWidth = ref(readRailWidth());
+const viewport = useViewport();
+const { mode: paneMode, back: backToList } = useListDetail(selectedId, { allowSplitOnMedium: true });
+/** 拖宽手柄只在并排、非触屏、非中等级别时渲染 */
+const railResizable = computed(() => paneMode.value === LIST_DETAIL_MODE.split && !viewport.touch.value && !viewport.isNarrow.value);
 type UnsavedPane = {
   confirmUnsaved: () => Promise<boolean>;
   dirtyFiles: () => InboxEditableFile[];
@@ -252,7 +259,8 @@ async function select(item: InboxItem) {
   if (!same) reviewFile.value = null;
   selectedId.value = item.id;
   await nextTick();
-  threadPanel.value?.focus();
+  // 触屏上聚焦会立刻弹出软键盘挡住内容
+  if (!viewport.touch.value) threadPanel.value?.focus();
   if (!wasUnread) return;
   await store.markInboxRead(item.id, ids.at(-1) ?? null);
 }
@@ -271,13 +279,18 @@ function beginRailResize(event: PointerEvent) {
   const startX = event.clientX;
   const startWidth = railWidth.value;
   document.body.classList.add("is-resizing-panels");
+  const drag = createDragFrame();
   const move = (moveEvent: PointerEvent) => {
-    railWidth.value = Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, startWidth + (moveEvent.clientX - startX)));
+    const next = Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, startWidth + (moveEvent.clientX - startX)));
+    drag.schedule(() => {
+      railWidth.value = next;
+    });
   };
   const finish = () => {
     handle.removeEventListener("pointermove", move);
     handle.removeEventListener("pointerup", finish);
     handle.removeEventListener("pointercancel", finish);
+    drag.flush();
     if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
     document.body.classList.remove("is-resizing-panels");
     localStorage.setItem(RAIL_WIDTH_KEY, String(railWidth.value));
@@ -296,13 +309,18 @@ function beginReviewResize(event: PointerEvent) {
   const startWidth = reviewWidth.value;
   const max = Math.round((handle.parentElement?.clientWidth ?? window.innerWidth) * 0.72);
   document.body.classList.add("is-resizing-panels");
+  const drag = createDragFrame();
   const move = (moveEvent: PointerEvent) => {
-    reviewWidth.value = Math.min(max, Math.max(REVIEW_MIN_WIDTH, startWidth - (moveEvent.clientX - startX)));
+    const next = Math.min(max, Math.max(REVIEW_MIN_WIDTH, startWidth - (moveEvent.clientX - startX)));
+    drag.schedule(() => {
+      reviewWidth.value = next;
+    });
   };
   const finish = () => {
     handle.removeEventListener("pointermove", move);
     handle.removeEventListener("pointerup", finish);
     handle.removeEventListener("pointercancel", finish);
+    drag.flush();
     if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
     document.body.classList.remove("is-resizing-panels");
     reviewPane.value?.layout();
@@ -393,6 +411,7 @@ onUnmounted(() => {
       'has-stage': selected && stageWidth,
       'has-terminal': selected && stageTerminal,
     }"
+    :data-pane="paneMode"
     :style="{
       '--inbox-rail': `${railWidth}px`,
       ...(reviewFile ? { '--inbox-review-width': `${reviewWidth}px` } : {}),
@@ -429,6 +448,7 @@ onUnmounted(() => {
         <p>{{ t("inbox.emptyHint") }}</p>
       </div>
       <div
+        v-if="railResizable"
         class="panel-resize-handle inbox-rail-resize"
         role="separator"
         :aria-label="t('app.resizeSidebar')"
@@ -444,6 +464,7 @@ onUnmounted(() => {
     <section v-if="selected && selectedRunId" class="inbox-detail inbox-run">
       <WorkflowRunView :key="selectedRunId" :run-id="selectedRunId">
         <template #actions>
+          <UiButton v-if="paneMode === LIST_DETAIL_MODE.detail" variant="ghost" size="icon" :tip="t('responsive.listDetail.back')" @click="backToList"><ChevronLeft :size="16" /></UiButton>
           <UiButton v-if="selected.read" variant="ghost" size="small" @click="store.markInboxUnread(selected.id)">{{ t("common.markUnread") }}</UiButton>
           <UiButton variant="ghost" size="icon" :tip="t('common.archive')" @click="store.archiveInboxItem(selected.id)"><Archive :size="14" /></UiButton>
           <UiButton variant="ghost" size="icon" :tip="t('common.delete')" @click="store.deleteInboxItem(selected.id)"><Trash2 :size="14" /></UiButton>
@@ -452,6 +473,7 @@ onUnmounted(() => {
     </section>
     <section v-else-if="selected" class="inbox-detail chat-surface">
       <header class="chat-surface-header">
+        <UiButton v-if="paneMode === LIST_DETAIL_MODE.detail" class="list-detail-back" variant="ghost" size="icon" :tip="t('responsive.listDetail.back')" @click="backToList"><ChevronLeft :size="16" /></UiButton>
         <div>
           <strong>{{ headerTitle }}</strong>
           <small v-if="headerMeta">{{ headerMeta }}</small>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Component } from "vue";
 import { computed, ref } from "vue";
+import { createDragFrame } from "../ui/drag-frame";
 import { RouterLink } from "vue-router";
 import { Plus } from "@lucide/vue";
 import { t } from "../i18n";
@@ -104,26 +105,30 @@ function beginOwnResize(event: PointerEvent) {
   const startX = event.clientX;
   const originCollapsed = ownCollapsed.value;
   const startWidth = originCollapsed ? SETTINGS_NAV_COLLAPSED_WIDTH : ownWidth.value;
+  const drag = createDragFrame();
 
   const move = (moveEvent: PointerEvent) => {
     const next = startWidth + (moveEvent.clientX - startX);
-    if (ownCollapsed.value) {
-      if (next < SETTINGS_NAV_EXPAND_THRESHOLD) return;
-      ownCollapsed.value = false;
-      ownWidth.value = clampWidth(Math.max(next, minW.value));
-      return;
-    }
-    if (next < SETTINGS_NAV_COLLAPSE_THRESHOLD) {
-      ownCollapsed.value = true;
-      return;
-    }
-    ownWidth.value = clampWidth(next);
+    drag.schedule(() => {
+      if (ownCollapsed.value) {
+        if (next < SETTINGS_NAV_EXPAND_THRESHOLD) return;
+        ownCollapsed.value = false;
+        ownWidth.value = clampWidth(Math.max(next, minW.value));
+        return;
+      }
+      if (next < SETTINGS_NAV_COLLAPSE_THRESHOLD) {
+        ownCollapsed.value = true;
+        return;
+      }
+      ownWidth.value = clampWidth(next);
+    });
   };
 
   const finish = () => {
     handle.removeEventListener("pointermove", move);
     handle.removeEventListener("pointerup", finish);
     handle.removeEventListener("pointercancel", finish);
+    drag.flush();
     if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
     document.body.classList.remove("is-resizing-panels");
     resizing.value = false;

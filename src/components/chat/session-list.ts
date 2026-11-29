@@ -21,9 +21,14 @@ const CHAT_MIN_WIDTH = 340;
 
 const GROUP_ORDER: SessionListGroupKey[] = ["today", "yesterday", "week", "older"];
 
-/** 面板够宽时列表与聊天并排，否则收进抽屉 */
-export function sessionListLayout(panelWidth: number): SessionListLayout {
-  return panelWidth >= SESSION_LIST_DEFAULT_WIDTH + CHAT_MIN_WIDTH ? "side" : "drawer";
+/** 并排的进入宽度；退出再窄一截，避免贴着临界点时并排/抽屉来回切导致宽度死循环 */
+const SESSION_LIST_SIDE_ENTER = SESSION_LIST_DEFAULT_WIDTH + CHAT_MIN_WIDTH;
+const SESSION_LIST_SIDE_LEAVE = SESSION_LIST_SIDE_ENTER - 64;
+
+/** 面板够宽时列表与聊天并排，否则收进抽屉。current 用于临界点滞回。 */
+export function sessionListLayout(panelWidth: number, current: SessionListLayout = "drawer"): SessionListLayout {
+  const threshold = current === "side" ? SESSION_LIST_SIDE_LEAVE : SESSION_LIST_SIDE_ENTER;
+  return panelWidth >= threshold ? "side" : "drawer";
 }
 
 export function clampSessionListWidth(

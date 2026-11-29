@@ -9,6 +9,9 @@ import { dictationService } from "../dictation/dictation-service";
 import { useAppStore } from "../stores/app";
 import { escapeClosesDialog } from "./ui/dialog-escape";
 import { readStorage, writeStorage } from "../utils/safe-storage";
+import { createDragFrame } from "../ui/drag-frame";
+import { useViewport } from "../ui/viewport";
+import { pushBackEntry } from "./ui/dismissable-layer";
 
 const FLOAT_WIDTH_KEY = "multara.chat.floatWidth";
 const FLOAT_MIN_WIDTH = 360;
@@ -64,16 +67,20 @@ function startResize(event: PointerEvent) {
   const startX = event.clientX;
   const startWidth = panelWidth.value;
   document.body.classList.add("is-resizing-panels");
+  const drag = createDragFrame();
   const onMove = (move: PointerEvent) => {
     // 左边缘往左拖 = 加宽
     const next = clampFloatWidth(startWidth + startX - move.clientX);
-    panelWidth.value = next;
-    if (next < FLOAT_EXPANDED_WIDTH) narrowWidth.value = next;
+    drag.schedule(() => {
+      panelWidth.value = next;
+      if (next < FLOAT_EXPANDED_WIDTH) narrowWidth.value = next;
+    });
   };
   const onUp = () => {
     handle.removeEventListener("pointermove", onMove);
     handle.removeEventListener("pointerup", onUp);
     handle.removeEventListener("pointercancel", onUp);
+    drag.flush();
     document.body.classList.remove("is-resizing-panels");
     persistFloatWidth(panelWidth.value);
   };
@@ -138,6 +145,22 @@ function close() {
   store.chatOpen = false;
 }
 
+/** 紧凑级别全屏页；系统返回先关掉聊天（隐藏挂载的实例不推记录） */
+const { isCompact } = useViewport();
+let releaseBack: (() => void) | undefined;
+watch(
+  () => panelOpen.value && !props.hidden,
+  (visible) => {
+    if (visible) {
+      releaseBack ??= pushBackEntry(close);
+      return;
+    }
+    releaseBack?.();
+    releaseBack = undefined;
+  },
+  { immediate: true, flush: "sync" },
+);
+
 function onKeydown(event: KeyboardEvent) {
   // 工作台/收件箱里气泡只是隐藏挂载，不能抢 Esc；有 modal 时留给弹层
   if (props.hidden || !store.chatOpen) return;
@@ -160,6 +183,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("resize", onWindowResize);
   document.body.classList.remove("is-resizing-panels");
   window.clearTimeout(closeTimer);
+  releaseBack?.();
 });
 </script>
 
@@ -176,8 +200,8 @@ onBeforeUnmount(() => {
     <section
       ref="panelEl"
       class="floating-chat"
-      :class="{ open: panelOpen, closing: closing && !panelOpen }"
-      :style="{ width: `${panelWidth}px` }"
+      :class="{ open: panelOpen, closing: closing && !panelOpen, 'is-fullscreen': isCompact }"
+      :style="isCompact ? undefined : { width: `${panelWidth}px` }"
       :aria-hidden="!panelOpen"
       @animationend="onPanelAnimationEnd"
     >
@@ -199,7 +223,7 @@ onBeforeUnmount(() => {
         :attentive="Boolean(store.chatOpen && !hidden)"
       >
         <template #header-actions>
-          <UiButton class="icon-button" variant="ghost" size="icon" :tip="expanded ? t('chat.floatRestore') : t('chat.floatExpand')" @click="toggleExpand">
+          <UiButton v-if="!isCompact" class="icon-button" variant="ghost" size="icon" :tip="expanded ? t('chat.floatRestore') : t('chat.floatExpand')" @click="toggleExpand">
             <Minimize2 v-if="expanded" :size="15" />
             <Maximize2 v-else :size="15" />
           </UiButton>

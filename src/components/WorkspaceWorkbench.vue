@@ -122,6 +122,19 @@ import EditorOutline from "./workbench/EditorOutline.vue";
 import ExplorerTimeline from "./workbench/ExplorerTimeline.vue";
 import SearchView from "./workbench/SearchView.vue";
 import TerminalPanel, { type TerminalTab } from "./workbench/TerminalPanel.vue";
+import WorkbenchViewTabs from "./workbench/WorkbenchViewTabs.vue";
+import {
+  WORKBENCH_VIEW,
+  editorLockOptions,
+  sidebarTabForView,
+  useWorkbenchView,
+  viewForSidebarTab,
+  workbenchColumns,
+} from "./workbench/workbench-view";
+import "./workbench/workbench-layout.css";
+import { createDragFrame } from "../ui/drag-frame";
+import { useViewport } from "../ui/viewport";
+import { bindDismissableLayer } from "./ui/dismissable-layer";
 import { useDiffStore } from "../stores/diff";
 import EditorZoomHud from "./workbench/EditorZoomHud.vue";
 import { detectEol, detectIndent, convertEol, type EditorEol } from "../editor/eol";
@@ -356,7 +369,7 @@ const visibleTerminalTabs = computed(() => {
 const terminalProfiles = ref<backend.TerminalProfile[]>([]);
 const defaultTerminalProfile = ref(localStorage.getItem("multara.terminal.defaultProfile") || "");
 const pendingTerminalProfile = ref<string | undefined>();
-const terminalPanel = ref<{ focus: () => void; write: (id: string, text: string) => void } | null>(null);
+const terminalPanel = ref<{ focus: () => void; fit: () => void; write: (id: string, text: string) => void } | null>(null);
 const terminalPick = ref(false);
 const terminalPickReuse = ref(false);
 const terminalPickQuery = ref("");
@@ -830,9 +843,78 @@ const filePick = ref<{
   choices: Array<LocatedFile & { label: string }>;
 } | null>(null);
 const filePickDialog = ref<HTMLElement | null>(null);
+const viewport = useViewport();
+const workbenchView = useWorkbenchView({
+  size: viewport.size,
+  projectId: computed(() => (props.preview ? PREVIEW_PROJECT_ID : projectId.value)),
+  canTerminal: computed(() => remote.can("terminal")),
+});
+const { isSingle, isDrawer, activeView, drawerOpen } = workbenchView;
+/** 单视图或触屏下不渲染拖宽手柄，栏宽由布局决定 */
+const showResizeHandles = computed(() => !isSingle.value && !viewport.touch.value);
 const workbenchStyle = computed(() => ({
-  gridTemplateColumns: `${leftPanelWidth.value}px 4px minmax(0, 1fr) 4px ${rightPanelWidth.value}px`,
+  gridTemplateColumns: workbenchColumns(
+    workbenchView.layout.value,
+    showResizeHandles.value,
+    leftPanelWidth.value,
+    rightPanelWidth.value,
+  ),
 }));
+const workbenchClass = computed(() => ({
+  "is-single": isSingle.value,
+  "is-drawer": isDrawer.value,
+  "is-drawer-open": isDrawer.value && drawerOpen.value,
+}));
+const sidebarActive = computed(() => isSingle.value && Boolean(sidebarTabForView(activeView.value)));
+const editorAreaActive = computed(
+  () => isSingle.value && (activeView.value === WORKBENCH_VIEW.editor || activeView.value === WORKBENCH_VIEW.terminal),
+);
+const chatActive = computed(() => isSingle.value && activeView.value === WORKBENCH_VIEW.chat);
+const sidebarEl = ref<HTMLElement | null>(null);
+
+watch(
+  [activeView, isSingle],
+  ([view, single]) => {
+    const tab = sidebarTabForView(view);
+    if (single && tab && viewForSidebarTab(leftTab.value) !== view) leftTab.value = tab;
+    if (single && view === WORKBENCH_VIEW.terminal) terminalOpen.value = true;
+  },
+  { immediate: true },
+);
+watch(leftTab, (tab) => {
+  if (sidebarActive.value) workbenchView.setView(viewForSidebarTab(tab));
+});
+// 区域从 display:none 显示出来后尺寸才可量，Monaco 与 xterm 要重新排版
+watch([activeView, workbenchView.layout], () =>
+  void nextTick(() => {
+    layoutEditor();
+    terminalPanel.value?.fit();
+  }),
+);
+watch(activeEditorKey, (key) => {
+  if (key) workbenchView.onEditorActivated();
+});
+
+let releaseFilesDrawer: (() => void) | null = null;
+watch(drawerOpen, (open) => {
+  releaseFilesDrawer?.();
+  releaseFilesDrawer = null;
+  if (!open) return;
+  // 只有点在工作台内、抽屉与开关之外才收起；Teleport 出去的菜单、对话框不算
+  releaseFilesDrawer = bindDismissableLayer({
+    contains: (target) =>
+      !workbenchEl.value?.contains(target)
+      || Boolean(sidebarEl.value?.contains(target))
+      || (target instanceof Element && Boolean(target.closest(".workbench-files-toggle"))),
+    onDismiss: () => (drawerOpen.value = false),
+    loseFocus: false,
+    closeOnBack: true,
+  });
+});
+onBeforeUnmount(() => {
+  releaseFilesDrawer?.();
+  workbenchView.dispose();
+});
 const dirty = computed(() =>
   Boolean(
     activeFile.value && activeFile.value.content !== originalContent.value,
@@ -3999,10 +4081,15 @@ function beginTerminalResize(event: PointerEvent) {
   const start = terminalHeight.value;
   const limit = Math.max(200, (workbenchEl.value?.clientHeight ?? window.innerHeight) - 160);
   document.body.classList.add("is-resizing-row");
+  const drag = createDragFrame();
   const move = (moveEvent: PointerEvent) => {
-    terminalHeight.value = Math.min(limit, Math.max(120, start + startY - moveEvent.clientY));
+    const next = Math.min(limit, Math.max(120, start + startY - moveEvent.clientY));
+    drag.schedule(() => {
+      terminalHeight.value = next;
+    });
   };
   const up = () => {
+    drag.flush();
     localStorage.setItem("multara.panel.terminalHeight", String(terminalHeight.value));
     document.body.classList.remove("is-resizing-row");
     handle?.removeEventListener("pointermove", move);
@@ -5398,6 +5485,63 @@ function onEditorMount(editor: Monaco.editor.IStandaloneCodeEditor) {
   }
 }
 
+/* compact 下默认只读查看（手机软键盘上 Monaco 输入体验差、易误改），点「编辑」解锁；离开 compact 恢复 */
+const editUnlocked = ref(false);
+const editorLocked = computed(() => viewport.isCompact.value && !editUnlocked.value);
+const showEditorUnlock = computed(
+  () => editorLocked.value && Boolean(activeFile.value) && !activeFile.value?.readOnly && !activeGitDiff.value && !activeMedia.value,
+);
+function applyEditorLock() {
+  codeEditor.value?.updateOptions(
+    editorLockOptions(editorLocked.value, Boolean(activeFile.value?.readOnly || activeFileBeingWritten.value)),
+  );
+}
+watch(viewport.isCompact, (compact) => {
+  if (!compact) editUnlocked.value = false;
+});
+watch(editorLocked, applyEditorLock, { flush: "post" });
+// EditorWithDiff 挂载或文件只读状态变化时会自己写 readOnly，锁住期间要盖回去
+watch([codeEditor, () => activeFile.value?.readOnly, activeFileBeingWritten], () => {
+  if (editorLocked.value) applyEditorLock();
+}, { flush: "post" });
+function unlockEditor() {
+  editUnlocked.value = true;
+  void nextTick(() => codeEditor.value?.focus());
+}
+
+/* compact 不渲染状态栏，编辑器状态收进工具栏「⋯」 */
+const editorInfoMenu = ref<{ x: number; y: number } | null>(null);
+const editorInfoItems = computed<ContextMenuItem[]>(() =>
+  [
+    { id: "goto", label: editorStatus.positionLabel },
+    { id: "encoding", label: editorStatus.encoding },
+    { id: "eol", label: editorStatus.eol },
+    { id: "indent", label: editorStatus.indentText },
+    { id: "language", label: editorStatus.languageLabel },
+    { id: "blame", label: editorStatus.blameLabel },
+  ].filter((item) => item.label),
+);
+function openEditorInfoMenu(event: MouseEvent) {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  editorInfoMenu.value = { x: rect.left, y: rect.bottom };
+}
+function onEditorInfoSelect(id: string) {
+  editorInfoMenu.value = null;
+  if (id === "goto") editorStatus.requestDocument({ type: "goto" });
+}
+
+// 从单视图回到多栏时，把焦点交给刚才在看的那一栏；触屏上聚焦输入框会弹出软键盘，跳过
+watch(isSingle, (single, wasSingle) => {
+  if (single || !wasSingle || viewport.touch.value) return;
+  const focusers: Record<string, () => void> = {
+    [WORKBENCH_VIEW.chat]: () => chatPanel.value?.focus(),
+    [WORKBENCH_VIEW.editor]: () => codeEditor.value?.focus(),
+    [WORKBENCH_VIEW.terminal]: () => terminalPanel.value?.focus(),
+  };
+  const focusSidebar = () => sidebarEl.value?.querySelector<HTMLElement>(".ui-button.active")?.focus();
+  void nextTick(focusers[activeView.value] ?? focusSidebar);
+});
+
 function isAgentWriteResult(event: {
   sessionId: string;
   status: string;
@@ -5553,7 +5697,9 @@ function choosePickedFile(choice: LocatedFile) {
   const pick = filePick.value;
   filePick.value = null;
   if (!pick) return;
-  void openFileAt(choice.workspaceId, choice.path, pick.start, pick.end);
+  void openFileAt(choice.workspaceId, choice.path, pick.start, pick.end).then(() =>
+    workbenchView.reveal(WORKBENCH_VIEW.editor),
+  );
 }
 
 watch(filePick, (pick) => {
@@ -5584,6 +5730,7 @@ watch(
     if (store.fileReveal?.nonce !== nonce) return;
     if (!matches.length || matches.some((match) => !match.path)) {
       if (await tryOpenExternalAbsolute(request.path, request.startLine, request.endLine)) {
+        workbenchView.reveal(WORKBENCH_VIEW.editor);
         return;
       }
       const sessionId = store.activeSessionId;
@@ -5591,7 +5738,10 @@ watch(
         try {
           const file = await backend.readSessionScratchFile(sessionId, request.path);
           if (store.fileReveal?.nonce !== nonce) return;
-          if (await tryOpenExternalAbsolute(file.path, request.startLine, request.endLine)) return;
+          if (await tryOpenExternalAbsolute(file.path, request.startLine, request.endLine)) {
+            workbenchView.reveal(WORKBENCH_VIEW.editor);
+            return;
+          }
         } catch {
           // 不在这次会话目录里
         }
@@ -5612,6 +5762,7 @@ watch(
         request.startLine,
         request.endLine,
       );
+      workbenchView.reveal(WORKBENCH_VIEW.editor);
       return;
     }
     const multiple = workspaces.value.length > 1;
@@ -6158,12 +6309,26 @@ defineExpose({
   <div
     ref="workbenchEl"
     class="workbench"
+    :class="workbenchClass"
     data-workspace-drop="workbench"
+    :data-view="isSingle ? activeView : undefined"
     :style="workbenchStyle"
     @dragover.capture="onWorkbenchDragOver"
     @drop.capture="attachDroppedFiles"
   >
-    <aside class="workspace-sidebar">
+    <WorkbenchViewTabs
+      v-if="isSingle"
+      :model-value="activeView"
+      :terminal="remote.can('terminal')"
+      @update:model-value="workbenchView.setView"
+    />
+    <aside
+      ref="sidebarEl"
+      class="workspace-sidebar"
+      :class="{ 'is-active': sidebarActive }"
+      @pointerdown.capture="workbenchView.noteSidebarIntent()"
+      @keydown.enter.capture="workbenchView.noteSidebarIntent()"
+    >
       <div
         class="workspace-sidebar-tabs"
         :class="{ 'is-overflowing': sidebarTabsOverflow }"
@@ -6690,6 +6855,7 @@ defineExpose({
       @resolve="explorer.resolveDialog"
     />
     <div
+      v-if="showResizeHandles && !isDrawer"
       class="panel-resize-handle"
       role="separator"
       :aria-label="t('workbench.resizeProjectSidebar')"
@@ -6699,8 +6865,25 @@ defineExpose({
       @keydown="resizeWithKeyboard('left', $event)"
     />
 
-    <section ref="editorAreaEl" class="editor-area" data-workspace-drop="editor">
+    <section
+      ref="editorAreaEl"
+      class="editor-area"
+      :class="{ 'is-active': editorAreaActive }"
+      data-workspace-drop="editor"
+    >
       <header class="editor-tabbar">
+        <UiButton
+          v-if="isDrawer"
+          variant="ghost"
+          size="icon"
+          class="workbench-files-toggle"
+          :tip="t('responsive.workbench.toggleFiles')"
+          :aria-expanded="drawerOpen"
+          :aria-pressed="drawerOpen"
+          @click="drawerOpen = !drawerOpen"
+        >
+          <Codicon name="list-tree" :size="16" />
+        </UiButton>
         <div ref="editorTabsEl" class="editor-tabs vs-scroll">
           <EditorTabButton
             v-for="tab in editorTabs"
@@ -6732,7 +6915,34 @@ defineExpose({
         >
           <Codicon name="add" :size="16" />
         </UiButton>
+        <UiButton
+          v-if="showEditorUnlock"
+          size="small"
+          class="workbench-editor-action"
+          @click="unlockEditor"
+        >
+          <Codicon name="edit" :size="14" />{{ t('responsive.workbench.edit') }}
+        </UiButton>
+        <UiButton
+          v-if="viewport.isCompact.value && activeFile && editorInfoItems.length"
+          variant="ghost"
+          size="icon"
+          class="workbench-editor-action"
+          :tip="t('responsive.workbench.editorMore')"
+          :aria-expanded="Boolean(editorInfoMenu)"
+          @click="openEditorInfoMenu"
+        >
+          <Codicon name="ellipsis" :size="16" />
+        </UiButton>
       </header>
+      <ContextMenu
+        v-if="editorInfoMenu"
+        :x="editorInfoMenu.x"
+        :y="editorInfoMenu.y"
+        :items="editorInfoItems"
+        @select="onEditorInfoSelect"
+        @close="editorInfoMenu = null"
+      />
       <ContextMenu
         v-if="addTabMenu"
         :x="addTabMenu.x"
@@ -7017,6 +7227,7 @@ defineExpose({
     </section>
 
     <div
+      v-if="showResizeHandles"
       class="panel-resize-handle"
       role="separator"
       :aria-label="t('workbench.resizeChatSidebar')"
@@ -7026,7 +7237,7 @@ defineExpose({
       @keydown="resizeWithKeyboard('right', $event)"
     />
 
-    <aside class="project-chat">
+    <aside class="project-chat" :class="{ 'is-active': chatActive }">
       <ChatPanel
         :key="preview ? 'preview' : projectId"
         ref="chatPanel"

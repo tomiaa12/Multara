@@ -6,6 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { onAppEvent } from "./dev/dev-events";
 import { inTauri } from "./services/runtime-env";
 import { isDesktopMac, isDesktopWindows } from "./utils/platform";
+import { createDragFrame } from "./ui/drag-frame";
 import { SIZE_CLASS, useViewport, type SizeClass } from "./ui/viewport";
 import { bindDismissableLayer } from "./components/ui/dismissable-layer";
 import ShellAppBar from "./components/shell/ShellAppBar.vue";
@@ -237,26 +238,30 @@ function beginSidebarResize(event: PointerEvent) {
   const startX = event.clientX;
   const originCollapsed = sidebarCollapsed.value;
   const startWidth = originCollapsed ? SIDEBAR_COLLAPSED_WIDTH : sidebarWidth.value;
+  const drag = createDragFrame();
 
   const move = (moveEvent: PointerEvent) => {
     const next = startWidth + (moveEvent.clientX - startX);
-    if (sidebarCollapsed.value) {
-      if (next < SIDEBAR_EXPAND_THRESHOLD) return;
-      sidebarCollapsed.value = false;
-      sidebarWidth.value = clampSidebarWidth(Math.max(next, SIDEBAR_MIN_WIDTH));
-      return;
-    }
-    if (next < SIDEBAR_COLLAPSE_THRESHOLD) {
-      sidebarCollapsed.value = true;
-      return;
-    }
-    sidebarWidth.value = clampSidebarWidth(next);
+    drag.schedule(() => {
+      if (sidebarCollapsed.value) {
+        if (next < SIDEBAR_EXPAND_THRESHOLD) return;
+        sidebarCollapsed.value = false;
+        sidebarWidth.value = clampSidebarWidth(Math.max(next, SIDEBAR_MIN_WIDTH));
+        return;
+      }
+      if (next < SIDEBAR_COLLAPSE_THRESHOLD) {
+        sidebarCollapsed.value = true;
+        return;
+      }
+      sidebarWidth.value = clampSidebarWidth(next);
+    });
   };
 
   const finish = () => {
     handle.removeEventListener("pointermove", move);
     handle.removeEventListener("pointerup", finish);
     handle.removeEventListener("pointercancel", finish);
+    drag.flush();
     if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
     document.body.classList.remove("is-resizing-panels");
     sidebarResizing.value = false;

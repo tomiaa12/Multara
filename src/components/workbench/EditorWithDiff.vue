@@ -4,6 +4,7 @@ import { loader, VueMonacoEditor } from "@guolao/vue-monaco-editor";
 import type * as MonacoNS from "monaco-editor";
 import { monaco, monacoLanguageId } from "../../monaco";
 import { monacoReadOnlyMessage } from "../../editor/monaco-nls";
+import { pauseEditorLayoutWhileResizing } from "../../editor/layout-pause";
 import { settleMonacoEditor } from "../../editor/monaco-settle";
 import { applyMonacoTheme, currentDocumentTheme, monacoThemeName } from "../../editor/monaco-workspace";
 import { DiffOverlayManager, groupAnchorLine, groupConsecutiveChunks } from "./DiffOverlayManager";
@@ -107,6 +108,7 @@ function onEditorMount(editor: MonacoNS.editor.IStandaloneCodeEditor) {
   blameRef.value = null;
   conflictRef.value = null;
   editorRef.value = editor;
+  editorDisposables.push({ dispose: pauseEditorLayoutWhileResizing(editor) });
   const locate = () => ({ workspaceId: props.workspaceId, filePath: props.filePath });
   if (props.git !== false) {
     overlayRef.value = new DiffOverlayManager(

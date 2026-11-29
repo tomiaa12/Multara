@@ -38,7 +38,8 @@ import {
   openAssignmentAssigneeIds,
 } from "./chat/message-speaker";
 import ChatSessionList, { type SessionListRow } from "./chat/ChatSessionList.vue";
-import { clampSessionListWidth, latestActivity, sessionListLayout } from "./chat/session-list";
+import { createDragFrame } from "../ui/drag-frame";
+import { clampSessionListWidth, latestActivity, sessionListLayout, type SessionListLayout } from "./chat/session-list";
 import { loadSessionListPrefs, saveSessionListPrefs } from "../stores/chat-session-list";
 import { exportChatDiagnostics } from "./chat/export-session-diagnostics";
 import { openSessionRawData } from "./session-raw/raw-data-state";
@@ -863,7 +864,11 @@ function onTabMenuSelect(id: string) {
 // ---------- 会话列表：够宽时并排，窄时收进抽屉；关掉标签的会话也在这里 ----------
 const sessionListEnabled = computed(() => !props.sessionId && !props.embedded);
 const panelWidth = ref(0);
-const sessionListMode = computed(() => sessionListLayout(panelWidth.value));
+const sessionListMode = ref<SessionListLayout>("drawer");
+watch(panelWidth, (width) => {
+  const next = sessionListLayout(width, sessionListMode.value);
+  if (next !== sessionListMode.value) sessionListMode.value = next;
+}, { immediate: true });
 const sessionListPrefs = ref(loadSessionListPrefs(resolvedPlaceholderPlace.value));
 const sessionDrawerOpen = ref(false);
 const sessionListVisible = computed(() =>
@@ -954,14 +959,18 @@ function startSessionListResize(event: PointerEvent) {
   const startX = event.clientX;
   const startWidth = sessionListWidth.value;
   const layout = sessionListMode.value;
+  const drag = createDragFrame();
   const onMove = (move: PointerEvent) => {
     const width = clampSessionListWidth(startWidth + startX - move.clientX, panelWidth.value, layout);
-    sessionListPrefs.value = { ...sessionListPrefs.value, width };
+    drag.schedule(() => {
+      sessionListPrefs.value = { ...sessionListPrefs.value, width };
+    });
   };
   const onUp = () => {
     handle.removeEventListener("pointermove", onMove);
     handle.removeEventListener("pointerup", onUp);
     handle.removeEventListener("pointercancel", onUp);
+    drag.flush();
     persistSessionListPrefs();
   };
   handle.addEventListener("pointermove", onMove);
@@ -1822,7 +1831,9 @@ onMounted(() => {
   if (chatRoot.value) {
     // 隐藏着的气泡实例宽度是 0，会停在抽屉模式且抽屉关着，不会和工作台的列表抢
     panelResize = new ResizeObserver(([entry]) => {
-      panelWidth.value = entry.contentRect.width;
+      const width = Math.round(entry.contentRect.width);
+      if (width === panelWidth.value) return;
+      panelWidth.value = width;
     });
     panelResize.observe(chatRoot.value);
   }

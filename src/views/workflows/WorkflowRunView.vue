@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { createDragFrame } from "../../ui/drag-frame";
 import { useRoute } from "vue-router";
 import { isRunTerminal } from "../../domain/workflow";
 import { t } from "../../i18n";
@@ -59,13 +60,18 @@ function beginSideResize(which: "drawer" | "overview", event: PointerEvent) {
   const startX = event.clientX;
   const startWidth = width.value;
   document.body.classList.add("is-resizing-panels");
+  const drag = createDragFrame();
   const move = (moveEvent: PointerEvent) => {
-    width.value = Math.min(SIDE_MAX, Math.max(SIDE_MIN, startWidth + startX - moveEvent.clientX));
+    const next = Math.min(SIDE_MAX, Math.max(SIDE_MIN, startWidth + startX - moveEvent.clientX));
+    drag.schedule(() => {
+      width.value = next;
+    });
   };
   const finish = () => {
     handle.removeEventListener("pointermove", move);
     handle.removeEventListener("pointerup", finish);
     handle.removeEventListener("pointercancel", finish);
+    drag.flush();
     if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
     document.body.classList.remove("is-resizing-panels");
     localStorage.setItem(which === "drawer" ? DRAWER_WIDTH_KEY : OVERVIEW_WIDTH_KEY, String(width.value));

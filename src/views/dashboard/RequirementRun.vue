@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { Plus, Search } from "@lucide/vue";
+import { ChevronLeft, Plus, Search } from "@lucide/vue";
+import { createDragFrame } from "../../ui/drag-frame";
+import { LIST_DETAIL_MODE, type ListDetailMode, useListDetail } from "../../ui/list-detail";
+import { useViewport } from "../../ui/viewport";
 import ChatPanel from "../../components/ChatPanel.vue";
 import RequirementProjectRow from "../../components/dashboard/RequirementProjectRow.vue";
 import ContextMenu, { type ContextMenuItem } from "../../components/ui/ContextMenu.vue";
@@ -34,6 +37,8 @@ const emit = defineEmits<{
   "manage-workspaces": [row: HomeProject];
   layout: [payload: { content: boolean; files: boolean; width: number; terminal: boolean }];
   rail: [width: number];
+  /** 列表 / 详情布局模式，外层容器据此只显示一栏 */
+  pane: [mode: ListDetailMode];
 }>();
 
 const store = useAppStore();
@@ -43,7 +48,10 @@ function onReviewFile(file: { workspaceId: string; filePath: string }) {
 }
 const filter = ref<HomeFilter>("all");
 const query = ref("");
-const selectedId = ref("");
+const selectedId = ref<string | null>(null);
+const viewport = useViewport();
+const { mode: paneMode, back: backToList } = useListDetail(selectedId, { allowSplitOnMedium: true });
+const railResizable = computed(() => paneMode.value === LIST_DETAIL_MODE.split && !viewport.touch.value && !viewport.isNarrow.value);
 const chatPanel = ref<{ focus: () => void } | null>(null);
 const pickedWorkspaceId = ref("");
 const menu = ref<{ x: number; y: number; row: HomeProject } | null>(null);
@@ -110,9 +118,11 @@ const menuItems = computed<ContextMenuItem[]>(() => {
   ];
 });
 
-watch(visible, (list) => {
+watch(paneMode, (mode) => emit("pane", mode), { immediate: true });
+// 单栏时不自动补选首项，否则一进页面就跳到详情
+watch([visible, paneMode], ([list, mode]) => {
   if (list.some((row) => row.id === selectedId.value)) return;
-  selectedId.value = list[0]?.id ?? "";
+  selectedId.value = mode === LIST_DETAIL_MODE.split ? list[0]?.id ?? null : null;
 }, { immediate: true });
 
 watch(selectedId, () => {
@@ -123,7 +133,8 @@ watch(selectedId, () => {
 async function selectRow(id: string) {
   selectedId.value = id;
   await nextTick();
-  chatPanel.value?.focus();
+  // 触屏上聚焦会立刻弹出软键盘挡住内容
+  if (!viewport.touch.value) chatPanel.value?.focus();
 }
 
 function onRowContext(row: HomeProject, event: MouseEvent) {
@@ -172,15 +183,19 @@ function beginRailResize(event: PointerEvent) {
   const startX = event.clientX;
   const startWidth = railWidth.value;
   document.body.classList.add("is-resizing-panels");
+  const drag = createDragFrame();
   const move = (moveEvent: PointerEvent) => {
-    const next = startWidth + (moveEvent.clientX - startX);
-    railWidth.value = Math.min(RUN_RAIL_MAX, Math.max(RUN_RAIL_MIN, next));
-    emit("rail", railWidth.value);
+    const next = Math.min(RUN_RAIL_MAX, Math.max(RUN_RAIL_MIN, startWidth + (moveEvent.clientX - startX)));
+    drag.schedule(() => {
+      railWidth.value = next;
+      emit("rail", next);
+    });
   };
   const finish = () => {
     handle.removeEventListener("pointermove", move);
     handle.removeEventListener("pointerup", finish);
     handle.removeEventListener("pointercancel", finish);
+    drag.flush();
     if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
     document.body.classList.remove("is-resizing-panels");
     railWidth.value = writeRunRail(railWidth.value);
@@ -264,6 +279,7 @@ onBeforeUnmount(() => {
       <p>{{ t("dashboard.noMatchHint") }}</p>
     </div>
     <div
+      v-if="railResizable"
       class="panel-resize-handle req-run-rail-resize"
       role="separator"
       :aria-label="t('app.resizeSidebar')"
@@ -277,6 +293,10 @@ onBeforeUnmount(() => {
   </aside>
 
   <section class="inbox-detail chat-surface">
+    <header v-if="paneMode === LIST_DETAIL_MODE.detail" class="chat-surface-header">
+      <UiButton class="list-detail-back" variant="ghost" size="icon" :tip="t('responsive.listDetail.back')" @click="backToList"><ChevronLeft :size="16" /></UiButton>
+      <div><strong>{{ selected?.name }}</strong></div>
+    </header>
     <ChatPanel
       v-if="selected"
       ref="chatPanel"

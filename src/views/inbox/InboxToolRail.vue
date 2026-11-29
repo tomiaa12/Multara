@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
+import { createDragFrame } from "../../ui/drag-frame";
 import { vMotion } from "../../ui/motion";
 import type { EditorSelectionContext, FileContent, Workspace } from "../../domain/types";
 import type * as Monaco from "monaco-editor";
@@ -1108,14 +1109,19 @@ function beginPanelResize(event: PointerEvent) {
   const startWidth = panelWidth.value;
   const max = Math.round(window.innerWidth * 0.5);
   document.body.classList.add("is-resizing-panels");
+  const drag = createDragFrame();
   const move = (moveEvent: PointerEvent) => {
-    panelWidth.value = Math.min(max, Math.max(INBOX_TOOL_MIN_WIDTH, startWidth - (moveEvent.clientX - startX)));
-    keepFloatInside();
+    const next = Math.min(max, Math.max(INBOX_TOOL_MIN_WIDTH, startWidth - (moveEvent.clientX - startX)));
+    drag.schedule(() => {
+      panelWidth.value = next;
+      keepFloatInside();
+    });
   };
   const finish = () => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", finish);
     window.removeEventListener("pointercancel", finish);
+    drag.flush();
     document.body.classList.remove("is-resizing-panels");
     writeLayout();
   };
@@ -1132,15 +1138,19 @@ function beginFilesResize(event: PointerEvent, invert = false) {
   const startWidth = filesWidth.value;
   const max = panelWidth.value;
   document.body.classList.add("is-resizing-panels");
+  const drag = createDragFrame();
   const move = (moveEvent: PointerEvent) => {
     const delta = moveEvent.clientX - startX;
-    const next = invert ? startWidth + delta : startWidth - delta;
-    filesWidth.value = Math.min(max, Math.max(INBOX_FILES_MIN_WIDTH, next));
+    const next = Math.min(max, Math.max(INBOX_FILES_MIN_WIDTH, invert ? startWidth + delta : startWidth - delta));
+    drag.schedule(() => {
+      filesWidth.value = next;
+    });
   };
   const finish = () => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", finish);
     window.removeEventListener("pointercancel", finish);
+    drag.flush();
     document.body.classList.remove("is-resizing-panels");
     writeLayout();
   };
@@ -1153,12 +1163,17 @@ function beginTerminalResize(event: PointerEvent) {
   const startY = event.clientY;
   const start = terminalHeight.value;
   const limit = Math.round(window.innerHeight * 0.7);
+  const drag = createDragFrame();
   const move = (moveEvent: PointerEvent) => {
-    terminalHeight.value = Math.min(limit, Math.max(TERMINAL_MIN_HEIGHT, start + startY - moveEvent.clientY));
+    const next = Math.min(limit, Math.max(TERMINAL_MIN_HEIGHT, start + startY - moveEvent.clientY));
+    drag.schedule(() => {
+      terminalHeight.value = next;
+    });
   };
   const finish = () => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", finish);
+    drag.flush();
     localStorage.setItem(TERMINAL_HEIGHT_KEY, String(terminalHeight.value));
   };
   window.addEventListener("pointermove", move);
@@ -1239,6 +1254,8 @@ async function closeAll() {
 
 defineExpose({
   closeAll,
+  closeStage,
+  openDetails: () => openSurface("details", "singleton"),
   openWorkspaceFile,
   confirmUnsaved: fileEditor.confirmFiles,
   dirtyFiles: fileEditor.dirtyFiles,
