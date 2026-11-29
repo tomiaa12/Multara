@@ -1145,6 +1145,8 @@ const catalog: MessageCatalog = {
   "tags.namePlaceholder": "タグ名",
   "tags.add": "追加",
   "tags.emptyHint": "タグはまだありません。上で名前を入力して作成できます。",
+  "tags.customColor": "カスタムカラー",
+  "tags.pickColor": "「{name}」の色を選択",
   "automation.subtitle": "Cron、Webhook、API、または手動でエージェントタスクを確実に実行します。",
   "automation.create": "自動化を作成",
   "automation.edit": "自動化を編集",

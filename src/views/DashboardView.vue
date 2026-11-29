@@ -479,7 +479,7 @@ const runShellStyle = computed(() => {
             </label>
           </div>
           <div class="req-filter-bar">
-            <UiButton size="small" variant="ghost" @click="showManage = true">{{ t("dashboard.manageTags") }}</UiButton>
+            <UiButton class="req-manage-tags-align" size="small" variant="ghost" @click="showManage = true">{{ t("dashboard.manageTags") }}</UiButton>
             <div class="tag-filter">
               <div
                 ref="tagChips"

@@ -1145,6 +1145,8 @@ const catalog: MessageCatalog = {
   "tags.namePlaceholder": "Tag name",
   "tags.add": "Add",
   "tags.emptyHint": "No tags yet. Enter a name above to create one.",
+  "tags.customColor": "Custom color",
+  "tags.pickColor": "Pick color for {name}",
   "automation.subtitle": "Run agent tasks reliably via Cron, Webhook, API, or manually.",
   "automation.create": "New automation",
   "automation.edit": "Edit automation",

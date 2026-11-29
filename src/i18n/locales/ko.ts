@@ -1145,6 +1145,8 @@ const catalog: MessageCatalog = {
   "tags.namePlaceholder": "태그 이름",
   "tags.add": "추가",
   "tags.emptyHint": "태그가 아직 없습니다. 위에서 이름을 입력해 만드세요.",
+  "tags.customColor": "사용자 지정 색상",
+  "tags.pickColor": "{name} 색상 선택",
   "automation.subtitle": "Cron, Webhook, API 또는 수동으로 에이전트 작업을 안정적으로 실행합니다.",
   "automation.create": "자동화 만들기",
   "automation.edit": "자동화 편집",

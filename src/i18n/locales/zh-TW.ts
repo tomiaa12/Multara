@@ -1145,6 +1145,8 @@ const catalog: MessageCatalog = {
   "tags.namePlaceholder": "標籤名稱",
   "tags.add": "新增",
   "tags.emptyHint": "還沒有標籤。在上面輸入名稱即可建立。",
+  "tags.customColor": "自訂顏色",
+  "tags.pickColor": "為「{name}」選擇顏色",
   "automation.subtitle": "透過 Cron、Webhook、API 或手動方式可靠地執行智能體任務。",
   "automation.create": "新建自動化",
   "automation.edit": "編輯自動化",

@@ -2826,6 +2826,10 @@ form.modal:has(> .ds-scroll-fade) {
   gap: var(--spacing-2);
   min-width: 0;
 }
+.req-filter-bar > .ui-button.req-manage-tags-align {
+  position: relative;
+  left: calc(-1 * var(--spacing-2));
+}
 .tag-filter {
   display: flex;
   align-items: flex-start;
@@ -2875,8 +2879,18 @@ form.modal:has(> .ds-scroll-fade) {
   padding: var(--spacing-2) 0;
   border-bottom: 1px solid var(--color-border-light);
 }
-.tag-manage-row .tag-color-row {
-  grid-column: 1 / -1;
+.tag-manage-color-trigger {
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+.tag-color-pop.is-floating {
+  display: grid;
+  gap: var(--spacing-2);
+  width: min(280px, calc(100vw - 24px));
+  padding: var(--spacing-2);
+}
+.tag-color-pop .tag-color-row {
+  justify-content: flex-start;
 }
 .tag-color-row {
   display: flex;
