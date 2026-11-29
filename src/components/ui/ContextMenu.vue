@@ -1,8 +1,19 @@
+<script lang="ts">
+import { installLongPressContextMenu } from "../../ui/long-press";
+
+// 所有调用方都会 import 本组件：模块加载时装好全局长按委托，调用方不用改动也能长按弹出菜单
+if (typeof document !== "undefined") installLongPressContextMenu();
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "../../i18n";
 import { vMotion } from "../../ui/motion";
+import { useViewport } from "../../ui/viewport";
+import ContextMenuItems from "./ContextMenuItems.vue";
 import { bindDismissableLayer } from "./dismissable-layer";
 import { nextPopupZIndex } from "./popup-z-index";
+import UiSheet from "./UiSheet.vue";
 
 export type ContextMenuItem = {
   id?: string;
@@ -25,6 +36,10 @@ const emit = defineEmits<{
   select: [id: string];
   close: [];
 }>();
+
+const { t } = useI18n();
+// 触屏下以底部弹层呈现同一份 items；按本次打开时的输入方式定，打开期间不切换
+const asSheet = useViewport().touch.value;
 
 const menuEl = ref<HTMLElement | null>(null);
 const left = ref(props.x);
@@ -49,10 +64,12 @@ function onKey(event: KeyboardEvent) {
 }
 
 onMounted(() => {
+  if (asSheet) return;
   nextTick(place);
   unbindDismiss = bindDismissableLayer({
     contains: (target) => Boolean(menuEl.value?.contains(target)),
     onDismiss: () => emit("close"),
+    closeOnBack: true,
   });
   document.addEventListener("keydown", onKey);
 });
@@ -66,24 +83,15 @@ watch(() => [props.x, props.y], () => nextTick(place));
 </script>
 
 <template>
+  <UiSheet v-if="asSheet" :title="t('responsive.sheet.actions')" @close="emit('close')">
+    <div class="context-menu is-sheet" role="menu">
+      <ContextMenuItems :items="items" @select="emit('select', $event)" />
+    </div>
+  </UiSheet>
   <!-- Teleport 到 body，避免被 UiPane overflow / 容器裁剪（如 SCM 分支 … 菜单） -->
-  <Teleport to="body">
+  <Teleport v-else to="body">
     <div ref="menuEl" v-motion="'dropdown'" class="context-menu" :class="{ 'is-fit': fit }" :style="style" role="menu">
-      <template v-for="(item, index) in items" :key="index">
-        <hr v-if="item.type === 'sep'" />
-        <button
-          v-else
-          type="button"
-          role="menuitem"
-          :disabled="item.disabled"
-          @click="item.id && emit('select', item.id)"
-        >
-          <span v-if="item.checked != null" class="context-menu-check" aria-hidden="true">{{ item.checked ? "✓" : "" }}</span>
-          <Codicon v-if="item.icon" :name="item.icon" :size="16" />
-          <span class="context-menu-label">{{ item.label }}</span>
-          <kbd v-if="item.key">{{ item.key }}</kbd>
-        </button>
-      </template>
+      <ContextMenuItems :items="items" @select="emit('select', $event)" />
     </div>
   </Teleport>
 </template>
@@ -109,5 +117,17 @@ watch(() => [props.x, props.y], () => nextTick(place));
   flex: 0 0 auto;
   width: 14px;
   color: var(--text);
+}
+/* 底部弹层里的菜单：去掉浮层外观，行高放大到触屏点击目标 */
+.context-menu.is-sheet[role="menu"] {
+  position: static;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.context-menu.is-sheet[role="menu"] > button[role="menuitem"] {
+  min-height: 44px;
 }
 </style>

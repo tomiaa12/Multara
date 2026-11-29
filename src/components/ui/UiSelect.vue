@@ -9,11 +9,13 @@
  * - 浮层 Teleport 到 body 并使用 fixed 定位，避免被弹窗或 overflow 容器裁剪
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useAttrs, watch } from "vue";
-import { vMotion } from "../../ui/motion";
+import { vMotion, type MotionValue } from "../../ui/motion";
+import { useViewport } from "../../ui/viewport";
 import { Check, ChevronDown, Plus, Search, X } from "@lucide/vue";
 import { matchText, pinyinInitial, splitByRange, type MatchRange } from "../../utils/pinyin-match";
 import type { SelectGroup, SelectOption, SelectValue } from "./select-types";
 import { bindDismissableLayer } from "./dismissable-layer";
+import UiSheet from "./UiSheet.vue";
 import AgentAvatar from "../AgentAvatar.vue";
 import { useI18n } from "../../i18n";
 
@@ -64,6 +66,7 @@ const props = withDefaults(defineProps<{
 });
 
 const { t } = useI18n();
+const { isCompact, touch } = useViewport();
 const resolvedPlaceholder = computed(() => props.placeholder ?? t("select.placeholder"));
 const resolvedSearchPlaceholder = computed(() => props.searchPlaceholder ?? t("select.searchPlaceholder"));
 const resolvedEmptyText = computed(() => props.emptyText ?? t("select.empty"));
@@ -107,6 +110,15 @@ const MIN_TAG_WIDTH = 24;
 let tagFitObserver: ResizeObserver | undefined;
 
 const open = ref(false);
+/** 紧凑级别菜单渲染进 UiSheet；按打开那一刻的级别定，打开期间不切换形态 */
+const asSheet = ref(false);
+const hostProps = computed(() =>
+  asSheet.value ? { onClose: () => setOpen(false) } : { style: "display: contents" },
+);
+const popoverMotion = computed<MotionValue>(() => {
+  if (asSheet.value) return false;
+  return { leave: placement.value === "top" ? "dropup" : "dropdown" };
+});
 const query = ref("");
 const activeIndex = ref(-1);
 const placement = ref<"bottom" | "top">("bottom");
@@ -374,6 +386,7 @@ function setOpen(next: boolean, { restoreFocus = true } = {}) {
   if (next === open.value || (next && props.disabled)) return;
   open.value = next;
   if (next) {
+    asSheet.value = isCompact.value;
     query.value = "";
     remoteOptions.value = null;
     updatePosition();
@@ -382,15 +395,23 @@ function setOpen(next: boolean, { restoreFocus = true } = {}) {
     unbindDismiss?.();
     // 点击外部关闭时不抢回焦点，让焦点自然落到用户点击的位置
     unbindDismiss = bindDismissableLayer({
-      contains: (target) => Boolean(rootEl.value?.contains(target) || popoverEl.value?.contains(target)),
+      contains: (target) => Boolean(
+        rootEl.value?.contains(target)
+        || popoverEl.value?.contains(target)
+        // 底部弹层的遮罩、手柄在菜单之外：点遮罩由 UiSheet 自己关
+        || (asSheet.value && (target as Element).closest?.(".ui-sheet-backdrop")),
+      ),
       onDismiss: () => setOpen(false, { restoreFocus: false }),
+      // 底部弹层自己推返回记录
+      closeOnBack: !asSheet.value,
     });
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition, true);
     nextTick(() => {
       // 浮层渲染后才知道真实宽度，需要再校正一次水平位置
       updatePosition();
-      inputEl.value?.focus();
+      // 触屏上自动聚焦搜索框会立刻顶起软键盘，留给用户点搜索框
+      if (!touch.value) inputEl.value?.focus();
     });
   } else {
     clearTimeout(loadTimer);
@@ -696,13 +717,15 @@ onBeforeUnmount(() => {
     />
 
     <Teleport to="body">
+      <!-- 紧凑级别外面套 UiSheet（搜索框 sticky 置顶）；否则套一个不参与布局的壳，菜单原样浮层 -->
+      <component :is="asSheet ? UiSheet : 'div'" v-if="open" v-bind="hostProps">
       <div
-        v-if="open"
         ref="popoverEl"
-        v-motion="{ leave: placement === 'top' ? 'dropup' : 'dropdown' }"
-        class="ds-select-popover is-floating"
+        v-motion="popoverMotion"
+        class="ds-select-popover"
+        :class="asSheet ? 'is-sheet' : 'is-floating'"
         :data-placement="placement"
-        :style="popoverStyle"
+        :style="asSheet ? undefined : popoverStyle"
         @keydown="onKeydown"
       >
         <label v-if="isSearchable" class="ds-select-search">
@@ -820,6 +843,50 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
+      </component>
     </Teleport>
   </div>
 </template>
+
+<style>
+/* 紧凑级别：菜单在 UiSheet 里，去掉浮层外观；搜索框、多选页脚 sticky 贴住，列表交给弹层本体滚动 */
+.ds-select-popover.is-sheet {
+  position: static;
+  display: block;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+}
+.ds-select-popover.is-sheet .ds-select-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 44px;
+  margin: 0;
+  padding: 0 var(--spacing-3);
+  background: var(--color-surface-raised);
+}
+/* 输入框字号不小于 16px，避免 iOS 聚焦时自动放大页面 */
+.ds-select-popover.is-sheet .ds-select-search input {
+  font-size: 16px;
+}
+.ds-select-popover.is-sheet .ds-select-list {
+  max-height: none;
+  overflow: visible;
+}
+.ds-select-popover.is-sheet .ds-select-option {
+  min-height: 44px;
+}
+.ds-select-popover.is-sheet .ds-select-footer {
+  position: sticky;
+  bottom: 0;
+  margin: 0;
+  background: var(--color-surface-raised);
+}
+</style>

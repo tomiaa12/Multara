@@ -49,6 +49,13 @@ function icon(tone: ToastTone) {
   gap: var(--spacing-2);
   pointer-events: none;
 }
+/* 紧凑：移到应用栏下方，铺满宽度，不挡底部标签栏和输入框；应用栏高度由外壳定义 */
+:root[data-size="compact"] .toast-host {
+  top: calc(var(--shell-appbar-height, 48px) + env(safe-area-inset-top, 0px) + var(--spacing-2));
+  right: max(var(--spacing-3), env(safe-area-inset-right, 0px));
+  bottom: auto;
+  left: max(var(--spacing-3), env(safe-area-inset-left, 0px));
+}
 .toast-item {
   position: relative;
   pointer-events: auto;

@@ -5,7 +5,7 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 
 function fakeCrypto(randomUUID?: () => string) {
   return {
-    getRandomValues: <T extends ArrayBufferView | null>(array: T) => globalThis.crypto.getRandomValues(array as Uint8Array) as T,
+    getRandomValues: (array: Uint8Array) => globalThis.crypto.getRandomValues(array),
     ...(randomUUID ? { randomUUID } : {}),
   } as unknown as Crypto;
 }

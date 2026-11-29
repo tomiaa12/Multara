@@ -114,7 +114,7 @@ export function installViewport(win: Window = window): () => void {
   const onFocusIn = (event: FocusEvent) => {
     if (!touch.value) return;
     const target = event.target;
-    if (!(target instanceof win.HTMLElement) || !target.matches(EDITABLE_SELECTOR)) return;
+    if (!(target instanceof HTMLElement) || !target.matches(EDITABLE_SELECTOR)) return;
     win.clearTimeout(focusTimer);
     focusTimer = win.setTimeout(() => target.scrollIntoView?.({ block: "nearest" }), FOCUS_SCROLL_DELAY_MS);
   };
