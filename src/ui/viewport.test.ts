@@ -2,9 +2,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   EXPANDED_MIN_WIDTH,
+  KEYBOARD_INSET_MIN_PX,
   LARGE_MIN_WIDTH,
   MEDIUM_MIN_WIDTH,
   SHORT_MAX_HEIGHT,
+  appHeightFor,
   installViewport,
   sizeClassFor,
   useViewport,
@@ -35,6 +37,20 @@ afterEach(() => {
   vi.restoreAllMocks();
   const root = document.documentElement;
   ["data-size", "data-short", "data-touch", "data-hover", "data-segments"].forEach((name) => root.removeAttribute(name));
+  root.style.removeProperty("--app-height");
+});
+
+describe("appHeightFor", () => {
+  it("非触屏或差距不够大时不写，避免拖窗口与 visualViewport 互相触发", () => {
+    expect(appHeightFor(false, 900, 500)).toBeNull();
+    expect(appHeightFor(true, 900, 900 - KEYBOARD_INSET_MIN_PX + 1)).toBeNull();
+    expect(appHeightFor(true, 900, undefined)).toBeNull();
+  });
+
+  it("触屏且可见高度明显变矮时写入圆整后的像素值", () => {
+    expect(appHeightFor(true, 900, 900 - KEYBOARD_INSET_MIN_PX)).toBe("820px");
+    expect(appHeightFor(true, 844, 500.6)).toBe("501px");
+  });
 });
 
 describe("sizeClassFor", () => {
