@@ -201,8 +201,9 @@ a.titlebar-crumb:hover {
   -webkit-app-region: no-drag;
 }
 .titlebar-action {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 28px;
   height: 28px;
   padding: 0;
@@ -210,6 +211,18 @@ a.titlebar-crumb:hover {
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--color-text-secondary);
+  gap: 0;
+  text-align: center;
+}
+.titlebar-action > svg {
+  display: block;
+  flex-shrink: 0;
+}
+.titlebar-right > .ds-tooltip-trigger {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  max-width: none;
 }
 .titlebar-action:hover {
   background: var(--color-surface-hover);
@@ -223,9 +236,16 @@ a.titlebar-crumb:hover {
   margin-left: var(--spacing-2);
   -webkit-app-region: no-drag;
 }
+.window-controls > .ds-tooltip-trigger {
+  display: flex;
+  align-self: stretch;
+  align-items: stretch;
+  max-width: none;
+}
 .window-control {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 46px;
   height: 100%;
   padding: 0;
@@ -234,6 +254,12 @@ a.titlebar-crumb:hover {
   background: transparent;
   color: var(--color-text-secondary);
   -webkit-app-region: no-drag;
+  gap: 0;
+  text-align: center;
+}
+.window-control > svg {
+  display: block;
+  flex-shrink: 0;
 }
 .window-control:hover {
   background: var(--color-surface-hover);
