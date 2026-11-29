@@ -2,6 +2,7 @@
 import { computed, nextTick, ref } from "vue";
 import { LoaderCircle, MessageSquare, MessageSquarePlus, Pencil, Search, X } from "@lucide/vue";
 import { t } from "../../i18n";
+import { copyText } from "../../utils/clipboard";
 import ContextMenu, { type ContextMenuItem } from "../ui/ContextMenu.vue";
 import { groupSessionList, type SessionListEntry } from "./session-list";
 
@@ -104,7 +105,7 @@ function onMenuSelect(id: string) {
   menu.value = null;
   if (!row) return;
   if (id === "open") emit("select", row.id);
-  if (id === "copy-id") void navigator.clipboard.writeText(row.id);
+  if (id === "copy-id") void copyText(row.id);
   if (id === "rename") void startRename(row);
   if (id === "fork") emit("fork", row.id);
   if (id === "compact") emit("compact", row.id);

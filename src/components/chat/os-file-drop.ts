@@ -1,4 +1,5 @@
 /** 桌面端系统拖放。WebView 的 HTML5 drop 经常拿不到真实路径，改听 Tauri 的 drag-drop。 */
+import { inTauri } from "../../services/runtime-env";
 
 export const OS_DROP_EVENT = "multara-os-drop";
 
@@ -57,7 +58,7 @@ function notifyHover(zone: Element | null, point: { x: number; y: number } | nul
 }
 
 export function startOsFileDrop() {
-  if (starting || typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+  if (starting || !inTauri()) return;
   starting = (async () => {
     const { getCurrentWebview } = await import("@tauri-apps/api/webview");
     await getCurrentWebview().onDragDropEvent((event) => {

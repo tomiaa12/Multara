@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ChevronDown } from "@lucide/vue";
 import type { Cell, ColumnFormat, TableProps } from "../schema";
+import { copyText } from "../../../../utils/clipboard";
 import { readGenUiState, writeGenUiState } from "../state";
 import { t } from "../../../../i18n";
 import UiButton from "../../../ui/UiButton.vue";
@@ -82,7 +83,7 @@ function asMarkdown() {
 
 async function copy(kind: "tsv" | "md") {
   menu.value = null;
-  await navigator.clipboard.writeText(kind === "tsv" ? asTsv() : asMarkdown());
+  await copyText(kind === "tsv" ? asTsv() : asMarkdown());
   copied.value = true;
   window.clearTimeout(copiedTimer);
   copiedTimer = window.setTimeout(() => {

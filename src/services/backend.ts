@@ -1,6 +1,8 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { connectDevBackend, hasBackend, inTauri, invoke } from "./dev-backend";
+import { isWebClient } from "./runtime-env";
+import { BYTES_PER_MB, MAX_FRAME_BYTES } from "./web-transport";
 
 export { connectDevBackend, hasBackend, inTauri };
 import { titleSeedText } from "../components/chat/composer-content";
@@ -1232,7 +1234,8 @@ export type DictationEnvironment = { supported: boolean; reason: string | null }
 
 /** macOS 上从终端 / 编辑器启动的开发构建一点麦克风就会被系统（TCC）杀掉，先问后端能不能用。 */
 export async function dictationEnvironment(): Promise<DictationEnvironment> {
-  if (!hasBackend()) return { supported: true, reason: null };
+  // 网页设备的麦克风在浏览器这端，主机的系统权限与它无关
+  if (!hasBackend() || isWebClient()) return { supported: true, reason: null };
   try {
     return await invoke<DictationEnvironment>("dictation_environment");
   } catch {
@@ -1242,7 +1245,7 @@ export async function dictationEnvironment(): Promise<DictationEnvironment> {
 
 export async function openExternalUrl(url: string): Promise<void> {
   if (!/^https?:\/\//i.test(url) || UNSAFE_URL_CHARS.test(url)) return;
-  if (!hasBackend()) {
+  if (!hasBackend() || isWebClient()) {
     window.open(url, "_blank", "noopener,noreferrer");
     return;
   }
@@ -1719,7 +1722,8 @@ export type PickedPath = { path: string; isDirectory: boolean };
 
 /** 系统选择器：一次可多选文件和/或文件夹（macOS 支持混选）。 */
 export async function selectFilesOrFolders(): Promise<PickedPath[]> {
-  if (!hasBackend()) return [];
+  // 系统选择器会弹在主机上，网页设备不可用
+  if (!hasBackend() || isWebClient()) return [];
   return invoke<PickedPath[]>("select_files_or_folders");
 }
 
@@ -1850,7 +1854,8 @@ export async function terminalResolvePaths(cwd: string, candidates: string[]): P
 }
 
 export async function terminalClipboardText(): Promise<string> {
-  if (!hasBackend()) return navigator.clipboard.readText();
+  // 网页设备要读的是浏览器这端的剪贴板，不是主机的
+  if (!hasBackend() || isWebClient()) return navigator.clipboard?.readText?.() ?? "";
   return invoke<string>("terminal_clipboard_text");
 }
 
@@ -2338,6 +2343,9 @@ export async function gitRepairWorktreeRuntime(workspaceId: string): Promise<str
   return invoke<string>("git_repair_worktree_runtime", { workspaceId });
 }
 
+/** base64 每 4 个字符承载 3 字节原文 */
+const BASE64_PAYLOAD_RATIO = 3 / 4;
+
 export async function savePastedAttachment(
   bytesBase64: string,
   mimeType: string,
@@ -2345,6 +2353,9 @@ export async function savePastedAttachment(
 ): Promise<MessageAttachmentInput> {
   if (!hasBackend()) {
     throw new Error("当前环境不支持粘贴图片");
+  }
+  if (isWebClient() && (bytesBase64?.length ?? 0) >= MAX_FRAME_BYTES) {
+    throw new Error(t("web.attachment.tooLarge", { size: Math.floor((MAX_FRAME_BYTES * BASE64_PAYLOAD_RATIO) / BYTES_PER_MB) }));
   }
   return invoke<MessageAttachmentInput>("save_pasted_attachment", { bytesBase64, mimeType, name });
 }
@@ -2893,13 +2904,13 @@ export async function deleteWorkflowSecret(name: string): Promise<SecretName[]> 
 
 /** 选择 .multara-flow.json 文件（导入）；浏览器预览返回 null */
 export async function pickWorkflowImportFile(): Promise<string | null> {
-  if (!hasBackend()) return null;
+  if (!inTauri()) return null;
   const picked = await open({ multiple: false, directory: false, filters: [{ name: "Multara Flow", extensions: ["json"] }] });
   return typeof picked === "string" ? picked : null;
 }
 
 /** 选择导出路径；浏览器预览返回 null */
 export async function pickWorkflowExportPath(defaultName: string): Promise<string | null> {
-  if (!hasBackend()) return null;
+  if (!inTauri()) return null;
   return save({ defaultPath: `${defaultName}.multara-flow.json`, filters: [{ name: "Multara Flow", extensions: ["json"] }] });
 }

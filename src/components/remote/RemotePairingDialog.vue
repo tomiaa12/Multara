@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { AlertTriangle } from "@lucide/vue";
+import { onLocalEvent } from "../../dev/dev-events";
 import type { RemoteGroup, RemotePendingPairing } from "../../domain/remote";
 import { t } from "../../i18n";
 import * as remoteApi from "../../services/remote-backend";
@@ -53,8 +54,8 @@ async function decide(accept: boolean) {
 const stops: UnlistenFn[] = [];
 onMounted(async () => {
   await reload();
-  stops.push(await listen("remote-pairing-request", () => void reload()));
-  stops.push(await listen("remote-pairing-changed", () => void reload()));
+  stops.push(await onLocalEvent("remote-pairing-request", () => void reload()));
+  stops.push(await onLocalEvent("remote-pairing-changed", () => void reload()));
 });
 onBeforeUnmount(() => stops.forEach((stop) => stop()));
 </script>

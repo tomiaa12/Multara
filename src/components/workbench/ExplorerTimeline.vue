@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { GitHistoryItem } from "../../domain/types";
+import { copyText as writeClipboard } from "../../utils/clipboard";
 import type { ContextMenuItem } from "../ui/ContextMenu.vue";
 import ContextMenu from "../ui/ContextMenu.vue";
 import type { ScmOpenTarget } from "./scm-groups";
@@ -247,7 +248,7 @@ function openRowMenu(id: string, source: "local" | "git", event: MouseEvent) {
 
 async function copyText(value: string) {
   try {
-    await navigator.clipboard.writeText(value);
+    await writeClipboard(value);
   } catch {
     /* ignore */
   }

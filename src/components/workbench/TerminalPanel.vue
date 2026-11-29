@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { vMotion } from "../../ui/motion";
+import { canReadClipboard, copyText } from "../../utils/clipboard";
 import { Terminal } from "@xterm/xterm";
 import type { ILink, IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -213,7 +214,8 @@ const instanceMenuItems = computed<ContextMenuItem[]>(() => {
   return [
     { id: "copy", label: t("common.copy"), key: mac ? "⌘C" : "Ctrl+C", disabled: !hasSelection },
     { id: "copy-html", label: t("terminal.copyHtml"), disabled: !hasSelection },
-    { id: "paste", label: t("workbench.paste"), key: mac ? "⌘V" : "Ctrl+V" },
+    // 读不了剪贴板（HTTP 网页设备）时只保留系统粘贴
+    ...(canReadClipboard() ? [{ id: "paste", label: t("workbench.paste"), key: mac ? "⌘V" : "Ctrl+V" }] : []),
     { id: "select-all", label: t("terminal.selectAll") },
     { type: "sep" },
     { id: "clear", label: t("terminal.clear") },
@@ -1119,7 +1121,7 @@ async function copySelection(id: string, html = false) {
     ? `<pre style="font-family:Consolas,monospace">${escapeHtml(selection.text)}</pre>`
     : selection.text;
   try {
-    if (html) {
+    if (html && navigator.clipboard?.write) {
       await navigator.clipboard.write([
         new ClipboardItem({
           "text/plain": new Blob([selection.text], { type: "text/plain" }),
@@ -1127,7 +1129,7 @@ async function copySelection(id: string, html = false) {
         }),
       ]);
     } else {
-      await navigator.clipboard.writeText(selection.text);
+      await copyText(selection.text);
     }
   } catch {
     /* 浏览器可能不允许剪贴板 */
@@ -1146,7 +1148,7 @@ async function paste(id: string, supplied?: string) {
     try {
       text = await backend.terminalClipboardText();
     } catch {
-      text = await navigator.clipboard.readText().catch(() => "");
+      text = await navigator.clipboard?.readText?.().catch(() => "") ?? "";
     }
   }
   if (!text) return;

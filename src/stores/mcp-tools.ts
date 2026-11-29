@@ -1,5 +1,6 @@
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { defineStore } from "pinia";
+import { onAppEvent } from "../dev/dev-events";
 import { computed, ref } from "vue";
 import type { GlobalResource, McpProbe, McpToolsCacheEntry } from "../domain/types";
 import * as backend from "../services/backend";
@@ -24,7 +25,7 @@ export const useMcpToolsStore = defineStore("mcp-tools", () => {
     if (listening) return listening;
     listening = (async () => {
       if (unlisten) return;
-      unlisten = await listen<McpToolsCacheEntry>("mcp-tools-cache-updated", (event) => {
+      unlisten = await onAppEvent<McpToolsCacheEntry>("mcp-tools-cache-updated", (event) => {
         if (event.payload?.id) applyEntry(event.payload);
       });
     })();

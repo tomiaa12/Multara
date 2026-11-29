@@ -1,6 +1,6 @@
-import { save } from "@tauri-apps/plugin-dialog";
 import type { RunEvent } from "../../domain/types";
 import { appVersion, exportSessionDiagnostics as loadSessionDiagnostics, saveDiagnosticFile, type SessionDiagnostic } from "../../services/backend";
+import { saveFile } from "../../services/save-file";
 
 const CLIENT_TEXT_LIMIT = 4_000;
 
@@ -71,12 +71,9 @@ export async function exportChatDiagnostics(input: {
     },
   };
   const contents = JSON.stringify(payload, null, 2);
-  const path = await save({
+  return Boolean(await saveFile(diagnosticFileName(recorded.session?.title || input.title, input.sessionId), contents, {
     title: input.title,
-    defaultPath: diagnosticFileName(recorded.session?.title || input.title, input.sessionId),
     filters: [{ name: "JSON", extensions: ["json"] }],
-  });
-  if (!path) return false;
-  await saveDiagnosticFile(path, contents);
-  return true;
+    write: saveDiagnosticFile,
+  }));
 }

@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { computed, ref, shallowRef } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { onAppEvent } from "../dev/dev-events";
+import { copyText } from "../utils/clipboard";
 import * as backend from "../services/backend";
 import { mergeById } from "./merge-by-id";
 import { remapClipboard } from "../domain/workflow-graph";
@@ -346,7 +347,7 @@ export const useWorkflowsStore = defineStore("workflows", () => {
     const payload: ClipboardPayload = clone({ nodes, edges });
     memoryClipboard = payload;
     try {
-      void navigator.clipboard?.writeText(CLIP_PREFIX + JSON.stringify(payload));
+      void copyText(CLIP_PREFIX + JSON.stringify(payload)).catch(() => undefined);
     } catch {
       // 剪贴板不可用时只留内存副本
     }

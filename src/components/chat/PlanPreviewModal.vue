@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { ClipboardList, LoaderCircle, X } from "@lucide/vue";
 import { useAppStore } from "../../stores/app";
+import { copyText } from "../../utils/clipboard";
 import { useI18n } from "../../i18n";
 import RichContent from "./RichContent.vue";
 import type { PlanEntry } from "./plan-state";
@@ -23,7 +24,7 @@ const plan = computed(() => props.entry.artifact);
 const actionable = computed(() => store.planStates(props.sessionId).latestAwaitingKey === props.entry.key);
 
 async function copyPlan() {
-  await navigator.clipboard.writeText(plan.value.markdown);
+  await copyText(plan.value.markdown);
   copied.value = true;
 }
 

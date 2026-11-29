@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { X } from "@lucide/vue";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { Terminal } from "@xterm/xterm";
+import { onAppEvent } from "../dev/dev-events";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import type { Runtime } from "../domain/types";
@@ -115,11 +116,11 @@ async function start() {
   }
   terminalId = opened.id;
   unlisteners.push(
-    await listen<{ id: string; data: string }>("terminal-data", (event) => {
+    await onAppEvent<{ id: string; data: string }>("terminal-data", (event) => {
       if (event.payload.id !== terminalId) return;
       onTerminalData(event.payload.data);
     }),
-    await listen<{ id: string; exitCode?: number }>("terminal-exit", (event) => {
+    await onAppEvent<{ id: string; exitCode?: number }>("terminal-exit", (event) => {
       if (event.payload.id !== terminalId) return;
       term?.write(`\r\n\x1b[90m${t("terminal.processExited", { code: event.payload.exitCode ?? 1 })}\x1b[0m\r\n`);
     }),

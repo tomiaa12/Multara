@@ -1,12 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { inTauri } from "../services/runtime-env";
 
 function sleep(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
-}
-
-function inTauri() {
-  return "__TAURI_INTERNALS__" in window;
 }
 
 /**

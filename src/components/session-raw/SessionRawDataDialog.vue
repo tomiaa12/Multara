@@ -9,6 +9,7 @@ import {
   type RawSessionData,
 } from "../../services/backend";
 import { t } from "../../i18n";
+import { copyText } from "../../utils/clipboard";
 import { showToast } from "../ui/toast";
 import { formatAbsoluteTime } from "../ui/relative-time";
 import {
@@ -122,7 +123,7 @@ async function loadMore() {
 async function copy(text: string) {
   if (!text) return;
   try {
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     showToast(t("raw.copied"));
   } catch {
     showToast(t("raw.copyFailed"), "error");

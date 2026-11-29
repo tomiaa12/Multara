@@ -2,9 +2,10 @@
 // 同一实例同时只在一个视图里活着（R16）：claims 记录谁在显示它，其它位置显示占位。
 import { defineStore } from "pinia";
 import { ref, shallowRef } from "vue";
-import { listen } from "@tauri-apps/api/event";
 import type { CanvasDefinition, CanvasInstance } from "../domain/types";
+import { onAppEvent, onLocalEvent } from "../dev/dev-events";
 import * as backend from "../services/backend";
+import { hasLiveEvents } from "../services/runtime-env";
 import { fillComposerFromUi, type UiSource } from "../components/chat/ui-outbound";
 
 interface UiOutboundEvent {
@@ -51,10 +52,6 @@ export interface UiContextItem {
   label: string;
   text: string | null;
   data: unknown;
-}
-
-function inTauri() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 export const useCanvasStore = defineStore("canvas", () => {
@@ -117,15 +114,16 @@ export const useCanvasStore = defineStore("canvas", () => {
   }
 
   function startListening() {
-    if (listening || !inTauri()) return;
+    if (listening || !hasLiveEvents()) return;
     listening = true;
-    void listen<{ sessionId: string; pinned?: boolean }>("canvas-changed", (event) => {
+    // 列表变化跟随数据来源（含网页设备，远程只看列表）；页面回传只来自本机托管的 Canvas
+    void onAppEvent<{ sessionId: string; pinned?: boolean }>("canvas-changed", (event) => {
       // 固定状态变了：所有已加载的会话列表都可能变
       const sessions = event.payload.pinned ? Object.keys(instances.value) : [];
       for (const sessionId of new Set([event.payload.sessionId, ...sessions])) void refresh(sessionId);
     });
     // 页面经 __multara/message / __multara/context 发来的东西（canvas_bridge.rs）
-    void listen<UiOutboundEvent>("ui-outbound", (event) => {
+    void onLocalEvent<UiOutboundEvent>("ui-outbound", (event) => {
       const payload = event.payload;
       if (payload.kind === "message") {
         const result = fillComposerFromUi({

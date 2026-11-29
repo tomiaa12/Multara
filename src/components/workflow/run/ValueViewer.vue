@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { Copy, Download } from "@lucide/vue";
 import { t } from "../../../i18n";
+import { copyText } from "../../../utils/clipboard";
 import * as backend from "../../../services/backend";
 import type { ValueMeta } from "../../../domain/workflow";
 import MarkdownPreview from "../../workbench/MarkdownPreview.vue";
@@ -80,7 +81,7 @@ async function loadFull() {
 
 async function copy(content: string) {
   try {
-    await navigator.clipboard.writeText(content);
+    await copyText(content);
     copied.value = true;
     window.setTimeout(() => (copied.value = false), 1200);
   } catch {

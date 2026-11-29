@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { vMotion } from "../../ui/motion";
+import { copyText } from "../../utils/clipboard";
 import {
   ChevronRight,
   Copy,
@@ -297,7 +298,7 @@ async function copyTranscript() {
     })
     .join("\n\n");
   try {
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     copied.value = true;
     window.setTimeout(() => {
       copied.value = false;

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { GitBranch } from "@lucide/vue";
+import { onAppEvent } from "../../dev/dev-events";
 import { getWorkflowRun } from "../../services/backend";
 import { isWorkflowRunSession, workflowRunIdFromSession, type RunDetail } from "../../domain/workflow";
 import { t } from "../../i18n";
@@ -30,7 +31,7 @@ watch(runId, () => {
   void refresh();
 }, { immediate: true });
 
-void listen<{ runId: string }>("workflow-run-changed", (event) => {
+void onAppEvent<{ runId: string }>("workflow-run-changed", (event) => {
   if (event.payload.runId === runId.value) void refresh();
 }).then((fn) => {
   if (disposed) fn();

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isWorkflowNodeSession, isWorkflowRunSession } from "../domain/workflow";
+import { copyText } from "../utils/clipboard";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { vMotion } from "../ui/motion";
 import { t } from "../i18n";
@@ -845,7 +846,7 @@ function onTabMenuSelect(id: string) {
   const sessionId = tabMenu.value?.sessionId;
   tabMenu.value = null;
   if (!sessionId) return;
-  if (id === "copy-id") void navigator.clipboard.writeText(sessionId);
+  if (id === "copy-id") void copyText(sessionId);
   if (id === "fork") void store.forkSession(sessionId);
   if (id === "compact") void store.compactSession(sessionId);
   if (id === "export") void exportDiagnostics(sessionId);

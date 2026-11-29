@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { vMotion } from "../ui/motion";
 import { useRoute, useRouter } from "vue-router";
-import { save } from "@tauri-apps/plugin-dialog";
 import { Download, FlaskConical, FolderTree, GitBranch, Info, MessageSquare, Mic, Shield, SlidersHorizontal, Workflow } from "@lucide/vue";
 import {
   DEFAULT_EXPLORER_SETTINGS,
@@ -13,6 +12,7 @@ import {
   type ExplorerSettings,
 } from "../components/workbench/explorer/explorer-settings";
 import { appVersion, checkGitExecutable, exportRecentErrorLog, saveLogFile } from "../services/backend";
+import { saveFile } from "../services/save-file";
 import { setUpdateProxy } from "../services/update";
 import { useAppStore } from "../stores/app";
 import { useDictationStore } from "../stores/dictation";
@@ -364,13 +364,12 @@ async function exportErrorLog() {
   logMessage.value = "";
   try {
     const contents = await exportRecentErrorLog();
-    const path = await save({
+    const path = await saveFile("multara-errors.log", contents, {
       title: t("settings.about.exportLog"),
-      defaultPath: "multara-errors.log",
       filters: [{ name: "Log", extensions: ["log"] }],
+      write: saveLogFile,
     });
     if (!path) return;
-    await saveLogFile(path, contents);
     logMessage.value = t("settings.about.exportLogSaved", { path });
   } catch (cause) {
     logMessage.value = t("settings.about.exportLogFailed", {

@@ -1,5 +1,6 @@
 import type * as Monaco from "monaco-editor";
 import { monaco } from "../../monaco";
+import { copyText } from "../../utils/clipboard";
 import * as backend from "../../services/backend";
 import * as explorerBackend from "../../services/explorer-backend";
 import {
@@ -518,7 +519,7 @@ export class GitBlame {
     const blame = model.blame;
     this.dismissHover();
     if (action === "copy") {
-      if (blame.committed) void navigator.clipboard?.writeText(blame.hash);
+      if (blame.committed) void copyText(blame.hash);
       return;
     }
     if (action === "changes") {

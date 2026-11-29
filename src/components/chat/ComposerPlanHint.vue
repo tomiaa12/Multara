@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { ClipboardList, LoaderCircle, MoreHorizontal } from "@lucide/vue";
 import { useAppStore } from "../../stores/app";
+import { copyText } from "../../utils/clipboard";
 import { useI18n } from "../../i18n";
 import ContextMenu, { type ContextMenuItem } from "../ui/ContextMenu.vue";
 import { composerPlanHintKey, latestAwaitingPlan } from "./plan-state";
@@ -43,7 +44,7 @@ async function onMenu(id: string) {
     await act(awaiting.value, "reject");
     return;
   }
-  await navigator.clipboard.writeText(awaiting.value?.artifact.markdown ?? "");
+  await copyText(awaiting.value?.artifact.markdown ?? "");
   copiedKey.value = awaiting.value?.key ?? "";
 }
 </script>

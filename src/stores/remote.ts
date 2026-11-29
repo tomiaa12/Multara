@@ -1,18 +1,23 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import { listen } from "@tauri-apps/api/event";
 import type { RemoteConnState, RemoteHello, RemoteHost, RemoteHostConnStatus, RemotePage, RemotePerm } from "../domain/remote";
 import { permLabel } from "../components/remote/remote-labels";
 import { showToast } from "../components/ui/toast";
-import { onAppEvent } from "../dev/dev-events";
+import { onAppEvent, onLocalEvent } from "../dev/dev-events";
 import { t } from "../i18n";
 import { notifyDesktop } from "../utils/desktop-notify";
-import { inTauri } from "../services/dev-backend";
 import * as remote from "../services/remote-backend";
 import { remoteHostId } from "../services/remote-target";
+import { inTauri, isWebClient } from "../services/runtime-env";
+import { RECONNECTED_EVENT, webTransport, type WebTransportState } from "../services/web-transport";
 import { useAppStore } from "./app";
 
 const ONLINE: RemoteConnState = "online";
+const WEB_CONN_STATES: Partial<Record<WebTransportState, RemoteConnState>> = {
+  online: "online",
+  connecting: "connecting",
+  idle: "connecting",
+};
 /** 主机端：这些本机事件变化时重新统计待处理数。 */
 const HOST_PENDING_EVENTS = [
   "remote-approvals-changed",
@@ -22,14 +27,19 @@ const HOST_PENDING_EVENTS = [
 
 export const useRemoteStore = defineStore("remote", () => {
   const hostId = remoteHostId();
-  const isRemote = Boolean(hostId);
+  const webClient = isWebClient();
+  /** 网页设备就是连着主机的远程设备，门控恒生效 */
+  const isRemote = Boolean(hostId) || webClient;
   const hosts = ref<RemoteHost[]>([]);
   const me = ref<RemoteHello | null>(null);
   /** 主机端待处理的审批、配对确认总数。 */
   const pendingCount = ref(0);
 
   const currentHost = computed(() => hosts.value.find((host) => host.id === hostId) ?? null);
-  const connState = computed<RemoteConnState>(() => currentHost.value?.status?.state ?? "connecting");
+  const connState = computed<RemoteConnState>(() => {
+    if (webClient) return WEB_CONN_STATES[webTransport.state.value] ?? "offline";
+    return currentHost.value?.status?.state ?? "connecting";
+  });
 
   /** 只用于界面提示；真正的校验在主机端。 */
   function can(perm: RemotePerm) {
@@ -48,6 +58,7 @@ export const useRemoteStore = defineStore("remote", () => {
 
   function lockTip(perm: RemotePerm) {
     if (!locked(perm)) return "";
+    if (webClient && webTransport.state.value === "host-closed") return t("web.conn.hostClosed");
     if (connState.value !== ONLINE) return t("remote.lock.offline");
     return t("remote.lock.need", { perm: permLabel(perm), group: me.value?.group.name ?? "" });
   }
@@ -57,6 +68,10 @@ export const useRemoteStore = defineStore("remote", () => {
   }
 
   async function loadMe() {
+    if (webClient) {
+      me.value = await remote.helloSelf().catch(() => me.value);
+      return;
+    }
     if (!hostId) return;
     me.value = await remote.hello(hostId).catch(() => me.value);
     const name = me.value?.hostName?.trim();
@@ -98,21 +113,32 @@ export const useRemoteStore = defineStore("remote", () => {
     void loadMe();
   }
 
+  function watchHostData() {
+    void onAppEvent("remote-permissions-changed", () => window.location.reload());
+    void onAppEvent("remote-data-changed", () => {
+      void useAppStore().syncFromHost().catch((cause) => console.error("[remote] sync failed", cause));
+    });
+  }
+
   let started = false;
   async function start() {
-    if (started || !inTauri()) return;
+    if (started || (!inTauri() && !webClient)) return;
     started = true;
-    await Promise.all([loadHosts(), loadMe(), loadPending()]);
-    wasOnline = connState.value === ONLINE;
-    void listen<RemoteHostConnStatus>("remote-host-status", ({ payload }) => onHostStatus(payload));
-    if (isRemote) {
-      void onAppEvent("remote-permissions-changed", () => window.location.reload());
-      void onAppEvent("remote-data-changed", () => {
-        void useAppStore().syncFromHost().catch((cause) => console.error("[remote] sync failed", cause));
-      });
+    if (webClient) {
+      await loadMe();
+      watchHostData();
+      // 断线期间分组或权限可能变了；数据补齐由 app store 处理
+      void onAppEvent(RECONNECTED_EVENT, () => void loadMe());
       return;
     }
-    for (const event of HOST_PENDING_EVENTS) void listen(event, () => void loadPending());
+    await Promise.all([loadHosts(), loadMe(), loadPending()]);
+    wasOnline = connState.value === ONLINE;
+    void onLocalEvent<RemoteHostConnStatus>("remote-host-status", ({ payload }) => onHostStatus(payload));
+    if (isRemote) {
+      watchHostData();
+      return;
+    }
+    for (const event of HOST_PENDING_EVENTS) void onAppEvent(event, () => void loadPending());
   }
 
   return {

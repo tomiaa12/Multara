@@ -4,6 +4,7 @@ import { useRoute } from "vue-router";
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { hljs, PLAINTEXT_LANGUAGE } from "./highlight";
+import { copyText } from "../../utils/clipboard";
 import { sanitizeRichHtml } from "./rich-content-sanitize";
 import * as backend from "../../services/backend";
 import { useAppStore } from "../../stores/app";
@@ -86,7 +87,7 @@ function highlightCode(code: HTMLElement) {
 }
 
 async function copyBlock(block: HTMLElement, button: HTMLButtonElement) {
-  await navigator.clipboard.writeText(block.textContent ?? "");
+  await copyText(block.textContent ?? "");
   button.textContent = "已复制";
   window.setTimeout(() => {
     button.textContent = "复制";

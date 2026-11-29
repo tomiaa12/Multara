@@ -1,4 +1,5 @@
 /** Chat dictation capture → system SpeechRecognition. */
+import { inTauri } from "../services/runtime-env";
 import { createSegmentAccumulator } from "./segment-accumulator";
 
 export type SystemSpeechTranscript = {
@@ -51,14 +52,19 @@ function speechRecognitionCtor(): SpeechRecognitionCtor | null {
  * 环境是否允许使用系统听写（由后端判断）。Tauri 里先假定不允许，等后端回答后再放开，
  * 避免在答复回来之前用户点到麦克风而触发 macOS 的权限崩溃。
  */
-let environmentAllowed = !("__TAURI_INTERNALS__" in window);
+let environmentAllowed = !inTauri();
 
 export function setSystemSpeechEnvironmentAllowed(allowed: boolean) {
   environmentAllowed = allowed;
 }
 
+/** 浏览器只在安全上下文提供麦克风：HTTP 访问的网页设备不显示听写入口 */
+function browserMicrophoneAvailable() {
+  return window.isSecureContext && Boolean(navigator.mediaDevices?.getUserMedia);
+}
+
 export function isSystemSpeechSupported(): boolean {
-  return environmentAllowed && Boolean(speechRecognitionCtor());
+  return environmentAllowed && (inTauri() || browserMicrophoneAvailable()) && Boolean(speechRecognitionCtor());
 }
 
 export type SystemSpeechSession = {

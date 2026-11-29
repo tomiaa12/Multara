@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 import { vDetailsMotion } from "../ui/motion";
-import { listen } from "@tauri-apps/api/event";
+import { onAppEvent } from "../dev/dev-events";
 import ProviderLogo from "../components/ProviderLogo.vue";
 import type { GatewayOptions } from "../domain/types";
 import { t } from "../i18n";
@@ -164,7 +164,7 @@ async function testConnection() {
   window.clearTimeout(stopLogTimer);
   stopLog?.();
   try {
-    stopLog = await listen<string>("runtime-connection-log", (event) => {
+    stopLog = await onAppEvent<string>("runtime-connection-log", (event) => {
       pushLog(String(event.payload ?? ""));
     });
   } catch (cause) {

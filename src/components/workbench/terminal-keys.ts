@@ -1,10 +1,12 @@
+import { isApplePlatform } from "../../utils/platform";
+
 const CTRL_A = String.fromCharCode("A".charCodeAt(0) - 64);
 const CTRL_E = String.fromCharCode("E".charCodeAt(0) - 64);
 const CTRL_U = "\u0015";
 const CTRL_W = String.fromCharCode("W".charCodeAt(0) - 64);
 
 export function isMacPlatform() {
-  return /Mac|iPhone|iPad/.test(navigator.platform);
+  return isApplePlatform();
 }
 
 /**

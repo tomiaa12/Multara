@@ -5,6 +5,8 @@ import { e2eVitePlugin } from "./scripts/e2e-vite-plugin";
 import { devInvokeVitePlugin } from "./scripts/dev-invoke-vite-plugin";
 
 const host = process.env.TAURI_DEV_HOST;
+/** 开发桥无鉴权：默认只监听本机，显式 MULTARA_DEV_LAN=1 才放开到局域网 */
+const devListenHost = process.env.MULTARA_DEV_LAN === "1" ? "0.0.0.0" : "127.0.0.1";
 
 /**
  * 大依赖各自成 chunk：入口不再是单个巨型文件，改业务代码时这些 chunk 的缓存也不失效。
@@ -39,7 +41,7 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
-    host: host || "0.0.0.0",
+    host: host || devListenHost,
     hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
     watch: { ignored: ["**/src-tauri/**"] },
   },

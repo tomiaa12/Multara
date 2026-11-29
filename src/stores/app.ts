@@ -8,6 +8,8 @@ import { liveAssignmentAudience } from "../components/chat/message-speaker";
 import { derivePlanStates, latestAwaitingPlan, type PlanStates } from "../components/chat/plan-state";
 import { DEFAULT_RUN_MODE } from "../components/chat/run-mode";
 import * as backend from "../services/backend";
+import { hasLiveEvents, isWebClient } from "../services/runtime-env";
+import { RECONNECTED_EVENT } from "../services/web-transport";
 import {
   clearLegacyDismissed,
   loadActiveTabsMap,
@@ -212,7 +214,7 @@ export const useAppStore = defineStore("app", () => {
   /** 桌面端事件偶发对不齐库里的进行中运行（集成消息不在当前页）。只补状态，不重拉消息。 */
   let reconcilingRuns = false;
   async function reconcileActiveRuns() {
-    if (!backend.inTauri() || reconcilingRuns) return;
+    if (!(backend.inTauri() || isWebClient()) || reconcilingRuns) return;
     reconcilingRuns = true;
     try {
       const active = await backend.listActiveRuns();
@@ -232,7 +234,7 @@ export const useAppStore = defineStore("app", () => {
   }
 
   function startRunReconcile() {
-    if (!backend.inTauri()) return;
+    if (!(backend.inTauri() || isWebClient())) return;
     window.setInterval(() => { void reconcileActiveRuns(); }, 2000);
   }
 
@@ -284,7 +286,7 @@ export const useAppStore = defineStore("app", () => {
   }
 
   function startBrowserRunSync() {
-    if (backend.inTauri() || !backend.hasBackend()) return;
+    if (backend.inTauri() || isWebClient() || !backend.hasBackend()) return;
     window.setInterval(() => { void syncActiveRuns(); }, 1000);
   }
   function sessionProcessing(sessionId: string) {
@@ -371,8 +373,8 @@ export const useAppStore = defineStore("app", () => {
         await mcpTools.hydrate();
         mcpTools.refreshInBackground(data.value?.resources.filter((item) => item.kind === "mcp") ?? []);
       });
-      // 自动更新：静默检查/下载，下次启动安装
-      void import("./updater").then(async ({ useUpdaterStore }) => {
+      // 自动更新：静默检查/下载，下次启动安装；只有桌面端有更新器
+      if (backend.inTauri()) void import("./updater").then(async ({ useUpdaterStore }) => {
         const { setUpdateProxy } = await import("../services/update");
         setUpdateProxy(data.value?.settings.updateProxy ?? "");
         const autoUpdate = data.value?.settings.autoUpdate !== "false";
@@ -386,8 +388,15 @@ export const useAppStore = defineStore("app", () => {
   }
 
   async function registerRunEvents() {
-    if (eventsReady || !("__TAURI_INTERNALS__" in window)) return;
+    if (eventsReady || !hasLiveEvents()) return;
     eventsReady = true;
+    // 网页设备断线重连：拉回列表、对齐进行中运行、重读当前会话，不整页刷新以免丢草稿
+    await onAppEvent(RECONNECTED_EVENT, async () => {
+      await syncFromHost().catch((cause) => console.error("[app] reconnect sync failed", cause));
+      await reconcileActiveRuns();
+      if (activeSessionId.value) await reloadPersistedMessages(activeSessionId.value).catch(() => undefined);
+      await refreshTaskInboxSurfaces().catch(() => undefined);
+    });
     await onAppEvent<string>("session-messages-changed", async ({ payload }) => {
       if (!payload) return;
       await reloadPersistedMessages(payload);

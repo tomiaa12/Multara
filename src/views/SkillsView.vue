@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ArrowDown, ArrowUp, Plus, Search, SearchX, Sparkles, Store } from "@lucide/vue";
 import type { CatalogItem, GlobalResource, PromptFile, ResourceSource } from "../domain/types";
+import { copyText } from "../utils/clipboard";
 import CliSourceIcon from "../components/CliSourceIcon.vue";
 import AvatarStack from "../components/ui/AvatarStack.vue";
 import SideNav, { type SideNavGroup, type SideNavItem } from "../components/SideNav.vue";
@@ -160,7 +161,7 @@ async function installCatalog(item: CatalogItem, owner = "multara") {
 
 async function copyPath(skill: GlobalResource) {
   try {
-    await navigator.clipboard.writeText(skill.sourcePath);
+    await copyText(skill.sourcePath);
   } catch {
     window.prompt(t("common.path"), skill.sourcePath);
   }

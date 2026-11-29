@@ -10,6 +10,7 @@ import {
 } from "./question-block";
 import { createComposerIme } from "./composer-ime";
 import { t } from "../../i18n";
+import { isApplePlatform } from "../../utils/platform";
 
 const props = defineProps<{
   questions: ChatQuestion[];
@@ -31,7 +32,7 @@ const focused = ref(0);
 const collapsed = ref(false);
 const ime = createComposerIme();
 onBeforeUnmount(() => ime.dispose());
-const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+const isMac = isApplePlatform();
 const agentFallback = computed(() => props.agentName ?? t("chat.role.agent"));
 const submitMod = computed(() => (isMac ? "⌘" : "Ctrl"));
 

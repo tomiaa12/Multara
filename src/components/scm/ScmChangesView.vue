@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { vMotion } from "../../ui/motion";
+import { copyText } from "../../utils/clipboard";
 import UiCollapse from "../ui/UiCollapse.vue";
 import { t } from "../../i18n";
 import type { GitRepositoryStatus, MergeSession, Workspace } from "../../domain/types";
@@ -291,7 +292,7 @@ async function copyBranchName() {
   const branch = workspaceBranchName(props.workspace, props.repository?.branch);
   if (!branch) return;
   try {
-    await navigator.clipboard.writeText(branch);
+    await copyText(branch);
   } catch {
     emit("error", t("scm.copyFailed"));
   }

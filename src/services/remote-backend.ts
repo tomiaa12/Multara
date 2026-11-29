@@ -61,3 +61,7 @@ export const disconnectHost = (id: string) => invoke<void>("remote_host_disconne
 // ---------- 控制端发往远程主机 ----------
 
 export const hello = (hostId: string) => remoteInvoke<RemoteHello>(hostId, "remote.hello");
+
+// ---------- 网页设备发往提供页面的主机 ----------
+
+export const helloSelf = () => invoke<RemoteHello>("remote.hello");

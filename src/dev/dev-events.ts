@@ -1,12 +1,10 @@
 import { listen } from "@tauri-apps/api/event";
 import { remoteHostId } from "../services/remote-target";
+import { inTauri, isWebClient } from "../services/runtime-env";
+import { webTransport } from "../services/web-transport";
 import type { RemoteEventEnvelope } from "../domain/remote";
 
 const browserDev = import.meta.env.MULTARA_BROWSER_DEV === true;
-
-function inTauri() {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-}
 
 /** 浏览器 DEV 时主窗口是隐藏的 invoke worker，界面事件要转给 Chrome。 */
 export function browserDevWorker() {
@@ -97,6 +95,9 @@ export function onAppEvent<T>(
   name: string,
   handler: (event: { payload: T }) => void,
 ): Promise<() => void> {
+  if (isWebClient()) {
+    return Promise.resolve(webTransport.onEvent(name, (payload) => handler({ payload: payload as T })));
+  }
   if (browserDevWorker()) return Promise.resolve(() => undefined);
   const hostId = remoteHostId();
   if (hostId && inTauri()) {
@@ -115,4 +116,16 @@ export function onAppEvent<T>(
   return Promise.resolve(() => {
     set.delete(wrapped);
   });
+}
+
+/**
+ * 本机窗口自己的事件（原生内嵌浏览器、本机配对确认、控制端连接状态、Surface 控制等）：
+ * 远程模式下也不转去听主机；不在 Tauri 里时没有来源。
+ */
+export function onLocalEvent<T>(
+  name: string,
+  handler: (event: { payload: T }) => void,
+): Promise<() => void> {
+  if (!inTauri()) return Promise.resolve(() => undefined);
+  return listen<T>(name, handler).then((unlisten) => unlisten);
 }

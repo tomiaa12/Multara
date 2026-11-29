@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import { vMotion } from "../ui/motion";
+import { copyText } from "../utils/clipboard";
 import { useRouter } from "vue-router";
 import {
   Ban,
@@ -352,7 +353,7 @@ async function onCardMenu(id: string) {
     return;
   }
   if (id === "copy") {
-    await navigator.clipboard.writeText(task.title);
+    await copyText(task.title);
     return;
   }
   if (id === "delete") {

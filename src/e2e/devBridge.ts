@@ -1,4 +1,5 @@
 import { monaco } from "../monaco";
+import { inTauri } from "../services/runtime-env";
 
 function sleep(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -122,10 +123,6 @@ function editor() {
     editors[0] ??
     null
   );
-}
-
-function inTauri() {
-  return "__TAURI_INTERNALS__" in window;
 }
 
 function normalizeEol(value: string) {

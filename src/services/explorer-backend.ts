@@ -1,7 +1,8 @@
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { onAppEvent } from "../dev/dev-events";
 import { t } from "../i18n";
-import { hasBackend, inTauri, invoke } from "./dev-backend";
+import { hasBackend, invoke } from "./dev-backend";
+import { hasLiveEvents } from "./runtime-env";
 
 function requireBackend(actionKey: string): void {
   if (!hasBackend()) {
@@ -156,8 +157,8 @@ export async function watchWorkspaces(owner: string, workspaceIds: string[], exc
 }
 
 export async function onFsChanged(handler: (change: ExplorerFsChange) => void): Promise<UnlistenFn> {
-  // 事件监听只能在 WebView；浏览器桥只转发 invoke。
-  if (!inTauri()) return () => undefined;
+  // 事件只来自 WebView 或网页设备的主机连接；开发态浏览器桥只转发 invoke。
+  if (!hasLiveEvents()) return () => undefined;
   return onAppEvent<ExplorerFsChange>("explorer-fs-changed", (event) => handler(event.payload));
 }
 

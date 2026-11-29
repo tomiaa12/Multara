@@ -1,8 +1,12 @@
 import "./web/crypto-compat";
 import { createApp } from "vue";
 import { createPinia } from "pinia";
-import App from "./App.vue";
 import { installViewport } from "./ui/viewport";
+import { isWebClient } from "./services/runtime-env";
+import { webTransport } from "./services/web-transport";
+import { fetchSession, type WebSession } from "./web/web-session";
+import { showToast } from "./components/ui/toast";
+import { t } from "./i18n";
 
 function isEditableTarget(target: EventTarget | null) {
   return (
@@ -79,7 +83,6 @@ import UiModal from "./components/ui/UiModal.vue";
 import UiTextarea from "./components/ui/UiTextarea.vue";
 import UiSwitch from "./components/ui/UiSwitch.vue";
 import UiCollapse from "./components/ui/UiCollapse.vue";
-import { router } from "./router";
 import { overlayScrollPlugin } from "./ui/overlay-scroll";
 import { applyThemeSetting, THEME_STORAGE_KEY } from "./theme";
 import "./design/tokens.css";
@@ -104,25 +107,55 @@ if (import.meta.env.DEV) {
   void import("./dev/invokeWorker");
 }
 
-createApp(App)
-  .use(overlayScrollPlugin)
-  .component("Codicon", Codicon)
-  .component("UiButton", UiButton)
-  .component("UiSwitch", UiSwitch)
-  .component("UiInput", UiInput)
-  .component("UiPane", UiPane)
-  .component("UiPaneView", UiPaneView)
-  .component("UiSelect", UiSelect)
-  .component("UiShimmerText", UiShimmerText)
-  .component("UiPathText", UiPathText)
-  .component("UiRelativeTime", UiRelativeTime)
-  .component("UiCountBadge", UiCountBadge)
-  .component("UiDirectoryTable", UiDirectoryTable)
-  .component("UiTooltip", UiTooltip)
-  .component("UiTextarea", UiTextarea)
-  .component("UiNotice", UiNotice)
-  .component("UiModal", UiModal)
-  .component("UiCollapse", UiCollapse)
-  .use(createPinia())
-  .use(router)
-  .mount("#app");
+const HOST_CLOSED_TOAST_MS = 10_000;
+
+async function mountApp() {
+  // App 与 router 会拉起 store，配对页不能提前加载它们
+  const [{ default: App }, { router }] = await Promise.all([import("./App.vue"), import("./router")]);
+  createApp(App)
+    .use(overlayScrollPlugin)
+    .component("Codicon", Codicon)
+    .component("UiButton", UiButton)
+    .component("UiSwitch", UiSwitch)
+    .component("UiInput", UiInput)
+    .component("UiPane", UiPane)
+    .component("UiPaneView", UiPaneView)
+    .component("UiSelect", UiSelect)
+    .component("UiShimmerText", UiShimmerText)
+    .component("UiPathText", UiPathText)
+    .component("UiRelativeTime", UiRelativeTime)
+    .component("UiCountBadge", UiCountBadge)
+    .component("UiDirectoryTable", UiDirectoryTable)
+    .component("UiTooltip", UiTooltip)
+    .component("UiTextarea", UiTextarea)
+    .component("UiNotice", UiNotice)
+    .component("UiModal", UiModal)
+    .component("UiCollapse", UiCollapse)
+    .use(createPinia())
+    .use(router)
+    .mount("#app");
+}
+
+async function mountPairing(session: WebSession) {
+  const { default: PairingApp } = await import("./web/PairingApp.vue");
+  createApp(PairingApp, { session }).mount("#app");
+}
+
+async function bootWebClient() {
+  const session = await fetchSession().catch(() => ({ paired: false, hostName: "", https: location.protocol === "https:" }));
+  if (!session.paired) {
+    await mountPairing(session);
+    return;
+  }
+  webTransport.setOnEnd((end) => {
+    if (end === "host-closed") {
+      showToast(t("web.conn.hostClosed"), "warning", HOST_CLOSED_TOAST_MS);
+      return;
+    }
+    location.replace(`/?reason=${end}`);
+  });
+  await webTransport.connect();
+  await mountApp();
+}
+
+void (isWebClient() ? bootWebClient() : mountApp());

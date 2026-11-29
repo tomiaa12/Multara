@@ -1,5 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, triggerRef, watch } from "vue";
 import type { FileEntry, Workspace } from "../../../domain/types";
+import { copyText } from "../../../utils/clipboard";
+import { isApplePlatform } from "../../../utils/platform";
 import { monaco } from "../../../monaco";
 import * as backend from "../../../services/backend";
 import * as explorerBackend from "../../../services/explorer-backend";
@@ -134,7 +136,7 @@ function isUnder(path: string, folder: string) {
 
 export function useExplorer(host: ExplorerHost) {
   const store = useAppStore();
-  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const isMac = isApplePlatform();
   const isWindows = /Win/.test(navigator.platform);
 
   // ---- 设置 ----
@@ -1005,7 +1007,7 @@ export function useExplorer(host: ExplorerHost) {
       return applySeparator(host.absolutePath(item.workspaceId, item.path), separator, isWindows);
     });
     try {
-      await navigator.clipboard.writeText(lines.join("\n"));
+      await copyText(lines.join("\n"));
     } catch {
       host.reportError(t("explorer.clipboard.failed"));
     }

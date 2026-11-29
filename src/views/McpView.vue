@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { Network, Pencil, Plus, RefreshCw, Search, SearchX, Store, X } from "@lucide/vue";
 import type { CatalogItem, GlobalResource, McpInput, McpProbe, ResourceSource } from "../domain/types";
+import { copyText } from "../utils/clipboard";
 import CliSourceIcon from "../components/CliSourceIcon.vue";
 import AvatarStack from "../components/ui/AvatarStack.vue";
 import SideNav, { type SideNavGroup, type SideNavItem } from "../components/SideNav.vue";
@@ -429,7 +430,7 @@ async function openConfig(item: GlobalResource) {
 
 async function copyPath(item: GlobalResource) {
   try {
-    await navigator.clipboard.writeText(item.sourcePath);
+    await copyText(item.sourcePath);
   } catch {
     window.prompt(t("common.path"), item.sourcePath);
   }

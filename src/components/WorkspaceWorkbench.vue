@@ -15,6 +15,8 @@ import {
 } from "vue";
 import { useRoute } from "vue-router";
 import { vMotion } from "../ui/motion";
+import { copyText as writeClipboard } from "../utils/clipboard";
+import { isApplePlatform } from "../utils/platform";
 import { confirmDialog } from "./ui/confirm-dialog";
 import { registerCloseSurface } from "./close-surface";
 import { t } from "../i18n";
@@ -292,7 +294,7 @@ provide(
   ),
 );
 const markdownModes = ref<Record<string, "preview" | "source">>({});
-const isMacOS = /Mac|iPhone|iPad/.test(navigator.platform);
+const isMacOS = isApplePlatform();
 const explorerKeys = explorerShortcutLabels(isMacOS);
 const editorShortcutHints = computed(() => {
   const mod = isMacOS ? "⌘" : "Ctrl";
@@ -1972,7 +1974,7 @@ function openTreeMenu(
 
 async function copyText(value: string) {
   try {
-    await navigator.clipboard.writeText(value);
+    await writeClipboard(value);
   } catch {
     error.value = t("explorer.clipboard.failed");
   }

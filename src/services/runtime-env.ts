@@ -7,3 +7,8 @@ export function inTauri(): boolean {
 export function isWebClient(): boolean {
   return import.meta.env.PROD && !inTauri();
 }
+
+/** 能实时收到后端事件：Tauri 事件，或网页设备的 WebSocket（开发态浏览器只有轮询桥） */
+export function hasLiveEvents(): boolean {
+  return inTauri() || isWebClient();
+}

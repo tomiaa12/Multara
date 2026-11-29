@@ -1,6 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type CheckOptions, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
+import { inTauri } from "./runtime-env";
 
 const PENDING_KEY = "multara.pendingUpdateVersion";
 
@@ -42,10 +43,6 @@ let backgroundDownload: Promise<void> | null = null;
 let inFlightCheck: Promise<Update | null> | null = null;
 let readyListener: ((version: string) => void) | null = null;
 let progressListener: ((progress: UpdateProgress | null) => void) | null = null;
-
-function inTauri() {
-  return "__TAURI_INTERNALS__" in window;
-}
 
 export async function currentVersion(): Promise<string> {
   if (!inTauri()) return "0.1.0";

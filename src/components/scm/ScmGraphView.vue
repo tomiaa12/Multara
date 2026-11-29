@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import type { GitCommitFile, GitHistoryItem, GitRepositoryStatus, Workspace } from "../../domain/types";
+import { copyText } from "../../utils/clipboard";
 import Codicon from "../ui/Codicon.vue";
 import ContextMenu from "../ui/ContextMenu.vue";
 import FileTypeIcon from "../FileTypeIcon.vue";
@@ -164,7 +165,7 @@ async function onMenu(id: string) {
   }
   if (id === "copy-hash" || id === "copy-message") {
     const text = id === "copy-hash" ? current.commit.hash : current.commit.subject;
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     return;
   }
   const promptLabel = id === "branch" ? t("scm.graph.branchNamePrompt") : t("scm.graph.tagNamePrompt");

@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { Check, Copy, GitFork } from "@lucide/vue";
 import { formatAbsoluteTime, formatRelativeTime } from "./message-time";
+import { copyText } from "../../utils/clipboard";
 import { useSharedNow } from "./shared-clock";
 import { useAppStore } from "../../stores/app";
 import { t } from "../../i18n";
@@ -36,7 +37,7 @@ const canFork = computed(() =>
 );
 
 async function copyMessage() {
-  await navigator.clipboard.writeText(props.content);
+  await copyText(props.content);
   copied.value = true;
   window.setTimeout(() => (copied.value = false), 1200);
 }

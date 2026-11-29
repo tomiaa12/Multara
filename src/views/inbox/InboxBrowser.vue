@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ArrowLeft, ArrowRight, ChevronDown, ExternalLink, RotateCw } from "@lucide/vue";
+import { onLocalEvent } from "../../dev/dev-events";
 import { t } from "../../i18n";
 import * as backend from "../../services/backend";
-import { inTauri } from "../../services/dev-backend";
+import { inTauri } from "../../services/runtime-env";
 import { useCanvasStore } from "../../stores/canvas";
 import { fillComposerFromUi } from "../../components/chat/ui-outbound";
 import Codicon from "../../components/ui/Codicon.vue";
@@ -301,7 +302,7 @@ onMounted(async () => {
   }
   window.addEventListener("resize", onWindowResize);
   document.addEventListener("visibilitychange", onVisibility);
-  unlistenNavigated = await listen<{ id?: string; url: string }>("inbox-browser:navigated", (event) => {
+  unlistenNavigated = await onLocalEvent<{ id?: string; url: string }>("inbox-browser:navigated", (event) => {
     if (event.payload?.id !== props.browserId) return;
     onNativeNavigated(event.payload?.url ?? "");
   });

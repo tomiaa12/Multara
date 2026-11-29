@@ -1,5 +1,6 @@
-import { listen } from "@tauri-apps/api/event";
+import { onLocalEvent } from "../dev/dev-events";
 import * as backend from "../services/backend";
+import { inTauri } from "../services/runtime-env";
 
 export type SurfaceCtlPayload = {
   requestId: string;
@@ -33,9 +34,9 @@ export function registerSurfaceCtl(handler: Handler): () => void {
 
 /** 监听控制通道发来的 surface-ctl。收件箱优先于工作台。 */
 export function startSurfaceCtlWatch() {
-  if (started || !("__TAURI_INTERNALS__" in window)) return;
+  if (started || !inTauri()) return;
   started = true;
-  void listen<SurfaceCtlPayload>("surface-ctl", async (event) => {
+  void onLocalEvent<SurfaceCtlPayload>("surface-ctl", async (event) => {
     const payload = event.payload;
     if (!payload?.requestId) return;
     const sessionId = payload.sessionId ?? "";

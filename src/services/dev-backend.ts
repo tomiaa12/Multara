@@ -1,6 +1,12 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { t } from "../i18n";
 import { remoteInvoke } from "./remote-invoke";
 import { remoteHostId } from "./remote-target";
+import { inTauri, isWebClient } from "./runtime-env";
+import { mergeBootstrapSettings, runWebLocalCommand, WEB_LOCAL_COMMANDS } from "./web-settings";
+import { webTransport } from "./web-transport";
+
+export { inTauri };
 
 let bridgeLive = false;
 
@@ -21,13 +27,18 @@ async function invokeRemote<T>(hostId: string, cmd: string, args?: Record<string
   return { ...remote, settings: local?.settings } as T;
 }
 
-export function inTauri(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+/** 网页设备：数据经 WebSocket 取自主机；界面设置存浏览器本地；本机主机/设备管理（remote_*）没有可执行的本机。 */
+async function invokeWeb<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (WEB_LOCAL_COMMANDS.has(cmd)) return runWebLocalCommand<T>(cmd, args);
+  if (cmd.startsWith("remote_")) throw new Error(t("web.unavailable"));
+  if (cmd !== "bootstrap") return remoteInvoke<T>(webTransport, cmd, args);
+  const remote = await remoteInvoke<Record<string, unknown>>(webTransport, cmd, args);
+  return { ...remote, settings: mergeBootstrapSettings(remote?.settings) } as T;
 }
 
-/** 桌面 WebView，或浏览器经 Vite 桥连上同一套 Rust。 */
+/** 桌面 WebView、网页设备，或浏览器经 Vite 桥连上同一套 Rust。 */
 export function hasBackend(): boolean {
-  return inTauri() || bridgeLive;
+  return inTauri() || bridgeLive || isWebClient();
 }
 
 /**
@@ -35,7 +46,7 @@ export function hasBackend(): boolean {
  * `pnpm dev`（MULTARA_BROWSER_DEV）会等 Rust 编完；`pnpm dev:web` 很快回落 preview。
  */
 export async function connectDevBackend(timeoutMs?: number): Promise<boolean> {
-  if (inTauri()) return true;
+  if (inTauri() || isWebClient()) return true;
   if (!import.meta.env.DEV || import.meta.env.MODE === "test") return false;
   const expectBridge =
     (import.meta.env as ImportMeta["env"] & { MULTARA_BROWSER_DEV?: boolean }).MULTARA_BROWSER_DEV === true;
@@ -60,6 +71,7 @@ export async function connectDevBackend(timeoutMs?: number): Promise<boolean> {
 }
 
 export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (isWebClient()) return invokeWeb<T>(cmd, args);
   const hostId = remoteHostId();
   if (hostId && inTauri() && !runsLocally(cmd)) return invokeRemote<T>(hostId, cmd, args);
   if (inTauri()) return tauriInvoke<T>(cmd, args);

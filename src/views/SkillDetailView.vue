@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { FileText, LayoutDashboard, Sparkles } from "@lucide/vue";
 import { useRoute, useRouter } from "vue-router";
 import type { FileContent } from "../domain/types";
+import { copyText } from "../utils/clipboard";
 import AgentAvatar from "../components/AgentAvatar.vue";
 import EditorWithDiff from "../components/workbench/EditorWithDiff.vue";
 import WorkspaceFileTree from "../components/workbench/WorkspaceFileTree.vue";
@@ -153,7 +154,7 @@ function onEditorChange(value: string, fromUser: boolean) {
 async function copyPath() {
   if (!skill.value) return;
   try {
-    await navigator.clipboard.writeText(skill.value.sourcePath);
+    await copyText(skill.value.sourcePath);
   } catch {
     window.prompt(t("common.path"), skill.value.sourcePath);
   }

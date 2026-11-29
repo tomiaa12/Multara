@@ -1,4 +1,4 @@
-import { listen } from "@tauri-apps/api/event";
+import { onAppEvent } from "../../dev/dev-events";
 import { monaco } from "../../monaco";
 import * as backend from "../../services/backend";
 import type { LocatedFile } from "../../components/workbench/workspace-file-location";
@@ -247,7 +247,7 @@ class LanguageServers {
   start() {
     if (this.started || !backend.isTauriRuntime()) return;
     this.started = true;
-    void listen<{ id: string; message: string }>("lsp-message", (event) => {
+    void onAppEvent<{ id: string; message: string }>("lsp-message", (event) => {
       const connection = this.live.get(event.payload.id);
       if (!connection) return;
       try {
@@ -256,7 +256,7 @@ class LanguageServers {
         // 非 JSON 输出忽略
       }
     });
-    void listen<{ id: string }>("lsp-exit", (event) => this.forget(event.payload.id, true));
+    void onAppEvent<{ id: string }>("lsp-exit", (event) => this.forget(event.payload.id, true));
     monaco.editor.onDidCreateModel((model) => this.track(model));
     for (const model of monaco.editor.getModels()) this.track(model);
   }

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { AlertTriangle, Check, ChevronDown, Copy, MessagesSquare, Pencil, Plus, RefreshCw, Trash2, X } from "@lucide/vue";
+import { onAppEvent } from "../dev/dev-events";
+import { copyText } from "../utils/clipboard";
 import type { ChannelInstallation, ChannelInstallationInput, ChannelStatus, ChannelType, ChannelUser } from "../domain/types";
 import { channelSourceLabel } from "../components/chat/message-speaker";
 import { confirmDialog } from "../components/ui/confirm-dialog";
@@ -107,13 +109,13 @@ onMounted(async () => {
   if (!store.data) await store.initialize();
   await refresh();
   if (!backend.inTauri()) return;
-  const unlisten = await listen<{ installationId: string; channelUserId: string; pairingCode: string }>(
+  const unlisten = await onAppEvent<{ installationId: string; channelUserId: string; pairingCode: string }>(
     "channel-paired",
     (event) => {
       if (event.payload?.installationId) void onPaired(event.payload);
     },
   );
-  const unlistenBot = await listen<{ installationId: string; botName: string; botAvatar: string }>(
+  const unlistenBot = await onAppEvent<{ installationId: string; botName: string; botAvatar: string }>(
     "channel-profile",
     (event) => {
       const item = installations.value.find((entry) => entry.id === event.payload?.installationId);
@@ -122,7 +124,7 @@ onMounted(async () => {
       item.botAvatar = event.payload.botAvatar || null;
     },
   );
-  const unlistenState = await listen<{ installationId: string; status: ChannelStatus; lastError?: string | null }>(
+  const unlistenState = await onAppEvent<{ installationId: string; status: ChannelStatus; lastError?: string | null }>(
     "channel-status",
     (event) => {
       const item = installations.value.find((entry) => entry.id === event.payload?.installationId);
@@ -382,7 +384,7 @@ async function rotateCode(item: ChannelInstallation) {
   try {
     const code = await backend.rotateChannelPairingCode(item.id);
     item.pairingCode = code;
-    await navigator.clipboard?.writeText(code).catch(() => {});
+    await copyText(code).catch(() => {});
   } catch (cause) {
     error.value = String(cause);
   }
@@ -390,7 +392,7 @@ async function rotateCode(item: ChannelInstallation) {
 
 async function copyCode(item: ChannelInstallation) {
   try {
-    await navigator.clipboard?.writeText(item.pairingCode);
+    await copyText(item.pairingCode);
     notice.value = t("channels.codeCopied");
   } catch {
     /* 剪贴板不可用时忽略 */
