@@ -155,6 +155,7 @@
 .runtime-card {
   align-content: start;
   gap: var(--spacing-3);
+  min-width: 0;
 }
 .runtime-card-head {
   display: flex;
@@ -191,14 +192,69 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.runtime-card > .runtime-path,
+.runtime-card > .ds-tooltip-trigger {
+  min-width: 0;
+  max-width: 100%;
+}
+.runtime-card > .ds-tooltip-trigger {
+  display: block;
+}
+.runtime-card > .ds-tooltip-trigger > .runtime-path {
+  width: 100%;
+}
+.runtime-card .runtime-usage {
+  min-width: 0;
+  max-width: 100%;
+}
+.runtime-card .runtime-usage-list {
+  min-width: 0;
+}
+.runtime-card .runtime-usage-row {
+  min-width: 0;
+}
+.runtime-card .runtime-usage-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.runtime-card .runtime-usage-row small {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.runtime-card .ds-progress {
+  min-width: 0;
+  max-width: 100%;
+}
 .runtime-card-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--spacing-2);
+  min-width: 0;
   min-height: var(--control-height-md);
   padding-top: var(--spacing-3);
   border-top: 1px solid var(--color-border-light);
+}
+.runtime-card-foot .runtime-concurrency {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.runtime-card-foot .runtime-actions {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+}
+.runtime-card-foot .runtime-actions .ui-button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 智能体 / 小队列表顶部工具栏 */
