@@ -2,7 +2,9 @@
 import { computed, reactive, ref, watch } from "vue";
 import { vMotion } from "../ui/motion";
 import { vDetailsMotion } from "../ui/motion";
-import { BarChart3, Check, ListTodo, Save, Trash2, Wrench } from "@lucide/vue";
+import { BarChart3, LayoutDashboard, ListTodo, Settings2, Sparkles, Trash2, Wrench } from "@lucide/vue";
+import SideNav, { type SideNavGroup, type SideNavItem } from "../components/SideNav.vue";
+import { SETTINGS_NAV_WIDTH_KEY } from "../components/side-nav";
 import { useRoute, useRouter } from "vue-router";
 import type { Agent, AgentActivityRecord, RunStatistics, UsageDay } from "../domain/types";
 import { isMiku } from "../domain/types";
@@ -22,13 +24,14 @@ import { syncDraft } from "./draft-sync";
 type DetailSection = "overview" | "tasks" | "stats" | "capabilities" | "settings";
 type CapabilityTab = "instructions" | "skills" | "mcp";
 
-const SECTION_TABS = computed(() => [
-  { id: "overview" as const, label: t("agent.tab.overview") },
-  { id: "tasks" as const, label: t("agent.tab.tasks") },
-  { id: "stats" as const, label: t("agent.tab.stats") },
-  { id: "capabilities" as const, label: t("agent.tab.capabilities") },
-  { id: "settings" as const, label: t("agent.tab.settings") },
+const SECTION_NAV = computed(() => [
+  { id: "overview" as const, label: t("agent.tab.overview"), icon: LayoutDashboard },
+  { id: "tasks" as const, label: t("agent.tab.tasks"), icon: ListTodo },
+  { id: "stats" as const, label: t("agent.tab.stats"), icon: BarChart3 },
+  { id: "capabilities" as const, label: t("agent.tab.capabilities"), icon: Sparkles },
+  { id: "settings" as const, label: t("agent.tab.settings"), icon: Settings2 },
 ]);
+
 const STAT_RANGES = computed(() => [
   { days: "7", label: t("agent.stats.days", { n: 7 }) },
   { days: "30", label: t("agent.stats.days", { n: 30 }) },
@@ -41,7 +44,6 @@ const store = useAppStore();
 const section = ref<DetailSection>("overview");
 const capabilityTab = ref<CapabilityTab>("instructions");
 const busy = ref(false);
-const saved = ref(false);
 const error = ref("");
 const removeError = ref("");
 const runs = ref<AgentActivityRecord[]>([]);
@@ -56,6 +58,22 @@ const tasks = computed(() =>
     .filter((task) => task.agentId === agent.value?.id)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
 );
+
+const sectionNavGroups = computed<SideNavGroup[]>(() => [{
+  items: SECTION_NAV.value.map((item) => ({
+    id: item.id,
+    label: item.label,
+    icon: item.icon,
+    active: section.value === item.id,
+    badge: item.id === "tasks" && tasks.value.length ? tasks.value.length : undefined,
+  })),
+}]);
+
+function onSectionSelect(item: SideNavItem) {
+  const id = item.id as DetailSection;
+  if (SECTION_NAV.value.some((entry) => entry.id === id)) section.value = id;
+}
+
 const skills = computed(() => store.data?.resources.filter((item) => item.kind === "skill") ?? []);
 const mcps = computed(() => store.data?.resources.filter((item) => item.kind === "mcp") ?? []);
 const selectedSkills = computed(() => skills.value.filter((item) => draft.skillIds.includes(item.id)));
@@ -142,8 +160,6 @@ function toggleResource(id: string, on: boolean) {
         skillIds,
         mcpIds,
       });
-      saved.value = true;
-      window.setTimeout(() => { saved.value = false; }, 1800);
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : String(cause);
       draft.skillIds = [...(agent.value?.skillIds ?? [])];
@@ -256,10 +272,9 @@ function statsBarHeight(item: UsageDay): string {
   return `${Math.max(4, (value / statsChartMax.value) * 100)}%`;
 }
 
-async function save() {
+async function saveDraft() {
   if (!agent.value || !draft.name.trim() || busy.value) return;
   busy.value = true;
-  saved.value = false;
   error.value = "";
   try {
     await store.saveAgent({
@@ -268,13 +283,21 @@ async function save() {
       skillIds: [...draft.skillIds],
       mcpIds: [...draft.mcpIds],
     });
-    saved.value = true;
-    window.setTimeout(() => { saved.value = false; }, 1800);
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause);
   } finally {
     busy.value = false;
   }
+}
+
+function onRuntimePick() {
+  draft.model = "auto";
+  void saveDraft();
+}
+
+function saveInstructionsOnBlur() {
+  if (isChief.value) return;
+  void saveDraft();
 }
 
 async function remove() {
@@ -327,21 +350,17 @@ function openRun(run: AgentActivityRecord) {
     </header>
     <p v-if="removeError" class="form-error agent-detail-error">{{ removeError }}</p>
 
-    <nav class="ds-tabs agent-detail-tabs" role="tablist" :aria-label="t('agent.tabsAria')">
-      <button
-        v-for="tab in SECTION_TABS"
-        :key="tab.id"
-        type="button"
-        role="tab"
-        :aria-selected="section === tab.id"
-        :class="{ active: section === tab.id }"
-        @click="section = tab.id"
-      >
-        {{ tab.label }}<em v-if="tab.id === 'tasks' && tasks.length">{{ tasks.length }}</em>
-      </button>
-    </nav>
+    <div class="settings-shell agent-detail-shell">
+      <SideNav
+        class="settings-nav"
+        :aria-label="t('agent.tabsAria')"
+        :groups="sectionNavGroups"
+        :width-key="SETTINGS_NAV_WIDTH_KEY"
+        @select="onSectionSelect"
+      />
 
-    <div v-if="section === 'overview'" v-motion="{ enter: 'page' }" class="agent-detail-body vs-scroll">
+      <div class="settings-body">
+        <div v-if="section === 'overview'" v-motion="{ enter: 'page' }" class="agent-detail-body vs-scroll">
       <div class="agent-overview">
         <div class="agent-run-column">
           <section>
@@ -406,9 +425,9 @@ function openRun(run: AgentActivityRecord) {
           </section>
         </aside>
       </div>
-    </div>
+        </div>
 
-    <div v-else-if="section === 'stats'" v-motion="{ enter: 'page' }" class="agent-detail-body vs-scroll">
+        <div v-else-if="section === 'stats'" v-motion="{ enter: 'page' }" class="agent-detail-body vs-scroll">
       <div class="agent-stats">
         <div class="usage-toolbar">
           <label>
@@ -467,9 +486,9 @@ function openRun(run: AgentActivityRecord) {
           </section>
         </template>
       </div>
-    </div>
+        </div>
 
-    <div v-else-if="section === 'tasks'" v-motion="{ enter: 'page' }" class="agent-detail-body vs-scroll">
+        <div v-else-if="section === 'tasks'" v-motion="{ enter: 'page' }" class="agent-detail-body vs-scroll">
       <div class="agent-task-list">
         <div v-if="!tasks.length" class="ds-empty">
           <span class="ds-empty-icon"><ListTodo :size="18" /></span>
@@ -488,59 +507,49 @@ function openRun(run: AgentActivityRecord) {
           <em>{{ relativeTime(task.updatedAt) }}</em>
         </button>
       </div>
-    </div>
-
-    <div v-else class="agent-split">
-      <aside>
-        <div v-if="section === 'capabilities'" class="ds-nav-list" role="tablist" :aria-label="t('agent.tab.capabilities')">
-          <button type="button" :class="{ active: capabilityTab === 'instructions' }" @click="capabilityTab = 'instructions'">{{ t("agent.cap.instructions") }}</button>
-          <button type="button" :class="{ active: capabilityTab === 'skills' }" @click="capabilityTab = 'skills'">{{ t("agent.cap.skills") }}</button>
-          <button type="button" :class="{ active: capabilityTab === 'mcp' }" @click="capabilityTab = 'mcp'">{{ t("agent.cap.mcp") }}</button>
         </div>
-        <div v-else class="ds-nav-list" role="tablist" :aria-label="t('agent.tab.settings')">
-          <button type="button" class="active">{{ t("agent.settings.general") }}</button>
-        </div>
-      </aside>
-      <section class="vs-scroll">
-        <header class="agent-section-heading">
-          <div>
-            <h2>{{ sectionHeading }}</h2>
-            <p v-if="section === 'capabilities' && capabilityTab === 'instructions' && isChief">{{ t("agent.cap.instructionsReadonly") }}</p>
-            <p v-else-if="section === 'capabilities' && capabilityTab === 'instructions'">{{ t("agent.cap.instructionsHint") }}</p>
-            <p v-else-if="section === 'capabilities'">{{ t("agent.cap.resourceHint", { kind: capabilityTab === 'skills' ? t('agent.cap.skills') : t('agent.cap.mcp') }) }}</p>
-            <p v-else>{{ t("agent.settings.hint") }}</p>
-          </div>
-          <span v-if="saved" class="save-success"><Check :size="14" /> {{ t("agent.saved") }}</span>
-          <!-- Skill / MCP 开关即时保存；系统智能体的指令只读，都不需要保存按钮 -->
-          <UiButton
-            v-if="section !== 'capabilities' || (capabilityTab === 'instructions' && !isChief)"
-            variant="primary"
-            :class="{ 'is-loading': busy }"
-            :disabled="busy || !draft.name.trim()"
-            @click="save"
-          >
-            <Save :size="15" />{{ busy ? t("common.saving") : t("agent.saveChanges") }}
-          </UiButton>
-        </header>
 
-        <div v-if="section === 'capabilities'" class="agent-settings-card">
-          <template v-if="capabilityTab === 'instructions'">
-            <label v-if="isChief">
-              {{ t("agent.productIdentity") }}
+        <div v-else-if="section === 'capabilities'" v-motion="{ enter: 'page' }" class="settings-panel agent-detail-panel">
+          <header class="settings-heading">
+            <div>
+              <h2>{{ sectionHeading }}</h2>
+              <p v-if="capabilityTab === 'instructions' && isChief">{{ t("agent.cap.instructionsReadonly") }}</p>
+              <p v-else-if="capabilityTab === 'instructions'">{{ t("agent.cap.instructionsHint") }}</p>
+              <p v-else>{{ t("agent.cap.resourceHint", { kind: capabilityTab === 'skills' ? t('agent.cap.skills') : t('agent.cap.mcp') }) }}</p>
+            </div>
+          </header>
+          <nav class="ds-nav-list agent-detail-cap-nav" role="tablist" :aria-label="t('agent.tab.capabilities')">
+            <button type="button" role="tab" :aria-selected="capabilityTab === 'instructions'" :class="{ active: capabilityTab === 'instructions' }" @click="capabilityTab = 'instructions'">{{ t("agent.cap.instructions") }}</button>
+            <button type="button" role="tab" :aria-selected="capabilityTab === 'skills'" :class="{ active: capabilityTab === 'skills' }" @click="capabilityTab = 'skills'">{{ t("agent.cap.skills") }}</button>
+            <button type="button" role="tab" :aria-selected="capabilityTab === 'mcp'" :class="{ active: capabilityTab === 'mcp' }" @click="capabilityTab = 'mcp'">{{ t("agent.cap.mcp") }}</button>
+          </nav>
+          <section v-if="capabilityTab === 'instructions'" class="settings-card agent-detail-instructions">
+            <div v-if="isChief" class="settings-row settings-row-stack">
+              <div>
+                <strong>{{ t("agent.productIdentity") }}</strong>
+                <p>{{ t("agent.productIdentityHint") }}</p>
+              </div>
               <UiTextarea :model-value="agent.systemInstructions ?? ''" rows="10" readonly />
-              <small>{{ t("agent.productIdentityHint") }}</small>
-            </label>
-            <label>
-              {{ isChief ? t("agent.workspaceNotes") : t("agent.systemInstructions") }}
-              <UiTextarea v-model="draft.instructions" :rows="isChief ? 8 : 14" :readonly="isChief" :placeholder="t('agent.instructionsPlaceholder')" />
-            </label>
-            <!-- 平台层的运行说明对所有智能体都会附加，只读展示，让用户知道模型实际收到了什么 -->
-            <details v-details-motion v-if="showPlatformBrief && systemContext" class="agent-system-brief">
+            </div>
+            <div class="settings-row settings-row-stack settings-row-start">
+              <div>
+                <strong>{{ isChief ? t("agent.workspaceNotes") : t("agent.systemInstructions") }}</strong>
+                <p v-if="!isChief">{{ t("agent.cap.instructionsHint") }}</p>
+              </div>
+              <UiTextarea
+                v-model="draft.instructions"
+                :rows="isChief ? 8 : 14"
+                :readonly="isChief"
+                :placeholder="t('agent.instructionsPlaceholder')"
+                @blur="saveInstructionsOnBlur"
+              />
+            </div>
+            <details v-details-motion v-if="showPlatformBrief && systemContext" class="agent-system-brief settings-row-stack">
               <summary>{{ t("agent.platformBrief") }} <small>{{ t("agent.platformBriefHint") }}</small></summary>
               <UiTextarea :model-value="systemContext.runtimeBrief" rows="16" readonly />
             </details>
-          </template>
-          <template v-else>
+          </section>
+          <section v-else class="settings-card agent-detail-resources">
             <div class="resource-toolbar">
               <nav class="ds-segmented" :aria-label="t('common.filter')">
                 <button type="button" :class="{ active: resourceFilter === 'all' }" @click="resourceFilter = 'all'">{{ t("agent.filter.all", { n: resourceCounts.all }) }}</button>
@@ -581,44 +590,66 @@ function openRun(run: AgentActivityRecord) {
               </p>
               <p v-else-if="!visibleResources.length && !visibleBuiltinSkills.length" class="empty-copy">{{ t("agent.noMatchItems") }}</p>
             </div>
-          </template>
+          </section>
+          <p v-if="error" class="form-error">{{ error }}</p>
         </div>
 
-        <template v-else>
-          <section class="agent-settings-group">
-            <div class="agent-settings-card">
-              <header>
-                <h3>{{ t("agent.profile") }}</h3>
+        <div v-else-if="section === 'settings'" v-motion="{ enter: 'page' }" class="settings-panel agent-detail-panel">
+          <header class="settings-heading">
+            <div>
+              <h2>{{ t("agent.settings.general") }}</h2>
+              <p>{{ t("agent.settings.hint") }}</p>
+            </div>
+          </header>
+          <section class="settings-card">
+            <div class="settings-row settings-row-start">
+              <div>
+                <strong>{{ t("agent.profile") }}</strong>
                 <p>{{ t("agent.profileHint") }}</p>
-              </header>
-              <AvatarPicker v-model="draft.avatar" :name="draft.name" :locked="isChief" @error="error = $event" />
-              <label>{{ t("agent.field.name") }}<UiInput v-model="draft.name" required /></label>
-              <label v-if="isChief">{{ t("agent.field.description") }}<UiTextarea :model-value="t('miku.description')" rows="4" readonly /></label>
-              <label v-else>{{ t("agent.field.description") }}<UiTextarea v-model="draft.description" rows="4" :placeholder="t('agent.descPlaceholder')" /></label>
-            </div>
-          </section>
-          <section class="agent-settings-group">
-            <div class="agent-settings-card">
-              <header>
-                <h3>{{ t("agent.execConfig") }}</h3>
-                <p>{{ t("agent.execConfigHint") }}</p>
-              </header>
-              <div class="agent-settings-fields">
-                <label>{{ t("agent.field.runtime") }}
-                  <RuntimeSelect
-                    v-model="draft.runtimeId"
-                    required
-                    :placeholder="t('agent.pickRuntime')"
-                    @update:model-value="draft.model = 'auto'"
-                  />
-                </label>
-                <label>{{ t("agent.field.model") }}<RuntimeModelSelect v-model="draft.model" :runtime-id="draft.runtimeId" /></label>
               </div>
+              <AvatarPicker
+                v-model="draft.avatar"
+                :name="draft.name"
+                :locked="isChief"
+                @error="error = $event"
+                @update:model-value="saveDraft()"
+              />
+            </div>
+            <div class="settings-row">
+              <div><strong>{{ t("agent.field.name") }}</strong></div>
+              <UiInput v-model="draft.name" required @blur="saveDraft()" />
+            </div>
+            <div v-if="isChief" class="settings-row settings-row-start">
+              <div><strong>{{ t("agent.field.description") }}</strong></div>
+              <UiTextarea :model-value="t('miku.description')" rows="4" readonly />
+            </div>
+            <div v-else class="settings-row settings-row-start">
+              <div><strong>{{ t("agent.field.description") }}</strong></div>
+              <UiTextarea v-model="draft.description" rows="4" :placeholder="t('agent.descPlaceholder')" @blur="saveDraft()" />
             </div>
           </section>
-        </template>
-        <p v-if="error" class="form-error">{{ error }}</p>
-      </section>
+          <section class="settings-card">
+            <header class="agent-settings-section-title">
+              <strong>{{ t("agent.execConfig") }}</strong>
+              <p>{{ t("agent.execConfigHint") }}</p>
+            </header>
+            <div class="settings-row">
+              <div><strong>{{ t("agent.field.runtime") }}</strong></div>
+              <RuntimeSelect
+                v-model="draft.runtimeId"
+                required
+                :placeholder="t('agent.pickRuntime')"
+                @update:model-value="onRuntimePick"
+              />
+            </div>
+            <div class="settings-row">
+              <div><strong>{{ t("agent.field.model") }}</strong></div>
+              <RuntimeModelSelect v-model="draft.model" :runtime-id="draft.runtimeId" @update:model-value="saveDraft()" />
+            </div>
+          </section>
+          <p v-if="error" class="form-error">{{ error }}</p>
+        </div>
+      </div>
     </div>
   </div>
 

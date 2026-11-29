@@ -8825,6 +8825,42 @@ body.is-dragging-workspace-file * {
   flex: 0 0 auto;
   padding: 0 var(--detail-inline);
 }
+.agent-detail-page > .settings-shell {
+  flex: 1;
+  min-height: 0;
+}
+.agent-detail-shell .agent-detail-body {
+  flex: none;
+  height: auto;
+}
+.agent-detail-panel {
+  width: min(760px, 100%);
+}
+.agent-detail-cap-nav.ds-nav-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-0-5);
+  margin-bottom: var(--spacing-4);
+}
+.agent-detail-cap-nav.ds-nav-list > button {
+  width: auto;
+}
+.agent-detail-instructions,
+.agent-detail-resources {
+  padding: var(--spacing-4);
+}
+.agent-detail-instructions .agent-system-brief {
+  padding: var(--spacing-3) var(--spacing-4) var(--spacing-4);
+}
+.agent-settings-section-title {
+  padding: var(--spacing-3) var(--spacing-4);
+  border-bottom: 1px solid var(--color-border);
+}
+.agent-settings-section-title p {
+  margin: 2px 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
 .agent-detail-body {
   flex: 1;
   min-height: 0;
