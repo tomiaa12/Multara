@@ -12700,7 +12700,9 @@ button.runtime-key-toggle:hover {
 }
 .squad-pane-tabs {
   flex: 0 0 auto;
+  min-width: 0;
   padding: 0 var(--spacing-4);
+  overflow-x: hidden;
 }
 .squad-pane-body {
   flex: 1;
