@@ -72,6 +72,30 @@ body.is-resizing-panels .app-shell {
 .app-shell.is-windows .titlebar {
   padding-right: 0;
 }
+.app-shell.is-windows .titlebar-brand {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--shell-sidebar);
+  min-width: 0;
+  padding-inline: var(--spacing-2);
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-app-region: drag;
+}
+.titlebar-brand-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-shell.is-sidebar-collapsed .titlebar-brand-name {
+  display: none;
+}
 /* 应用标题栏已改为面包屑；品牌样式仍供 design-system 页面使用 */
 .brand {
   display: flex;

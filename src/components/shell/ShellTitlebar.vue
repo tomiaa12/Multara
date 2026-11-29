@@ -3,6 +3,7 @@ import { RouterLink } from "vue-router";
 import { ChevronLeft, ChevronRight, Copy, Minus, Moon, Square, Sun, X } from "@lucide/vue";
 import { t } from "../../i18n";
 import type { Crumb } from "../../stores/breadcrumbs";
+import BrandLogo from "../BrandLogo.vue";
 import ShellProjectSwitch from "./ShellProjectSwitch.vue";
 
 defineProps<{
@@ -27,6 +28,12 @@ const emit = defineEmits<{
 <template>
   <header class="titlebar" data-tauri-drag-region>
     <div class="titlebar-drag" data-tauri-drag-region @dblclick="emit('toggleMaximize')" />
+    <div v-if="windowControls" class="titlebar-brand brand" data-tauri-drag-region aria-hidden="true">
+      <span class="brand-mark">
+        <BrandLogo :size="12" />
+      </span>
+      <span class="titlebar-brand-name">Multara</span>
+    </div>
     <div class="titlebar-left" data-tauri-drag-region>
       <nav class="titlebar-crumbs" data-tauri-drag-region :aria-label="t('nav.breadcrumb')">
         <UiTooltip :content="backCrumb ? t('nav.backTo', { label: backCrumb.label }) : undefined"><button
