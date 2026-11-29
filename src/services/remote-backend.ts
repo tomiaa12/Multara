@@ -11,7 +11,11 @@ import type {
   RemoteHost,
   RemoteHostStatus,
   RemotePairingCode,
+  RemotePairingGroup,
   RemotePendingPairing,
+  RemotePermissionRequest,
+  RemoteRequestAction,
+  RemoteWebStatus,
 } from "../domain/remote";
 
 // ---------- 主机端（本机） ----------
@@ -45,6 +49,11 @@ export const decideApproval = (id: string, approve: boolean) => invoke<void>("re
 
 export const queryAudit = (query: RemoteAuditQuery) => invoke<RemoteAuditEntry[]>("remote_audit_query", { query });
 
+export const webStatus = () => invoke<RemoteWebStatus>("remote_web_get_status");
+export const setWebEnabled = (enabled: boolean) => invoke<RemoteWebStatus>("remote_web_set_enabled", { enabled });
+export const setWebPort = (port: number) => invoke<RemoteWebStatus>("remote_web_set_port", { port });
+export const setWebHttps = (https: boolean) => invoke<RemoteWebStatus>("remote_web_set_https", { https });
+
 // ---------- 控制端（本机） ----------
 
 export const listHosts = () => invoke<RemoteHost[]>("remote_hosts_list");
@@ -61,6 +70,17 @@ export const disconnectHost = (id: string) => invoke<void>("remote_host_disconne
 // ---------- 控制端发往远程主机 ----------
 
 export const hello = (hostId: string) => remoteInvoke<RemoteHello>(hostId, "remote.hello");
+
+// ---------- 远程管理：带 remoteAdmin 的设备发往主机（网页设备与控制端同一套命令名） ----------
+
+export const adminPendingPairings = () => invoke<RemotePendingPairing[]>("remote.pairing_pending");
+export const adminGroupsBrief = () => invoke<RemotePairingGroup[]>("remote.groups_brief");
+export const adminConfirmPairing = (input: { id: string; accept: boolean; name: string; ownerNote: string; groupId: string }) =>
+  invoke<RemoteDevice | null>("remote.pairing_confirm", input);
+export const adminListApprovals = () => invoke<RemoteApproval[]>("remote.approvals_list", { pendingOnly: true });
+export const adminDecideApproval = (id: string, approve: boolean) => invoke<void>("remote.approval_decide", { id, approve });
+export const adminListRequests = () => invoke<RemotePermissionRequest[]>("remote.requests_list");
+export const adminDecideRequest = (id: string, action: RemoteRequestAction) => invoke<void>("remote.request_decide", { id, action });
 
 // ---------- 网页设备发往提供页面的主机 ----------
 

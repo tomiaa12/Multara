@@ -20,6 +20,8 @@
   width: 100%;
   height: 100%;
   min-width: 0;
+  /* 横屏刘海在左右两侧；桌面上为 0 */
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   overflow: hidden;
   background: var(--color-bg-secondary);
   color: var(--color-text);
@@ -592,64 +594,212 @@ button.statusbar-item {
 }
 
 /* ════════════════════════════════════════════════════════════════
- * Responsive
+ * Responsive：级别由 ui/viewport.ts 写到 <html data-size / data-short>。
+ * 迁移自原宽度 @media 的规则用 :where() 包住级别，保持原来的优先级。
  * ════════════════════════════════════════════════════════════════ */
-@media (max-width: 1080px) {
-  :root {
-    --layout-content-padding: 24px;
-    --layout-grid-columns: 2;
-  }
+:root:where([data-size="compact"], [data-size="medium"], [data-size="expanded"]) {
+  --layout-content-padding: 24px;
+  --layout-grid-columns: 2;
 }
-@media (max-width: 860px) {
-  .app-shell {
-    --shell-sidebar: 56px;
-  }
-  .app-shell .nav-label,
-  .app-shell .nav-item-label,
-  .app-shell .sidebar-footer {
-    display: none;
-  }
-  .app-shell .nav-group {
-    justify-items: center;
-  }
-  .app-shell .nav-item {
-    justify-content: center;
-    width: 36px;
-    padding: 0;
-  }
-  .app-shell .nav-badge {
-    position: absolute;
-    top: 2px;
-    right: 2px;
-    min-width: 14px;
-    height: 14px;
-    padding: 0 3px;
-    font-size: 9px;
-  }
-  .app-shell .nav-badge[data-digits="1"] {
-    width: 14px;
-    min-width: 14px;
-    padding: 0;
-    border-radius: 50%;
-  }
-  .titlebar-title {
-    display: none;
-  }
-  .page-header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .header-actions {
-    flex-wrap: wrap;
-  }
-  .header-actions .ui-input {
-    flex: 1 1 200px;
-    width: auto;
-  }
+:where(:root[data-size="compact"], :root[data-size="medium"]) .titlebar-title {
+  display: none;
 }
-@media (max-width: 600px) {
-  :root {
-    --layout-content-padding: 16px;
-    --layout-grid-columns: 1;
-  }
+:where(:root[data-size="compact"], :root[data-size="medium"]) .titlebar-right {
+  grid-column: 3;
+}
+:where(:root[data-size="compact"], :root[data-size="medium"]) .page-header {
+  flex-direction: column;
+  align-items: stretch;
+}
+:where(:root[data-size="compact"], :root[data-size="medium"]) .header-actions {
+  flex-wrap: wrap;
+}
+:where(:root[data-size="compact"], :root[data-size="medium"]) .header-actions .ui-input {
+  flex: 1 1 200px;
+  width: auto;
+}
+:root:where([data-size="compact"]) {
+  --layout-content-padding: 16px;
+  --layout-grid-columns: 1;
+}
+
+/* 非大级别 / 矮屏的 56px 图标栏：展开级别点开为覆盖抽屉，不挤压内容 */
+.sidebar.is-shell-overlay {
+  z-index: var(--z-dropdown);
+  width: var(--layout-sidebar-width);
+  border-right: 1px solid var(--color-border);
+  box-shadow: var(--shadow-lg);
+}
+:root[data-touch] .sidebar.is-sidebar-collapsed .nav-item {
+  width: 44px;
+  min-height: 44px;
+}
+
+/* 矮屏（手机横屏）：不渲染状态栏 */
+:root[data-short] .app-shell {
+  grid-template-rows: var(--layout-header-height) minmax(0, 1fr) 0;
+}
+
+/* 中等：内容面板贴边 */
+:root[data-size="medium"] .main-content {
+  margin: 0;
+  border-width: 1px 0 0 1px;
+  border-radius: 0;
+}
+
+/* 紧凑：应用栏 / 内容 / 底部标签，单栏贴边 */
+:root[data-size="compact"] .app-shell {
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+}
+:root[data-size="compact"] .main-content {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+:root[data-size="compact"]:not([data-short]) .floating-chat-host > .ds-tooltip-trigger:has(> .chat-fab) {
+  right: var(--spacing-4);
+  bottom: calc(var(--layout-tabbar-height) + env(safe-area-inset-bottom) + var(--spacing-4));
+}
+
+.shell-appbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  min-height: calc(var(--layout-appbar-height) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) var(--spacing-1) 0;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+}
+.shell-appbar-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0 var(--spacing-2);
+  overflow: hidden;
+  color: var(--color-text-strong);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shell-appbar-icon + .shell-appbar-title {
+  padding-left: 0;
+}
+.shell-appbar .titlebar-project-switch {
+  flex: 1 1 auto;
+  max-width: none;
+}
+.shell-appbar .titlebar-project-switch .ds-select-trigger {
+  max-width: none;
+}
+.shell-appbar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+.shell-appbar-icon,
+.shell-tab {
+  position: relative;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+.shell-appbar-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.shell-appbar-icon:hover,
+.shell-tab:hover {
+  background: transparent;
+  color: var(--color-text-strong);
+}
+
+.shell-tabs {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg-secondary);
+}
+.shell-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: var(--layout-tabbar-height);
+  padding: var(--spacing-1);
+  border-radius: 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  text-decoration: none;
+}
+.shell-tab.is-active {
+  color: var(--color-text-strong);
+}
+.shell-tab-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.shell-tab-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shell-tab-badge {
+  position: absolute;
+  top: -6px;
+  left: calc(100% - 8px);
+}
+.shell-appbar-icon > .shell-tab-badge {
+  top: 4px;
+  left: auto;
+  right: 4px;
+}
+
+.shell-more-drawer {
+  width: min(320px, 88vw);
+}
+.shell-more-drawer > .shell-more-body {
+  gap: var(--spacing-3);
+  padding: var(--spacing-3);
+}
+.shell-more-drawer .shell-more-nav {
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+}
+.shell-more-drawer > footer.shell-more-foot {
+  flex-direction: column;
+  align-items: stretch;
+  padding: var(--spacing-3);
+}
+.shell-more-status {
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 24px;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+}
+.shell-more-prefs {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+.shell-more-prefs > .ds-select {
+  flex: 1 1 auto;
 }

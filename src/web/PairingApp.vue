@@ -245,18 +245,16 @@ onBeforeUnmount(() => {
   min-height: var(--control-height-lg);
 }
 
-@media (max-width: 480px) {
-  .pairing {
-    align-items: flex-start;
-    padding: var(--spacing-3);
-  }
+:where(:root[data-size="compact"]) .pairing {
+  align-items: flex-start;
+  padding: var(--spacing-3);
+}
 
-  .pairing__card {
-    padding: var(--spacing-4);
-  }
+:where(:root[data-size="compact"]) .pairing__card {
+  padding: var(--spacing-4);
+}
 
-  .pairing__actions :deep(.ui-button) {
-    flex: 1;
-  }
+:where(:root[data-size="compact"]) .pairing__actions :deep(.ui-button) {
+  flex: 1;
 }
 </style>

@@ -1,9 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from "vue";
 import { playEnter } from "./ui/motion";
-import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { RouterView, useRoute, useRouter } from "vue-router";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { onAppEvent } from "./dev/dev-events";
+import { inTauri } from "./services/runtime-env";
+import { isDesktopMac, isDesktopWindows } from "./utils/platform";
+import { SIZE_CLASS, useViewport, type SizeClass } from "./ui/viewport";
+import { bindDismissableLayer } from "./components/ui/dismissable-layer";
+import ShellAppBar from "./components/shell/ShellAppBar.vue";
+import ShellBottomTabs from "./components/shell/ShellBottomTabs.vue";
+import ShellMoreDrawer from "./components/shell/ShellMoreDrawer.vue";
+import ShellTitlebar from "./components/shell/ShellTitlebar.vue";
+import { EXPANDED_CRUMB_LIMIT, MEDIUM_CRUMB_LIMIT, SHELL_TAB_IDS } from "./components/shell/shell";
 import { rememberAppRoute } from "./views/dashboard/last-app-route";
 import { lastProjectsPath, rememberProjectsPath } from "./views/dashboard/last-projects-path";
 import { readStorage, writeStorage } from "./utils/safe-storage";
@@ -11,28 +20,20 @@ import {
   BarChart3,
   Bot,
   Boxes,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
   FolderKanban,
   Inbox,
   ListTodo,
   MessagesSquare,
-  Minus,
   MonitorSmartphone,
-  Moon,
   Network,
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
   Sparkles,
-  Square,
-  Sun,
   Users,
   GitBranch,
   Workflow,
-  X,
 } from "@lucide/vue";
 import { startOsFileDrop } from "./components/chat/os-file-drop";
 import { backTarget, crumbs, markMenuNavigation } from "./stores/breadcrumbs";
@@ -66,13 +67,6 @@ import ContextMenu, { type ContextMenuItem } from "./components/ui/ContextMenu.v
 import { editorZoomLabel } from "./components/workbench/monaco-zoom";
 import { isWorkbenchPath } from "./router";
 import { requirementHomeMode } from "./views/dashboard/requirement-home-mode";
-import {
-  buildHomeIndex,
-  buildHomeProject,
-  homeWorkerItems,
-  type HomeProject,
-} from "./views/dashboard/project-home";
-import RequirementProjectRow from "./components/dashboard/RequirementProjectRow.vue";
 import { t } from "./i18n";
 import { unreadBadgeLabel, unreadTotal } from "./domain/inbox";
 import SideNav, { type SideNavItem } from "./components/SideNav.vue";
@@ -112,10 +106,10 @@ const languageButton = ref<HTMLButtonElement | null>(null);
 const languagePickerOpen = ref(false);
 const languageAnchor = ref<DOMRect | null>(null);
 const showEditorLanguage = computed(
-  () => isWorkbenchPath(route.path) && Boolean(editorStatus.languageLabel),
+  () => statusbarFull.value && isWorkbenchPath(route.path) && Boolean(editorStatus.languageLabel),
 );
 const showEditorStatus = computed(
-  () => isWorkbenchPath(route.path) && Boolean(editorStatus.fileKey),
+  () => statusbarFull.value && isWorkbenchPath(route.path) && Boolean(editorStatus.fileKey),
 );
 const hideFloatingChat = computed(
   () => isWorkbenchPath(route.path) || route.path === "/inbox" || (route.path === "/projects" && requirementHomeMode.value === "run"),
@@ -141,51 +135,48 @@ const workbenchProjectId = computed(() => {
 const viewCacheKey = computed(() =>
   workbenchProjectId.value ? "project-workspace" : route.path,
 );
-/** 与需求首页同一套「谁在工作」数据，供面包屑切换下拉复用。 */
-const projectSwitchRows = computed(() => {
-  const data = store.data;
-  if (!data) return [] as HomeProject[];
-  const currentId = workbenchProjectId.value;
-  const active = data.projects.filter((item) => !item.archivedAt);
-  const current = currentId ? data.projects.find((item) => item.id === currentId) : undefined;
-  const list = current && current.archivedAt && !active.some((item) => item.id === current.id)
-    ? [...active, current]
-    : active;
-  const index = buildHomeIndex(data, store.runStates);
-  const now = Date.now();
-  return [...list]
-    .sort((a, b) => (b.openedAt || b.createdAt).localeCompare(a.openedAt || a.createdAt))
-    .map((item) => buildHomeProject(item, data, store.runStates, now, index));
+
+/* 尺寸级别只改外壳结构；<main> 与 keep-alive 始终在同一位置，切换级别不重建页面 */
+const viewport = useViewport();
+const isCompact = viewport.isCompact;
+const isMedium = computed(() => viewport.size.value === SIZE_CLASS.medium);
+/** 非大级别或矮屏：56px 图标栏，侧栏宽度 / 收起偏好不读不写 */
+const isRail = computed(() => viewport.size.value !== SIZE_CLASS.large || viewport.short.value);
+const showBottomTabs = computed(() => isCompact.value && !viewport.short.value);
+const showStatusbar = computed(() => !isCompact.value && !viewport.short.value);
+/** 中等级别状态栏只留运行状态与连接状态 */
+const statusbarFull = computed(() => !isMedium.value);
+const CRUMB_LIMITS: Partial<Record<SizeClass, number>> = {
+  [SIZE_CLASS.expanded]: EXPANDED_CRUMB_LIMIT,
+  [SIZE_CLASS.medium]: MEDIUM_CRUMB_LIMIT,
+};
+const titlebarCrumbs = computed(() => {
+  const limit = CRUMB_LIMITS[viewport.size.value];
+  return limit ? crumbs.value.slice(-limit) : crumbs.value;
 });
+const appBarTitle = computed(() => crumbs.value.at(-1)?.label ?? "Multara");
+/** 展开级别（及矮屏大级别）图标栏可点开为覆盖抽屉；中等级别不可展开 */
+const railDrawerOpen = ref(false);
+const moreOpen = ref(false);
+const sideNav = ref<InstanceType<typeof SideNav> | null>(null);
+let stopRailDismiss: (() => void) | undefined;
 
-const projectSwitchById = computed(() => {
-  const map = new Map<string, HomeProject>();
-  for (const row of projectSwitchRows.value) map.set(row.id, row);
-  return map;
+watch(railDrawerOpen, (open) => {
+  stopRailDismiss?.();
+  stopRailDismiss = open
+    ? bindDismissableLayer({
+      contains: (target) => Boolean((sideNav.value?.$el as HTMLElement | undefined)?.contains(target)),
+      onDismiss: () => {
+        railDrawerOpen.value = false;
+      },
+    })
+    : undefined;
 });
-
-const projectSwitchOptions = computed(() =>
-  projectSwitchRows.value.map((row) => ({
-    value: row.id,
-    label: row.name || t("workbench.projectFallback"),
-    // 占位以启用双行样式；实际内容由 option 插槽里的 RequirementProjectRow 渲染
-    description: row.activityLabel || row.workingMeta || row.workerSentence || "\u00a0",
-    keywords: row.workers.map((worker) => worker.name),
-  })),
-);
-
-function projectSwitchOptionRows(projectId: string | number | boolean | null | undefined) {
-  if (projectId == null || projectId === false) return [] as HomeProject[];
-  const row = projectSwitchById.value.get(String(projectId));
-  return row ? [row] : [];
-}
-
-function switchWorkbenchProject(projectId: string) {
-  if (!projectId || projectId === workbenchProjectId.value) return;
-  const target = `/projects/${projectId}`;
-  markMenuNavigation(router, target);
-  void router.push(target);
-}
+// 抽屉位置依赖布局，切换级别后直接关闭（需求 4.3）
+watch([() => viewport.size.value, () => viewport.short.value], () => {
+  railDrawerOpen.value = false;
+  moreOpen.value = false;
+});
 
 function goBack() {
   if (backCrumb.value) void router.push(backCrumb.value.fullPath);
@@ -216,9 +207,10 @@ const sidebarCollapsed = ref(readStorage(SIDEBAR_COLLAPSED_KEY) === "true");
 const sidebarWidth = ref(readStoredSidebarWidth());
 const sidebarResizing = ref(false);
 const shellSidebarPx = computed(() =>
-  sidebarCollapsed.value ? SIDEBAR_COLLAPSED_WIDTH : sidebarWidth.value,
+  sidebarCollapsed.value || isRail.value ? SIDEBAR_COLLAPSED_WIDTH : sidebarWidth.value,
 );
-const documentTheme = ref(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+const navCollapsed = computed(() => (isRail.value ? !railDrawerOpen.value : sidebarCollapsed.value));
+const documentTheme = ref<"light" | "dark">(document.documentElement.dataset.theme === "light" ? "light" : "dark");
 let themeObserver: MutationObserver | undefined;
 
 function persistSidebar() {
@@ -227,6 +219,10 @@ function persistSidebar() {
 }
 
 function toggleSidebar() {
+  if (isRail.value) {
+    railDrawerOpen.value = !railDrawerOpen.value;
+    return;
+  }
   sidebarCollapsed.value = !sidebarCollapsed.value;
   persistSidebar();
 }
@@ -282,8 +278,9 @@ async function toggleTheme() {
     // 主题已在界面上生效；持久化失败时下次启动沿用旧值。
   }
 }
-const isMacOS = /Mac|iPhone|iPad/.test(navigator.platform);
-const isWindows = /Win/i.test(navigator.platform);
+/** 只在 Tauri 窗口里成立：网页设备（含上报为 Mac 的 iPad）不加红绿灯留白、不画窗口按钮 */
+const isMacOS = isDesktopMac();
+const isWindows = isDesktopWindows();
 const maximized = ref(false);
 const unsavedPrompt = ref(getUnsavedPrompt());
 const confirmRequest = ref(getConfirmDialogRequest());
@@ -293,9 +290,9 @@ let stopWindowResize: (() => void) | undefined;
 let stopWindowClose: (() => void) | undefined;
 let stopUnsavedPrompt: (() => void) | undefined;
 let stopConfirmDialog: (() => void) | undefined;
-let stopMenuWordWrap: UnlistenFn | undefined;
-let stopMenuAutoSaveOnFocusLoss: UnlistenFn | undefined;
-let stopMenuClose: UnlistenFn | undefined;
+let stopMenuWordWrap: (() => void) | undefined;
+let stopMenuAutoSaveOnFocusLoss: (() => void) | undefined;
+let stopMenuClose: (() => void) | undefined;
 
 function onPageUnload(event: BeforeUnloadEvent) {
   if (!hasUnsavedEditors()) return;
@@ -308,6 +305,7 @@ async function currentWindow() {
 }
 
 async function minimizeWindow() {
+  if (!inTauri()) return;
   try {
     await (await currentWindow()).minimize();
   } catch {
@@ -367,6 +365,8 @@ watch(
     languagePickerOpen.value = false;
     languageAnchor.value = null;
     statusMenu.value = null;
+    railDrawerOpen.value = false;
+    moreOpen.value = false;
   },
 );
 
@@ -416,7 +416,7 @@ function onTaskCreateShortcut(event: KeyboardEvent) {
 }
 
 async function closeWindow() {
-  if (closing) return;
+  if (closing || !inTauri()) return;
   closing = true;
   try {
     if (hasUnsavedEditors()) {
@@ -482,7 +482,7 @@ const navGroups = computed(() => [
       to: item.to,
       active: isNavActive(item),
       badge: item.to === "/inbox" && inboxUnread.value ? unreadBadgeLabel(inboxUnread.value) : undefined,
-      title: sidebarCollapsed.value ? item.label : undefined,
+      title: navCollapsed.value ? item.label : undefined,
       action: "action" in item ? item.action : undefined,
     })),
   },
@@ -495,10 +495,23 @@ const navGroups = computed(() => [
       to: item.to,
       active: isNavActive(item),
       badge: item.to === "/remote" && remote.pendingCount ? unreadBadgeLabel(remote.pendingCount) : undefined,
-      title: sidebarCollapsed.value ? item.label : undefined,
+      title: navCollapsed.value ? item.label : undefined,
     })),
   },
 ]);
+
+/* 紧凑级别：底部标签与「更多」抽屉都从 navGroups 取，与侧栏同源 */
+const tabItems = computed(() => {
+  const items = navGroups.value.flatMap((group) => group.items);
+  return SHELL_TAB_IDS.flatMap((id) => items.filter((item) => item.id === id));
+});
+const drawerGroups = computed(() =>
+  navGroups.value
+    .map((group) => ({ ...group, items: group.items.filter((item) => !SHELL_TAB_IDS.includes(item.id)) }))
+    .filter((group) => group.items.length),
+);
+const moreActive = computed(() => moreOpen.value || !tabItems.value.some((item) => item.active));
+const moreBadge = computed(() => (remote.pendingCount ? unreadBadgeLabel(remote.pendingCount) : undefined));
 
 function onNavSelect(item: SideNavItem) {
   if (item.to) markMenuNavigation(router, item.to);
@@ -547,17 +560,17 @@ onMounted(async () => {
     confirmRequest.value = getConfirmDialogRequest();
   });
   try {
-    stopMenuClose = await listen("menu-close", () => {
+    stopMenuClose = await onAppEvent("menu-close", () => {
       void handleCloseShortcut();
     });
-    stopMenuWordWrap = await listen<boolean>("menu-word-wrap", async ({ payload }) => {
+    stopMenuWordWrap = await onAppEvent<boolean>("menu-word-wrap", async ({ payload }) => {
       try {
         await store.saveSettings({ wordWrap: String(payload) });
       } catch {
         // 菜单勾选已变；持久化失败时下次启动沿用旧值。
       }
     });
-    stopMenuAutoSaveOnFocusLoss = await listen<boolean>("menu-auto-save-on-focus-loss", async ({ payload }) => {
+    stopMenuAutoSaveOnFocusLoss = await onAppEvent<boolean>("menu-auto-save-on-focus-loss", async ({ payload }) => {
       try {
         await store.saveSettings({ autoSaveOnFocusLoss: String(payload) });
       } catch {
@@ -567,6 +580,7 @@ onMounted(async () => {
   } catch {
     // Browser preview has no native menu.
   }
+  if (!inTauri()) return;
   try {
     const windowRef = await currentWindow();
     stopWindowClose = await windowRef.onCloseRequested(async (event) => {
@@ -609,6 +623,7 @@ onBeforeUnmount(() => {
   stopMenuAutoSaveOnFocusLoss?.();
   stopWindowClose?.();
   stopWindowResize?.();
+  stopRailDismiss?.();
 });
 </script>
 
@@ -618,102 +633,59 @@ onBeforeUnmount(() => {
     :class="{
       'is-macos': isMacOS,
       'is-windows': isWindows,
-      'is-sidebar-collapsed': sidebarCollapsed,
+      'is-sidebar-collapsed': sidebarCollapsed || isRail,
       'is-sidebar-resizing': sidebarResizing,
     }"
     :style="{ '--shell-sidebar': `${shellSidebarPx}px` }"
   >
-    <header class="titlebar" data-tauri-drag-region>
-      <div class="titlebar-drag" data-tauri-drag-region @dblclick="toggleMaximizeWindow" />
-      <div class="titlebar-left" data-tauri-drag-region>
-        <nav class="titlebar-crumbs" data-tauri-drag-region :aria-label="t('nav.breadcrumb')">
-          <UiTooltip :content="backCrumb ? t('nav.backTo', { label: backCrumb.label }) : undefined"><button
-            type="button"
-            class="titlebar-action titlebar-back"
-            :disabled="!backCrumb"
-            :aria-label="t('nav.back')"
-            @click="goBack"
-          >
-            <ChevronLeft :size="16" />
-          </button></UiTooltip>
-          <template v-for="(crumb, index) in crumbs" :key="crumb.path">
-            <ChevronRight v-if="index > 0" class="titlebar-crumb-sep" :size="13" aria-hidden="true" />
-            <span v-if="index === crumbs.length - 1" class="titlebar-crumb is-current" aria-current="page">{{ crumb.label }}</span>
-            <RouterLink v-else :to="crumb.fullPath" class="titlebar-crumb">{{ crumb.label }}</RouterLink>
-          </template>
-        </nav>
-        <template v-if="workbenchProjectId">
-          <ChevronRight class="titlebar-crumb-sep" :size="13" aria-hidden="true" />
-          <UiSelect
-            class="titlebar-project-switch"
-            variant="ghost"
-            size="sm"
-            :model-value="workbenchProjectId"
-            :options="projectSwitchOptions"
-            :menu-min-width="280"
-            :aria-label="t('workbench.switchProject')"
-            searchable
-            @update:model-value="switchWorkbenchProject"
-          >
-            <template #option="{ option }">
-              <RequirementProjectRow
-                v-for="row in projectSwitchOptionRows(option.value)"
-                :key="row.id"
-                :name="row.name"
-                :session-ids="row.sessionIds"
-                :workers="homeWorkerItems(row)"
-                :idle-label="row.activityLabel"
-                :badge="row.archived ? t('dashboard.archivedBadge') : ''"
-              />
-            </template>
-          </UiSelect>
-        </template>
-      </div>
-      <!-- 三列网格占位，保持右侧按钮居右 -->
-      <span class="titlebar-title" data-tauri-drag-region />
-      <div class="titlebar-right">
-        <UiTooltip :content="documentTheme === 'light' ? t('nav.themeDark') : t('nav.themeLight')"><button
-          type="button"
-          class="titlebar-action"
-         
-          @click="toggleTheme"
-        >
-          <Moon v-if="documentTheme === 'light'" :size="15" />
-          <Sun v-else :size="15" />
-        </button></UiTooltip>
-        <div v-if="isWindows" class="window-controls">
-          <UiTooltip :content="t('app.minimize')"><button type="button" class="window-control" @pointerdown.stop.prevent="minimizeWindow">
-            <Minus :size="12" />
-          </button></UiTooltip>
-          <UiTooltip :content="maximized ? t('app.restore') : t('app.maximize')"><button type="button" class="window-control" @pointerdown.stop.prevent="toggleMaximizeWindow">
-            <Copy v-if="maximized" :size="11" />
-            <Square v-else :size="11" />
-          </button></UiTooltip>
-          <UiTooltip :content="t('app.close')"><button type="button" class="window-control is-close" @pointerdown.stop.prevent="closeWindow">
-            <X :size="13" />
-          </button></UiTooltip>
-        </div>
-      </div>
-    </header>
+    <ShellAppBar
+      v-if="isCompact"
+      :title="appBarTitle"
+      :back-crumb="backCrumb ?? null"
+      :project-id="workbenchProjectId"
+      :show-menu="!showBottomTabs"
+      :menu-badge="moreBadge"
+      @back="goBack"
+      @menu="moreOpen = true"
+    />
+    <ShellTitlebar
+      v-else
+      :crumbs="titlebarCrumbs"
+      :back-crumb="backCrumb ?? null"
+      :project-id="workbenchProjectId"
+      :theme="documentTheme"
+      :window-controls="isWindows"
+      :maximized="maximized"
+      @back="goBack"
+      @toggle-theme="toggleTheme"
+      @minimize="minimizeWindow"
+      @toggle-maximize="toggleMaximizeWindow"
+      @close="closeWindow"
+    />
 
     <SideNav
+      v-if="!isCompact"
+      ref="sideNav"
+      :class="{ 'is-shell-overlay': railDrawerOpen }"
       :groups="navGroups"
-      :collapsed="sidebarCollapsed"
+      :collapsed="navCollapsed"
+      :fixed-width="isRail"
       :aria-label="t('app.mainNav')"
       @select="onNavSelect"
       @resize-start="beginSidebarResize"
     >
       <template #footer>
-        <RemoteHostSwitcher :collapsed="sidebarCollapsed" />
+        <RemoteHostSwitcher :collapsed="navCollapsed" />
         <UiTooltip
+          v-if="!isMedium"
           placement="right"
-          :content="sidebarCollapsed ? t('app.expandSidebar') : t('app.collapseSidebar')"
+          :content="navCollapsed ? t('app.expandSidebar') : t('app.collapseSidebar')"
         ><button
           type="button"
           class="nav-item sidebar-collapse"
           @click="toggleSidebar"
         >
-          <PanelLeftOpen v-if="sidebarCollapsed" :size="16" />
+          <PanelLeftOpen v-if="navCollapsed" :size="16" />
           <PanelLeftClose v-else :size="16" />
           <span class="nav-item-label">{{ t("app.collapseSidebar") }}</span>
         </button></UiTooltip>
@@ -730,6 +702,24 @@ onBeforeUnmount(() => {
         </keep-alive>
       </RouterView>
     </main>
+    <ShellBottomTabs
+      v-if="showBottomTabs"
+      :items="tabItems"
+      :more-active="moreActive"
+      :more-badge="moreBadge"
+      @select="onNavSelect"
+      @more="moreOpen = !moreOpen"
+    />
+    <ShellMoreDrawer
+      :open="moreOpen"
+      :groups="drawerGroups"
+      :theme="documentTheme"
+      :can-create-task="!remote.locked('taskCreate')"
+      @close="moreOpen = false"
+      @select="onNavSelect"
+      @toggle-theme="toggleTheme"
+      @create-task="store.openTaskCreate()"
+    />
 
     <!-- 需求工作台/预览自带聊天：只隐藏不销毁，避免切菜单后再开气泡回到最早提问 -->
     <FloatingChat :hidden="hideFloatingChat" />
@@ -757,7 +747,7 @@ onBeforeUnmount(() => {
       :lock-status="store.taskCreateLockStatus"
       @close="store.closeTaskCreate()"
     />
-    <footer class="statusbar">
+    <footer v-if="showStatusbar" class="statusbar">
       <div class="statusbar-end">
         <UiTooltip
           v-if="showEditorStatus && editorStatus.blameLabel"
@@ -808,7 +798,7 @@ onBeforeUnmount(() => {
         <UiTooltip v-if="showEditorStatus" :content="editorZoomLabel">
           <span class="statusbar-item">{{ editorZoomLabel }}</span>
         </UiTooltip>
-        <TerminalActivity />
+        <TerminalActivity v-if="statusbarFull" />
         <RunningStatus />
         <RemoteStatusItem />
       </div>

@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { MonitorSmartphone, Unplug, X } from "@lucide/vue";
-import type { RemoteDevice, RemoteGroup } from "../../domain/remote";
+import { browserLabel } from "../../components/remote/device-browser";
+import { deviceKindLabel } from "../../components/remote/remote-labels";
 import { confirmDialog } from "../../components/ui/confirm-dialog";
 import UiButton from "../../components/ui/UiButton.vue";
 import UiInput from "../../components/ui/UiInput.vue";
 import UiRelativeTime from "../../components/ui/UiRelativeTime.vue";
 import UiSelect from "../../components/ui/UiSelect.vue";
+import { onAppEvent } from "../../dev/dev-events";
+import type { RemoteDevice, RemoteGroup } from "../../domain/remote";
 import { t } from "../../i18n";
 import * as remoteApi from "../../services/remote-backend";
 import { formatTokens, formatUsd } from "../usage-format";
+
+const HTTP = "http";
+const HTTPS = "https";
 
 const devices = ref<RemoteDevice[]>([]);
 const groups = ref<RemoteGroup[]>([]);
@@ -47,10 +52,10 @@ async function remove(device: RemoteDevice) {
   await reload();
 }
 
-let stop: UnlistenFn | undefined;
+let stop: (() => void) | undefined;
 onMounted(async () => {
   await reload();
-  stop = await listen("remote-devices-changed", () => void reload());
+  stop = await onAppEvent("remote-devices-changed", () => void reload());
 });
 onBeforeUnmount(() => stop?.());
 </script>
@@ -67,6 +72,7 @@ onBeforeUnmount(() => stop?.());
       <thead>
         <tr>
           <th>{{ t("remote.device.name") }}</th>
+          <th>{{ t("remote.device.kind") }}</th>
           <th>{{ t("remote.device.ownerNote") }}</th>
           <th>{{ t("remote.device.group") }}</th>
           <th>{{ t("remote.device.state") }}</th>
@@ -79,6 +85,10 @@ onBeforeUnmount(() => stop?.());
       <tbody>
         <tr v-for="device in devices" :key="device.id">
           <td><UiInput :model-value="device.name" maxlength="64" :aria-label="t('remote.device.name')" @change="update(device, { name: inputValue($event) })" /></td>
+          <td class="remote-nowrap">
+            {{ deviceKindLabel(device.kind) }}
+            <small v-if="browserLabel(device.userAgent)" class="remote-muted">{{ browserLabel(device.userAgent) }}</small>
+          </td>
           <td><UiInput :model-value="device.ownerNote" maxlength="200" :placeholder="t('remote.device.ownerNotePlaceholder')" :aria-label="t('remote.device.ownerNote')" @change="update(device, { ownerNote: inputValue($event) })" /></td>
           <td class="remote-group-cell">
             <UiSelect size="sm" :model-value="device.groupId" :options="groupOptions" :aria-label="t('remote.device.group')" @update:model-value="update(device, { groupId: String($event) })" />
@@ -86,7 +96,14 @@ onBeforeUnmount(() => stop?.());
           <td class="remote-nowrap">
             <span class="remote-dot" :class="{ 'is-online': device.online }" />
             {{ device.online ? t("remote.conn.online") : t("remote.conn.offline") }}
+            <span
+              v-if="device.online && (device.transport === HTTP || device.transport === HTTPS)"
+              class="ds-badge"
+              :data-tone="device.transport === HTTP ? 'warning' : 'success'"
+              :title="device.transport === HTTP ? t('remote.device.httpWarn') : undefined"
+            >{{ device.transport?.toUpperCase() }}</span>
             <small v-if="device.lastAddress" class="remote-muted">{{ device.lastAddress }}</small>
+            <small v-if="device.network" class="remote-muted">{{ device.network }}</small>
           </td>
           <td>{{ device.running }}</td>
           <td class="remote-nowrap">

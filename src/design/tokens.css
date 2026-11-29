@@ -64,6 +64,8 @@
   /* ── Layout ─────────────────────────────────────────────────── */
   --layout-header-height: 40px;
   --layout-statusbar-height: 20px;
+  --layout-appbar-height: 48px; /* 紧凑级别应用栏，不含安全区 */
+  --layout-tabbar-height: 56px; /* 紧凑级别底部标签，不含安全区 */
   --layout-sidebar-width: 208px;
   --layout-content-max-width: 1160px;
   --layout-content-padding: 32px;

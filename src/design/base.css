@@ -17,6 +17,44 @@ body,
   margin: 0;
   overflow: hidden;
 }
+/* 触屏下 --app-height 跟随 visualViewport，软键盘弹出时外壳缩到可见区域；关掉下拉刷新与回弹 */
+html,
+body {
+  overscroll-behavior: none;
+}
+/* var() 里的 dvh 不被支持时整条声明在计算期失效（变成 auto），所以放进 @supports */
+@supports (height: 100dvh) {
+  body {
+    height: var(--app-height, 100dvh);
+  }
+}
+
+/* 触屏基础：16px 防 iOS 聚焦放大；manipulation 去掉双击缩放延迟但保留双指缩放 */
+:root[data-touch] {
+  -webkit-tap-highlight-color: transparent;
+}
+:root[data-touch] input,
+:root[data-touch] textarea,
+:root[data-touch] select,
+:root[data-touch] [contenteditable="true"],
+:root[data-touch] [contenteditable=""] {
+  font-size: max(16px, 1em);
+}
+:root[data-touch] a,
+:root[data-touch] button,
+:root[data-touch] summary,
+:root[data-touch] label,
+:root[data-touch] [role="button"] {
+  touch-action: manipulation;
+}
+:root[data-touch] pre,
+:root[data-touch] code {
+  overflow-wrap: anywhere;
+}
+/* 触屏且无悬停（通常没接键盘）时不显示快捷键提示 */
+:root[data-touch]:not([data-hover]) .kbd-hint {
+  display: none;
+}
 
 html {
   font-family: var(--font-family-sans);

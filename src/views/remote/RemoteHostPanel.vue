@@ -3,19 +3,21 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { Copy, KeyRound, X } from "@lucide/vue";
 import type { RemoteHostStatus, RemotePairingCode } from "../../domain/remote";
 import { formatFingerprint } from "../../components/remote/remote-labels";
+import { copyWithToast } from "../../components/remote/remote-copy";
 import UiButton from "../../components/ui/UiButton.vue";
 import UiInput from "../../components/ui/UiInput.vue";
 import UiSwitch from "../../components/ui/UiSwitch.vue";
-import { showToast } from "../../components/ui/toast";
 import { t } from "../../i18n";
 import * as remoteApi from "../../services/remote-backend";
 import RemoteConnectionLog from "./RemoteConnectionLog.vue";
 import RemoteHostNetworks from "./RemoteHostNetworks.vue";
+import RemoteWebAccessSection from "./RemoteWebAccessSection.vue";
 
 const SECOND_MS = 1000;
 const SECONDS_PER_MINUTE = 60;
 
 const status = ref<RemoteHostStatus | null>(null);
+const webRunning = ref(false);
 const port = ref("");
 const busy = ref(false);
 const error = ref("");
@@ -83,11 +85,6 @@ async function cancelCode() {
   await remoteApi.cancelPairingCode().catch(() => undefined);
 }
 
-async function copy(text: string) {
-  await navigator.clipboard?.writeText(text).catch(() => undefined);
-  showToast(t("remote.copied"), "success");
-}
-
 onMounted(async () => {
   apply(await remoteApi.hostStatus());
 });
@@ -116,7 +113,9 @@ onBeforeUnmount(() => window.clearInterval(timer));
       </div>
     </section>
 
-    <section v-if="status.running" class="settings-card">
+    <RemoteWebAccessSection :host="status" :pairing-code="pairing?.code ?? null" @update="webRunning = $event.running" />
+
+    <section v-if="status.running || webRunning" class="settings-card">
       <div class="settings-row">
         <div>
           <strong>{{ t("remote.pairing.title") }}</strong>
@@ -132,13 +131,13 @@ onBeforeUnmount(() => window.clearInterval(timer));
           <div class="remote-pairing-info">
             <code class="remote-code">{{ pairing.code }}</code>
             <span class="remote-muted">{{ t("remote.pairing.expiresIn", { time: remainingLabel }) }}</span>
-            <UiButton size="small" @click="copy(pairing.link)"><Copy :size="14" /> {{ t("remote.pairing.copyLink") }}</UiButton>
+            <UiButton size="small" @click="copyWithToast(pairing.link)"><Copy :size="14" /> {{ t("remote.pairing.copyLink") }}</UiButton>
           </div>
         </div>
       </div>
     </section>
 
-    <RemoteConnectionLog v-if="status.running" />
+    <RemoteConnectionLog v-if="status.running || webRunning" />
   </div>
 </template>
 

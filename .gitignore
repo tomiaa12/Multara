@@ -4,6 +4,7 @@ design-system/
 docs/
 prototype/
 dist/
+screenshots/responsive/
 .DS_Store
 
 src-tauri/target/

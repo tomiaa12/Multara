@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { RemoteConnectionAttempt } from "../../domain/remote";
 import UiRelativeTime from "../../components/ui/UiRelativeTime.vue";
+import { onAppEvent } from "../../dev/dev-events";
 import { t } from "../../i18n";
 import * as remoteApi from "../../services/remote-backend";
 
@@ -12,10 +12,10 @@ async function reload() {
   attempts.value = (await remoteApi.connectionLog().catch(() => [])) ?? [];
 }
 
-let stop: UnlistenFn | undefined;
+let stop: (() => void) | undefined;
 onMounted(async () => {
   await reload();
-  stop = await listen("remote-connections-changed", () => void reload());
+  stop = await onAppEvent("remote-connections-changed", () => void reload());
 });
 onBeforeUnmount(() => stop?.());
 </script>

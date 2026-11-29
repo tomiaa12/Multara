@@ -15,6 +15,7 @@ export const REMOTE_PERMS = [
   "gitWrite",
   "gitPush",
   "terminal",
+  "remoteAdmin",
 ] as const;
 
 export type RemotePerm = (typeof REMOTE_PERMS)[number];
@@ -39,6 +40,32 @@ export type RemoteHostStatus = {
   fingerprint: string;
   fingerprintShort: string;
   error?: string | null;
+};
+
+/** 设备类型：Multara 客户端 / 浏览器里的网页设备 */
+export type RemoteDeviceKind = "app" | "web";
+/** 在线连接的传输：客户端 mTLS，网页设备 HTTP / HTTPS */
+export type RemoteTransportKind = "app" | "http" | "https";
+
+export type RemoteWebAddress = {
+  address: string;
+  cidr: string;
+  interface: string;
+  /** 有有效配对码时末尾带 `?pair=<code>` */
+  url: string;
+  qrSvg: string;
+};
+
+export type RemoteWebStatus = {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  https: boolean;
+  addresses: RemoteWebAddress[];
+  /** 仅 HTTPS 时有值 */
+  fingerprint: string | null;
+  fingerprintShort: string | null;
+  error: string | null;
 };
 
 export type RemoteLocalNetwork = {
@@ -71,6 +98,16 @@ export type RemotePendingPairing = {
   fingerprint: string;
   fingerprintShort: string;
   address: string;
+  kind: RemoteDeviceKind;
+  userAgent: string;
+};
+
+/** `remote.groups_brief`：远程确认配对时可选的角色；含 remoteAdmin 的角色远程不可选。 */
+export type RemotePairingGroup = {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  remoteAdmin: boolean;
 };
 
 /** 分组可单独开放的只读页面，值与路由路径同名 */
@@ -106,11 +143,20 @@ export type RemoteDevice = {
   pairedAt: string;
   lastSeenAt?: string | null;
   lastAddress?: string | null;
+  kind: RemoteDeviceKind;
+  userAgent: string;
   online: boolean;
+  /** 仅在线时有值 */
+  transport?: RemoteTransportKind | null;
+  /** 来源地址所在的已知网段 */
+  network?: string | null;
   running: number;
   totalTokens: number;
   costUsd: number;
 };
+
+/** 远程只能拒绝，或留给主机本机处理；批准只在本机 */
+export type RemoteRequestAction = "reject" | "defer";
 
 export type RemoteRequestStatus = "pending" | "approved" | "rejected" | "cancelled";
 

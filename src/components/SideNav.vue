@@ -46,6 +46,8 @@ const props = defineProps<{
   defaultWidth?: number;
   minWidth?: number;
   maxWidth?: number;
+  /** 宽度由外壳决定（非大级别图标栏、更多抽屉），不渲染拖拽手柄 */
+  fixedWidth?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -197,6 +199,7 @@ function onResizePointerDown(event: PointerEvent) {
       <slot name="footer" />
     </div>
     <div
+      v-if="!fixedWidth"
       class="panel-resize-handle sidebar-resize-handle"
       role="separator"
       :aria-label="t('app.resizeSidebar')"
