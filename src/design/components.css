@@ -586,7 +586,7 @@ input[type="search"].ui-input::-webkit-search-cancel-button {
 .ds-select[data-open] .ds-select-arrow {
   transform: rotate(180deg);
 }
-/* 清空与展开分开展示：有值时两者并排，互不替换 */
+/* 有值且可清空时只展示清空，不并排展开箭头 */
 .ds-select-clear {
   display: none;
   cursor: pointer;
@@ -597,6 +597,9 @@ input[type="search"].ui-input::-webkit-search-cancel-button {
 }
 .ds-select[data-clearable][data-has-value]:not([data-disabled]) .ds-select-clear {
   display: inline-flex;
+}
+.ds-select[data-clearable][data-has-value]:not([data-disabled]) .ds-select-arrow {
+  display: none;
 }
 
 /* 多选标签：单行展示，超出宽度自动折叠为 +N */

@@ -10217,7 +10217,7 @@ body.is-dragging-task .task-board {
 .task-create-dialog {
   display: flex;
   flex-direction: column;
-  width: min(672px, 100%);
+  width: min(768px, 100%);
   height: min(384px, calc(100vh - 48px));
   padding: 16px 18px 12px;
   border: 1px solid var(--color-border);
@@ -10226,7 +10226,7 @@ body.is-dragging-task .task-board {
   box-shadow: var(--shadow-lg);
 }
 .task-create-dialog.is-expanded {
-  width: min(896px, 100%);
+  width: min(1024px, 100%);
   height: min(83vh, calc(100vh - 32px));
 }
 .task-create-dialog header,
