@@ -3911,7 +3911,7 @@ pub fn agent_system_context(
     };
     let locale = {
         let db = state.lock_db()?;
-        crate::app_locale::from_db(&db)
+        crate::app_locale::locale_for_ui(&db)
     };
     let identity = if crate::builtin_agents::is_miku_key(system_key.as_deref()) {
         crate::builtin_agents::compose_miku_instructions(&name, &instructions, locale)
@@ -3953,12 +3953,7 @@ pub fn agent_system_context(
         lead: None,
     });
     let builtin: Vec<serde_json::Value> = crate::builtin_skills::enabled(genui_enabled)
-        .map(|skill| {
-            serde_json::json!({
-                "name": skill.name,
-                "description": skill.description_for(locale),
-            })
-        })
+        .map(|skill| crate::ops::skill::builtin_row(skill, locale))
         .collect();
     Ok(serde_json::json!({ "runtimeBrief": brief, "builtinSkills": builtin }))
 }

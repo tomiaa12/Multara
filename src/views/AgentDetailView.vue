@@ -109,7 +109,11 @@ const visibleResources = computed(() =>
   }),
 );
 const visibleBuiltinSkills = computed(() =>
-  resourceFilter.value === "off" ? [] : builtinSkills.value.filter((item) => matchesQuery(item.name, item.description)),
+  resourceFilter.value === "off"
+    ? []
+    : builtinSkills.value.filter((item) =>
+      matchesQuery(item.title ?? item.name, item.name, item.description),
+    ),
 );
 
 let resourceSave: Promise<void> = Promise.resolve();
@@ -565,7 +569,7 @@ function openRun(run: AgentActivityRecord) {
                 <p class="resource-group-label">{{ t("agent.builtinGroup") }}</p>
                 <label v-for="item in visibleBuiltinSkills" :key="`builtin:${item.name}`" class="is-locked">
                   <span>
-                    <strong>{{ item.name }}</strong>
+                    <strong>{{ item.title || item.name }}</strong>
                     <small>{{ item.description }}</small>
                   </span>
                   <span class="ds-badge" data-tone="purple">{{ t("agent.builtinBadge") }}</span>

@@ -46,14 +46,27 @@ pub fn resolve(setting: &str) -> &'static str {
 }
 
 pub fn from_db(db: &Connection) -> &'static str {
-    let setting = db
-        .query_row(
-            "SELECT value FROM app_settings WHERE key = 'language'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .unwrap_or_else(|_| "system".into());
+    let setting = language_setting(db);
     resolve(&setting)
+}
+
+/// 界面文案、内置 skill 列表等与前端语言对齐：显式 locale 走设置；`system` 用前端 `sync_app_locale` 同步后的缓存。
+pub fn locale_for_ui(db: &Connection) -> &'static str {
+    let setting = language_setting(db);
+    if setting.is_empty() || setting == "system" {
+        current()
+    } else {
+        resolve(&setting)
+    }
+}
+
+fn language_setting(db: &Connection) -> String {
+    db.query_row(
+        "SELECT value FROM app_settings WHERE key = 'language'",
+        [],
+        |row| row.get::<_, String>(0),
+    )
+    .unwrap_or_else(|_| "system".into())
 }
 
 /// 按数据库设置刷新 `current()`，返回解析后的 locale。
@@ -176,6 +189,10 @@ fn system_language() -> String {
     if let Some(locale) = macos_preferred_language() {
         return locale;
     }
+    #[cfg(target_os = "windows")]
+    if let Some(locale) = windows_preferred_language() {
+        return locale;
+    }
     for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(value) = std::env::var(key) {
             if env_language_usable(&value) {
@@ -213,6 +230,24 @@ fn macos_defaults_output(args: &[&str]) -> Option<String> {
         .ok()
         .map(|text| text.trim().to_string())
         .filter(|text| !text.is_empty())
+}
+
+#[cfg(target_os = "windows")]
+fn windows_preferred_language() -> Option<String> {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let Ok(key) = hkcu.open_subkey(r"Control Panel\Desktop\MuiCached") else {
+        return None;
+    };
+    let Ok(value) = key.get_value::<String, _>("MachinePreferredUILanguages") else {
+        return None;
+    };
+    let first = value.split('\0').next()?.trim();
+    if first.is_empty() {
+        return None;
+    }
+    Some(first.replace('_', "-"))
 }
 
 #[cfg(target_os = "macos")]
@@ -260,6 +295,36 @@ mod tests {
         assert!(set_resolved("en-US").is_err());
         assert!(set_resolved("system").is_err());
         assert!(set_resolved("").is_err());
+    }
+
+    #[test]
+    fn locale_for_ui_follows_synced_current_for_system() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT);")
+            .unwrap();
+        db.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('language', 'system')",
+            [],
+        )
+        .unwrap();
+        set_current("zh-CN");
+        assert_eq!(locale_for_ui(&db), "zh-CN");
+        set_current("en");
+        assert_eq!(locale_for_ui(&db), "en");
+    }
+
+    #[test]
+    fn locale_for_ui_uses_explicit_setting() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT);")
+            .unwrap();
+        db.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('language', 'zh-CN')",
+            [],
+        )
+        .unwrap();
+        set_current("en");
+        assert_eq!(locale_for_ui(&db), "zh-CN");
     }
 
     #[cfg(target_os = "macos")]

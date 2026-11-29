@@ -144,6 +144,10 @@ impl BuiltinSkill {
     pub fn description_for(&self, locale: &str) -> String {
         frontmatter_description(self.markdown_for(locale)).unwrap_or_else(|| self.name.to_string())
     }
+
+    pub fn title_for(&self, locale: &str) -> String {
+        markdown_heading(self.markdown_for(locale)).unwrap_or_else(|| self.name.to_string())
+    }
 }
 
 /// 当前开关下对智能体可见的内置 skill。正文仍全部落盘（`materialize`），只是不列出来。
@@ -183,6 +187,16 @@ pub fn materialize(root: &Path, locale: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn markdown_after_frontmatter(markdown: &str) -> &str {
+    let Some(rest) = markdown.strip_prefix("---") else {
+        return markdown;
+    };
+    let Some(end) = rest.find("\n---") else {
+        return markdown;
+    };
+    &rest[end + 4..]
+}
+
 fn frontmatter_description(markdown: &str) -> Option<String> {
     let rest = markdown.strip_prefix("---")?;
     let end = rest.find("\n---")?;
@@ -192,6 +206,21 @@ fn frontmatter_description(markdown: &str) -> Option<String> {
             continue;
         };
         return Some(value.trim().trim_matches('"').to_string());
+    }
+    None
+}
+
+fn markdown_heading(markdown: &str) -> Option<String> {
+    for line in markdown_after_frontmatter(markdown).lines() {
+        let trimmed = line.trim();
+        let Some(title) = trimmed.strip_prefix("# ") else {
+            continue;
+        };
+        let title = title.trim();
+        if title.is_empty() {
+            continue;
+        }
+        return Some(title.to_string());
     }
     None
 }
@@ -213,6 +242,13 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), ALL[0].zh_cn);
         let leftovers = fs::read_dir(path.parent().unwrap()).unwrap().count();
         assert_eq!(leftovers, 1);
+    }
+
+    #[test]
+    fn title_for_uses_localized_heading() {
+        let skill = &ALL[0];
+        assert_eq!(skill.title_for("zh-CN"), "引导");
+        assert_eq!(skill.title_for("en"), "Onboarding");
     }
 
     #[test]

@@ -887,7 +887,7 @@ export interface AgentSystemContext {
   /** 每次运行附加在最前面的平台说明（运行时简报），工作区等运行期才确定的内容是占位 */
   runtimeBrief: string;
   /** 所有智能体都会拿到的内置 skill，不能关闭 */
-  builtinSkills: Array<{ name: string; description: string }>;
+  builtinSkills: Array<{ name: string; title?: string; description: string }>;
 }
 
 export async function agentSystemContext(agentId: string): Promise<AgentSystemContext> {

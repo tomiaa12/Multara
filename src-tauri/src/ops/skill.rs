@@ -1,6 +1,7 @@
 use rusqlite::{params, Connection};
 
-use crate::{builtin_skills, resources};
+use crate::builtin_skills::{self, BuiltinSkill};
+use crate::resources;
 
 pub fn list_scanned() -> Vec<crate::models::GlobalResource> {
     list_kind("skill")
@@ -24,15 +25,18 @@ pub fn get(id: &str) -> Result<crate::models::GlobalResource, String> {
         .ok_or_else(|| tr!("Skill 不存在"))
 }
 
+pub fn builtin_row(skill: &BuiltinSkill, locale: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": skill.name,
+        "title": skill.title_for(locale),
+        "description": skill.description_for(locale),
+    })
+}
+
 pub fn builtin(locale: &str, genui_enabled: bool) -> serde_json::Value {
     serde_json::Value::Array(
         builtin_skills::enabled(genui_enabled)
-            .map(|skill| {
-                serde_json::json!({
-                    "name": skill.name,
-                    "description": skill.description_for(locale),
-                })
-            })
+            .map(|skill| builtin_row(skill, locale))
             .collect(),
     )
 }
