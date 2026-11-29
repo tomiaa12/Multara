@@ -143,6 +143,8 @@ const dropOver = ref(false);
 const suggestTrigger = ref<ComposerTrigger | null>(null);
 const suggestMenu = ref<{ handleKeydown: (event: KeyboardEvent) => boolean } | null>(null);
 const suggestAnchor = ref<{ left: number; top: number; bottom: number; width?: number } | null>(null);
+/** 发送旁 + 打开引用菜单时锚在 + 按钮，不用文档里其它选区。 */
+const suggestFromAttach = ref(false);
 const workspaceRootItems = ref<ComposerSuggestItem[]>([]);
 const feishuContacts = ref<{ enabled: boolean; contacts: FeishuContact[] }>({ enabled: false, contacts: [] });
 const injectedOpenEditors = inject(composerOpenEditorsKey, null);
@@ -522,14 +524,47 @@ function composerBox() {
   return root?.getBoundingClientRect() ?? null;
 }
 
+function composerFieldEl() {
+  return composerRoot()?.querySelector<HTMLElement>(".composer-field") ?? null;
+}
+
+function selectionInComposerField(fieldEl: HTMLElement) {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount) return false;
+  const node = selection.getRangeAt(0).commonAncestorContainer;
+  const element = node.nodeType === Node.ELEMENT_NODE
+    ? (node as Element)
+    : node.parentElement;
+  return Boolean(element && fieldEl.contains(element));
+}
+
+function anchorFromRect(rect: DOMRect, width = 160) {
+  return {
+    left: rect.left,
+    top: rect.top,
+    bottom: rect.bottom,
+    width,
+  };
+}
+
 async function refreshSuggestAnchor() {
   await nextTick();
   if (!suggestTrigger.value) {
     suggestAnchor.value = null;
     return;
   }
+  const root = composerRoot();
+  const fieldEl = composerFieldEl();
+  if (suggestFromAttach.value) {
+    const attachEl = root?.querySelector<HTMLElement>("[data-composer-attach]");
+    const attachRect = attachEl?.getBoundingClientRect();
+    if (attachRect) {
+      suggestAnchor.value = anchorFromRect(attachRect, Math.max(attachRect.width, 160));
+      return;
+    }
+  }
   const caret = getCaretClientRect();
-  if (caret) {
+  if (caret && fieldEl && selectionInComposerField(fieldEl)) {
     const box = composerBox();
     suggestAnchor.value = {
       left: caret.left,
@@ -540,15 +575,9 @@ async function refreshSuggestAnchor() {
     };
     return;
   }
-  // 光标矩形拿不到时，贴着输入区底部展开，避免浮层落到 (0,0)
-  const host = rootEl.value;
-  const root = host instanceof HTMLElement
-    ? host
-    : (host as { $el?: HTMLElement } | null)?.$el ?? null;
-  const fieldEl = root?.querySelector<HTMLElement>(".composer-field");
-  const rect = fieldEl?.getBoundingClientRect();
-  suggestAnchor.value = rect
-    ? { left: rect.left, top: rect.top, bottom: rect.bottom, width: Math.min(rect.width, 280) }
+  const fieldRect = fieldEl?.getBoundingClientRect();
+  suggestAnchor.value = fieldRect
+    ? anchorFromRect(fieldRect, Math.min(fieldRect.width, 280))
     : null;
 }
 
@@ -602,6 +631,7 @@ function trailingText(nodes: ComposerNode[]) {
 
 function onComposerChange(nodes: ComposerNode[]) {
   emit("change", nodes);
+  suggestFromAttach.value = false;
   suggestTrigger.value = activeComposerTrigger(trailingText(nodes));
   void refreshSuggestAnchor();
 }
@@ -713,6 +743,7 @@ async function onSuggestSelect(item: ComposerSuggestItem) {
 }
 
 function closeSuggest() {
+  suggestFromAttach.value = false;
   suggestTrigger.value = null;
   suggestAnchor.value = null;
 }
@@ -751,6 +782,7 @@ function openAttachMenu(defaultCategory: ComposerSuggestCategoryId = "file") {
   const category = suggestCategories.value.some((item) => item.id === defaultCategory)
     ? defaultCategory
     : (suggestCategories.value[0]?.id ?? "agent");
+  suggestFromAttach.value = true;
   suggestTrigger.value = { symbol: "@", category, query: "" };
   void refreshSuggestAnchor();
 }

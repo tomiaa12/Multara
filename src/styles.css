@@ -15306,6 +15306,14 @@ label.settings-row:hover {
 }
 .context-usage-popover.is-up { bottom: calc(100% + 8px); }
 .context-usage-popover.is-down { top: calc(100% + 8px); }
+.context-usage-popover.is-floating {
+  right: auto;
+}
+.context-usage-popover.is-floating.is-up,
+.context-usage-popover.is-floating.is-down {
+  top: auto;
+  bottom: auto;
+}
 .context-usage-popover header,
 .context-usage-popover li {
   display: flex;
