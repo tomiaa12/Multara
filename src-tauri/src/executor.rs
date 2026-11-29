@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     io::{BufReader, Read, Write},
-    process::{Child, ChildStdin, Command, Stdio},
+    process::{Child, ChildStdin, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc, Arc, Mutex, OnceLock,
@@ -9,6 +9,9 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+#[cfg(unix)]
+use std::process::Command;
 
 use chrono::Utc;
 use regex::Regex;
