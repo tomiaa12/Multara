@@ -1499,13 +1499,7 @@ fn validate_relative(value: &str) -> Result<(), String> {
 
 /// 所有 git 调用的入口。关掉 fsmonitor：不可信仓库的配置可以借它在轮询 status 时执行任意命令。
 pub(crate) fn git_cmd(git_command: &str) -> Command {
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut command = Command::new(git_command);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
+    let mut command = crate::process::command(git_command);
     command.args(["-c", "core.fsmonitor=false"]);
     command
 }

@@ -763,7 +763,7 @@ fn directory_bytes(path: &Path) -> u64 {
 }
 
 fn local_branch_missing(git_command: &str, source: &str, branch: &str) -> bool {
-    let Ok(output) = std::process::Command::new(git_command)
+    let Ok(output) = git_manager::git_cmd(git_command)
         .args([
             "-C",
             source,
@@ -4641,7 +4641,7 @@ pub fn open_message_attachment(
     let command = ("explorer", vec![path.as_str()]);
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     let command = ("xdg-open", vec![path.as_str()]);
-    std::process::Command::new(command.0)
+    crate::process::command(command.0)
         .args(command.1)
         .spawn()
         .map_err(|error| tr!("打开附件失败：{error}", error = error))?;
@@ -4727,7 +4727,7 @@ pub fn open_external_url(url: String) -> Result<(), String> {
     let command = ("rundll32", vec!["url.dll,FileProtocolHandler", url]);
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     let command = ("xdg-open", vec![url]);
-    std::process::Command::new(command.0)
+    crate::process::command(command.0)
         .args(command.1)
         .spawn()
         .map_err(|error| tr!("打开链接失败：{error}", error = error))?;

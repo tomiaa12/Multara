@@ -367,21 +367,18 @@ fn windows_system_proxy() -> Option<String> {
 
 #[cfg(windows)]
 fn read_windows_internet_proxy() -> Option<String> {
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings";
-    let enabled = reg_query_value(KEY, "ProxyEnable", CREATE_NO_WINDOW)?;
+    let enabled = reg_query_value(KEY, "ProxyEnable")?;
     if !enabled.contains("0x1") && enabled.trim() != "1" {
         return None;
     }
-    let server = reg_query_value(KEY, "ProxyServer", CREATE_NO_WINDOW)?;
+    let server = reg_query_value(KEY, "ProxyServer")?;
     normalize_proxy_server(&server)
 }
 
 #[cfg(windows)]
-fn reg_query_value(key: &str, name: &str, creation_flags: u32) -> Option<String> {
-    use std::os::windows::process::CommandExt;
-    let output = Command::new("reg")
-        .creation_flags(creation_flags)
+fn reg_query_value(key: &str, name: &str) -> Option<String> {
+    let output = crate::process::command("reg")
         .args(["query", key, "/v", name])
         .output()
         .ok()?;

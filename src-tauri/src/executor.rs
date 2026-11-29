@@ -985,7 +985,7 @@ pub(crate) fn kill_process(process: &mut Child) {
     kill_process_group(pid);
     #[cfg(windows)]
     {
-        let _ = Command::new("taskkill")
+        let _ = crate::process::command("taskkill")
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdout(Stdio::null())
             .stderr(Stdio::null())

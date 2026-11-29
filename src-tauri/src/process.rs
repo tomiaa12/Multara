@@ -101,4 +101,15 @@ mod tests {
         assert_eq!(read_line_bounded(&mut reader).as_deref(), Some("last"));
         assert_eq!(read_line_bounded(&mut reader), None);
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn background_command_runs_without_shell_window() {
+        let output = super::command("cmd")
+            .args(["/C", "echo", "ok"])
+            .output()
+            .expect("spawn cmd");
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ok");
+    }
 }
