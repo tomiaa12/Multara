@@ -691,7 +691,6 @@ onBeforeUnmount(() => {
                 class="ds-avatar"
                 :value="singleOption.avatar"
                 :size="null"
-                style="width: 20px; height: 20px; font-size: 11px"
               />
             </slot>
             <span class="ds-select-text">{{ singleOption?.label ?? String(modelValue) }}</span>

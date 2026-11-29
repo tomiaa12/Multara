@@ -546,9 +546,9 @@ input[type="search"].ui-input::-webkit-search-cancel-button {
 }
 .ds-select-value .ds-avatar,
 .ds-select-value .agent-avatar {
-  width: 20px;
-  height: 20px;
-  font-size: 11px;
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
 }
 .ds-select-value > .ds-select-text {
   overflow: hidden;
@@ -861,9 +861,9 @@ input[type="search"].ui-input::-webkit-search-cancel-button {
 }
 .ds-select-option .ds-avatar,
 .ds-select-option .agent-avatar {
-  width: 22px;
-  height: 22px;
-  font-size: 12px;
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
 }
 .ds-select-option.has-description .ds-avatar,
 .ds-select-option.has-description .agent-avatar {
