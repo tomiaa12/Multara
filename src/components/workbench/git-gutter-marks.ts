@@ -1,3 +1,4 @@
+import { normalizeEolForCompare } from "../../editor/eol";
 import { computeLineDiff } from "../../utils/diff-engine";
 
 export interface GitGutterMark {
@@ -34,10 +35,13 @@ export function gitGutterModel(
   current: string,
   lineCount: number,
 ): { marks: GitGutterMark[]; changes: GitChange[] } {
-  if (lineCount <= 0 || baseline === current) return { marks: [], changes: [] };
+  if (lineCount <= 0) return { marks: [], changes: [] };
+  const baselineNorm = normalizeEolForCompare(baseline);
+  const currentNorm = normalizeEolForCompare(current);
+  if (baselineNorm === currentNorm) return { marks: [], changes: [] };
   const marks: GitGutterMark[] = [];
   const changes: GitChange[] = [];
-  for (const hunk of computeLineDiff(baseline, current)) {
+  for (const hunk of computeLineDiff(baselineNorm, currentNorm)) {
     const oldCount = hunk.oldLines.length;
     const newCount = hunk.newLines.length;
     const hunkMarks: GitGutterMark[] = [];

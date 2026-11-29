@@ -3,6 +3,13 @@ import { describe, expect, test } from "vitest";
 import { gitBaselineText, gitChangeAtLine, gitGutterClass, gitGutterHover, gitGutterMarks, gitGutterModel, gitPeekBodyLines } from "./git-gutter-marks";
 
 describe("gitGutterMarks", () => {
+  test("produces no gutter marks when only line endings differ", () => {
+    const baseline = ["a", "b", "c"].join("\n");
+    const current = ["a", "b", "c"].join("\r\n");
+    expect(gitGutterMarks(baseline, current, 3)).toEqual([]);
+    expect(gitGutterModel(baseline, current, 3)).toEqual({ marks: [], changes: [] });
+  });
+
   test("marks added lines solid, edited lines modified, and a deletion between line numbers", () => {
     const baseline = ["a", "b", "c", "d"].join("\n");
     const current = ["a", "b2", "c", "added", "d"].join("\n");

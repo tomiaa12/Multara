@@ -1,5 +1,10 @@
 export type EditorEol = "LF" | "CRLF";
 
+/** Git 与工作区比对前统一换行，避免 CRLF/LF 单独差异画出整文件 gutter。 */
+export function normalizeEolForCompare(content: string): string {
+  return content.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+}
+
 export function detectEol(content: string): EditorEol {
   return content.includes("\r\n") ? "CRLF" : "LF";
 }
