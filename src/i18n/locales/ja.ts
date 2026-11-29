@@ -2,10 +2,16 @@ import type { MessageCatalog } from "../types";
 
 import { workflowMessages } from "../workflow";
 import { remoteMessages } from "../remote";
+import { webMessages } from "../web";
+import { shellMessages } from "../shell";
+import { responsiveMessages } from "../responsive";
 
 const catalog: MessageCatalog = {
   ...workflowMessages("ja"),
   ...remoteMessages("ja"),
+  ...webMessages("ja"),
+  ...shellMessages("ja"),
+  ...responsiveMessages("ja"),
   "nav.workflows": "ワークフロー",
   "route.workflowEditor": "ワークフロー編集",
   "route.workflowRuns": "実行履歴",

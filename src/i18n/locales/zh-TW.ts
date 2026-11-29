@@ -2,10 +2,16 @@ import type { MessageCatalog } from "../types";
 
 import { workflowMessages } from "../workflow";
 import { remoteMessages } from "../remote";
+import { webMessages } from "../web";
+import { shellMessages } from "../shell";
+import { responsiveMessages } from "../responsive";
 
 const catalog: MessageCatalog = {
   ...workflowMessages("zh-TW"),
   ...remoteMessages("zh-TW"),
+  ...webMessages("zh-TW"),
+  ...shellMessages("zh-TW"),
+  ...responsiveMessages("zh-TW"),
   "nav.workflows": "工作流程",
   "route.workflowEditor": "工作流程編輯",
   "route.workflowRuns": "執行記錄",
