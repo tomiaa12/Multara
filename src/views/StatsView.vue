@@ -49,7 +49,6 @@ const showAllAgents = ref(false);
 const showAllErrors = ref(false);
 const updatedAt = ref("");
 
-const timezone = computed(() => Intl.DateTimeFormat().resolvedOptions().timeZone || t("stats.localTime"));
 const days = computed(() => Number(range.value) || 30);
 const projects = computed(() => store.data?.projects ?? []);
 /** 远程分组只授权了部分需求时，主机拒绝汇总全部需求，只能按单个需求看。 */
@@ -266,7 +265,7 @@ function openAgent(group: StatisticGroup) {
     <div class="page-header">
       <div>
         <h1>{{ t("stats.title") }}</h1>
-        <p>{{ timezone }} · {{ t("stats.updatedAt", { time: updatedAt || "—" }) }}</p>
+        <p>{{ t("stats.updatedAt", { time: updatedAt || "—" }) }}</p>
       </div>
       <div class="header-actions">
         <UiButton :tip="t('stats.refresh')" :class="{ 'is-loading': loading }" :disabled="loading" @click="refresh">

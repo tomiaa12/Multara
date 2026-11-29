@@ -800,7 +800,6 @@ const catalog: MessageCatalog = {
   "chat.placeholder.inbox": "Reply to {name}…",
   "stats.title": "Stats",
   "stats.updatedAt": "Updated {time}",
-  "stats.localTime": "Local time",
   "stats.refresh": "Refresh",
   "stats.tab.usage": "Usage",
   "stats.tab.errors": "Errors",

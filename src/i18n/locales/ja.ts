@@ -800,7 +800,6 @@ const catalog: MessageCatalog = {
   "chat.placeholder.inbox": "{name} に返信…",
   "stats.title": "統計",
   "stats.updatedAt": "{time} に更新",
-  "stats.localTime": "ローカル時刻",
   "stats.refresh": "更新",
   "stats.tab.usage": "使用量",
   "stats.tab.errors": "エラー",

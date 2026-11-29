@@ -800,7 +800,6 @@ const catalog: MessageCatalog = {
   "chat.placeholder.inbox": "{name}에게 답장…",
   "stats.title": "통계",
   "stats.updatedAt": "{time}에 업데이트됨",
-  "stats.localTime": "로컬 시간",
   "stats.refresh": "새로고침",
   "stats.tab.usage": "사용량",
   "stats.tab.errors": "오류",
