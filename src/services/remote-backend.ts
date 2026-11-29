@@ -13,8 +13,6 @@ import type {
   RemotePairingCode,
   RemotePairingGroup,
   RemotePendingPairing,
-  RemotePermissionRequest,
-  RemoteRequestAction,
   RemoteWebStatus,
 } from "../domain/remote";
 
@@ -79,8 +77,6 @@ export const adminConfirmPairing = (input: { id: string; accept: boolean; name: 
   invoke<RemoteDevice | null>("remote.pairing_confirm", input);
 export const adminListApprovals = () => invoke<RemoteApproval[]>("remote.approvals_list", { pendingOnly: true });
 export const adminDecideApproval = (id: string, approve: boolean) => invoke<void>("remote.approval_decide", { id, approve });
-export const adminListRequests = () => invoke<RemotePermissionRequest[]>("remote.requests_list");
-export const adminDecideRequest = (id: string, action: RemoteRequestAction) => invoke<void>("remote.request_decide", { id, action });
 
 // ---------- 网页设备发往提供页面的主机 ----------
 

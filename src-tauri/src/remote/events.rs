@@ -33,7 +33,7 @@ const FORWARDED: &[&str] = &[
     pairing::PAIRING_CHANGED_EVENT,
     gateway::APPROVALS_CHANGED_EVENT,
 ];
-/// 只推给带 remoteAdmin 的设备：配对确认、审批与权限申请的待办变化。
+/// 只推给带 remoteAdmin 的设备：配对确认与单次审批的待办变化。
 const ADMIN_EVENTS: &[&str] = &[
     pairing::PAIRING_REQUEST_EVENT,
     pairing::PAIRING_CHANGED_EVENT,

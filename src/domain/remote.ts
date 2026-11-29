@@ -157,23 +157,6 @@ export type RemoteDevice = {
   costUsd: number;
 };
 
-/** 远程只能拒绝，或留给主机本机处理；批准只在本机 */
-export type RemoteRequestAction = "reject" | "defer";
-
-export type RemoteRequestStatus = "pending" | "approved" | "rejected" | "cancelled";
-
-export type RemotePermissionRequest = {
-  id: string;
-  deviceId: string;
-  deviceName: string;
-  permission: string;
-  projectId?: string | null;
-  note: string;
-  status: RemoteRequestStatus;
-  createdAt: string;
-  decidedAt?: string | null;
-};
-
 export type RemoteApprovalStatus = "pending" | "approved" | "rejected" | "expired" | "used";
 
 export type RemoteApproval = {

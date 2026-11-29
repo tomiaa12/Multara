@@ -69,7 +69,7 @@ pub enum Perm {
     GitWrite,
     GitPush,
     Terminal,
-    /// 远程确认配对、处理审批与权限申请；本身就是审批者，不算高危。
+    /// 远程确认配对、处理单次审批；本身就是审批者，不算高危。
     RemoteAdmin,
 }
 

@@ -124,7 +124,7 @@ export const useRemoteStore = defineStore("remote", () => {
     for (const event of HOST_PENDING_EVENTS) void onAppEvent(event, () => void loadPending());
   }
 
-  /** 主机本机：远程管理设备处理了配对、审批或权限申请时弹提示。 */
+  /** 主机本机：远程管理设备处理了配对或审批时弹提示。 */
   function watchAdminActions() {
     void onAppEvent<RemoteAdminActionEvent>(ADMIN_ACTION_EVENT, ({ payload }) => {
       const message = adminActionMessage(payload);

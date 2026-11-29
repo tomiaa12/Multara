@@ -1,7 +1,7 @@
-//! 配对确认、单次审批、权限申请：主机本机界面与远程管理设备（`remoteAdmin`）共用同一套处理。
+//! 配对确认、单次审批：主机本机界面与远程管理设备（`remoteAdmin`）共用同一套处理。
 //!
 //! 远程处理的边界（docs/响应式布局.md 2.6）：不能把设备放进含 `remoteAdmin` 的分组，
-//! 不能批准权限申请（批准会改分组权限，只能本机做），不能审批自己发起的操作。
+//! 不能审批自己发起的操作。
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
@@ -16,10 +16,6 @@ use crate::database::AppState;
 
 /// 远程管理设备处理后通知主机本机界面（toast）。
 pub const ADMIN_ACTION_EVENT: &str = "remote-admin-action";
-pub const REQUEST_REJECT: &str = "reject";
-pub const REQUEST_DEFER: &str = "defer";
-pub const REQUEST_APPROVE: &str = "approve";
-const REQUEST_REJECTED_STATUS: &str = "rejected";
 
 #[derive(Clone, Copy)]
 pub enum Actor<'a> {
@@ -58,15 +54,6 @@ pub fn require_admin(ctx: &DeviceCtx) -> Result<(), RemoteError> {
         Ok(())
     } else {
         Err(super::rules::forbidden(ctx, Perm::RemoteAdmin))
-    }
-}
-
-/// 远程能做的权限申请处理：批准只能本机。
-pub fn check_request_action(action: &str) -> Result<(), RemoteError> {
-    match action {
-        REQUEST_REJECT | REQUEST_DEFER => Ok(()),
-        REQUEST_APPROVE => Err(RemoteError::new("local_only", tr!("批准权限申请只能在主机本机处理"))),
-        _ => Err(RemoteError::new("bad_args", tr!("缺少参数：{key}", key = "action"))),
     }
 }
 
@@ -168,41 +155,6 @@ pub fn approval_decide(app: &AppHandle, actor: Actor<'_>, id: &str, approve: boo
     Ok(())
 }
 
-pub fn requests_list(app: &AppHandle) -> Result<Vec<store::PermissionRequest>, RemoteError> {
-    let state = app.state::<AppState>();
-    let db = state.lock_db().map_err(internal)?;
-    store::list_requests(&db, None).map_err(internal)
-}
-
-/// 远程只能拒绝或留给本机处理（不改状态，只记审计并通知主机）。
-pub fn request_decide(app: &AppHandle, ctx: &DeviceCtx, id: &str, action: &str) -> Result<(), RemoteError> {
-    check_request_action(action)?;
-    let request = {
-        let state = app.state::<AppState>();
-        let db = state.lock_db().map_err(internal)?;
-        let request = store::get_request(&db, id)
-            .map_err(internal)?
-            .ok_or_else(|| RemoteError::new("not_found", tr!("申请不存在")))?;
-        if action == REQUEST_REJECT {
-            store::set_request_status(&db, id, REQUEST_REJECTED_STATUS).map_err(failed)?;
-        }
-        request
-    };
-    let target = json!({
-        "action": action,
-        "permission": request.permission,
-        "projectId": request.project_id,
-        "deviceName": request.device_name,
-    });
-    audit_admin(app, ctx, "admin.request_decide", ("permission_request", id), target.clone());
-    notify_host(app, ctx, "request_decide", target);
-    let _ = app.emit(gateway::APPROVALS_CHANGED_EVENT, ());
-    if action == REQUEST_REJECT {
-        gateway::notify_permissions_changed(&[request.device_id]);
-    }
-    Ok(())
-}
-
 /// 供远程确认配对时选分组：只给名称与是否含远程管理，不暴露权限细节。
 pub fn groups_brief(app: &AppHandle) -> Result<Value, RemoteError> {
     let state = app.state::<AppState>();
@@ -297,14 +249,6 @@ mod tests {
         stripped.perms.retain(|perm| *perm != Perm::RemoteAdmin);
         store::save_group(&db, &stripped).unwrap();
         assert!(check_remote_group(&db, &custom.id).is_ok());
-    }
-
-    #[test]
-    fn remote_cannot_approve_permission_requests() {
-        assert_eq!(check_request_action(REQUEST_APPROVE).unwrap_err().code, "local_only");
-        assert!(check_request_action(REQUEST_REJECT).is_ok());
-        assert!(check_request_action(REQUEST_DEFER).is_ok());
-        assert_eq!(check_request_action("grant").unwrap_err().code, "bad_args");
     }
 
     const OWNER_GROUP: &str = "remote-preset-owner";

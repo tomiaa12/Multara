@@ -236,8 +236,6 @@ const ADMIN_COMMANDS: &[&str] = &[
     "groups_brief",
     "approvals_list",
     "approval_decide",
-    "requests_list",
-    "request_decide",
 ];
 
 fn admin_command(app: &AppHandle, ctx: &DeviceCtx, command: &str, args: &Value) -> Result<Value, RemoteError> {
@@ -266,17 +264,6 @@ fn admin_command(app: &AppHandle, ctx: &DeviceCtx, command: &str, args: &Value) 
         }
         "approval_decide" => {
             admin::approval_decide(app, Actor::Device(ctx), required("id")?, flag("approve"))?;
-            Ok(Value::Null)
-        }
-        "requests_list" => serde_json::to_value(admin::requests_list(app)?).map_err(internal),
-        "request_decide" => {
-            let action = match (arg(args, "action"), args.get("approve").and_then(Value::as_bool)) {
-                (Some(action), _) => action,
-                (None, Some(true)) => admin::REQUEST_APPROVE,
-                (None, Some(false)) => admin::REQUEST_REJECT,
-                (None, None) => return Err(RemoteError::new("bad_args", tr!("缺少参数：{key}", key = "action"))),
-            };
-            admin::request_decide(app, ctx, required("id")?, action)?;
             Ok(Value::Null)
         }
         _ => Err(RemoteError::new("not_allowed", tr!("这个操作不支持远程调用"))),

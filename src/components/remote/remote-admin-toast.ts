@@ -1,18 +1,15 @@
 import { t } from "../../i18n";
-import { permLabel } from "./remote-labels";
 
-/** 主机本机收到的 `remote-admin-action`：远程管理设备处理了配对、审批或权限申请。 */
+/** 主机本机收到的 `remote-admin-action`：远程管理设备处理了配对或审批。 */
 export type RemoteAdminActionEvent = {
   device?: { id?: string; name?: string };
   action?: string;
   target?: {
     accept?: boolean;
     approve?: boolean;
-    action?: string;
     deviceName?: string;
     groupName?: string;
     summary?: string;
-    permission?: string;
   };
 };
 
@@ -23,8 +20,6 @@ function messageKey(event: RemoteAdminActionEvent) {
       return target?.accept ? "pairAccept" : "pairReject";
     case "approval_decide":
       return target?.approve ? "approvalApprove" : "approvalReject";
-    case "request_decide":
-      return target?.action === "defer" ? "requestDefer" : "requestReject";
     default:
       return "";
   }
@@ -39,6 +34,5 @@ export function adminActionMessage(event?: RemoteAdminActionEvent | null): strin
     name: event?.target?.deviceName ?? "",
     group: event?.target?.groupName ?? "",
     summary: event?.target?.summary ?? "",
-    permission: permLabel(event?.target?.permission),
   });
 }

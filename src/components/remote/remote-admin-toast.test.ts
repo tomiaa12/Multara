@@ -11,7 +11,7 @@ describe("adminActionMessage", () => {
     expect(accept).toContain("iPad");
     expect(accept).toContain("开发者");
     const reject = adminActionMessage({ device, action: "pair_confirm", target: { accept: false, deviceName: "iPad" } });
-    expect(reject).toBe(t("remote.adminAction.pairReject", { device: "手机", name: "iPad", group: "", summary: "", permission: "" }));
+    expect(reject).toBe(t("remote.adminAction.pairReject", { device: "手机", name: "iPad", group: "", summary: "" }));
     expect(reject).not.toBe(accept);
   });
 
@@ -23,16 +23,9 @@ describe("adminActionMessage", () => {
     expect(approve).not.toBe(reject);
   });
 
-  it("权限申请：拒绝与留给本机文案不同", () => {
-    const base = { device, action: "request_decide" };
-    const reject = adminActionMessage({ ...base, target: { action: "reject", deviceName: "平板", permission: "fileWrite" } });
-    const defer = adminActionMessage({ ...base, target: { action: "defer", deviceName: "平板", permission: "fileWrite" } });
-    expect(reject).not.toBe(defer);
-    expect(defer).toContain("平板");
-  });
-
   it("认不出的动作或空事件不出消息", () => {
     expect(adminActionMessage({ device, action: "unknown" })).toBe("");
+    expect(adminActionMessage({ device, action: "request_decide" })).toBe("");
     expect(adminActionMessage(null)).toBe("");
     expect(adminActionMessage(undefined)).toBe("");
   });
