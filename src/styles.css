@@ -15735,30 +15735,49 @@ body.is-resizing-row * {
   cursor: row-resize !important;
   user-select: none !important;
 }
+body.is-resizing-col,
+body.is-resizing-col * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
 .bottom-panel-bar {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   height: 35px;
   padding: 0 var(--spacing-2);
   border-bottom: 1px solid var(--color-border-light);
   background: var(--color-surface);
 }
-.bottom-panel-tabs, .bottom-panel-actions { display: flex; align-items: center; min-width: 0; }
-.bottom-panel-tabs { gap: var(--spacing-1); }
-.bottom-panel-actions { flex: 0 0 auto; gap: var(--spacing-0-5); }
-/* 提示层是 flex 子项；max-width 落在 trigger 上，避免标题省略时关闭按钮挤出 tab */
-.bottom-panel-tabs > .ds-tooltip-trigger {
-  display: inline-flex;
-  flex: 0 1 auto;
-  max-width: 188px;
+.bottom-panel-actions { display: flex; align-items: center; flex: 0 0 auto; gap: var(--spacing-0-5); min-width: 0; }
+.terminal-stage {
+  display: flex;
+  flex: 1;
   min-width: 0;
+  min-height: 0;
 }
 .bottom-panel-tabs {
-  flex: 1;
-  flex-wrap: nowrap;
-  justify-content: flex-end;
-  overflow-x: auto;
-  overflow-y: hidden;
+  display: flex;
+  flex: 0 0 148px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  width: 148px;
+  min-width: 0;
+  min-height: 0;
+  padding: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-left: 1px solid var(--color-border-light);
+  background: var(--color-surface);
+}
+/* 提示层是 flex 子项；竖排时拉满列宽，避免标题省略时关闭按钮挤出 tab */
+.bottom-panel-tabs > .ds-tooltip-trigger {
+  display: flex;
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
 }
 .bottom-panel-tab, .bottom-panel-actions button {
   display: inline-flex;
@@ -15778,7 +15797,7 @@ body.is-resizing-row * {
   box-shadow: 0 0 0 2px var(--color-focus-ring);
 }
 .bottom-panel-tab {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -15817,12 +15836,17 @@ body.is-dragging-terminal-tab * {
 .bottom-panel-tab.active i { color: var(--color-text); }
 .bottom-panel-tab.busy { color: var(--color-text); }
 .bottom-panel-tab.error { color: var(--color-danger, #f14c4c); }
-.bottom-panel-tab.color-red { box-shadow: inset 0 -2px 0 #f14c4c; }
-.bottom-panel-tab.color-green { box-shadow: inset 0 -2px 0 #23d18b; }
-.bottom-panel-tab.color-yellow { box-shadow: inset 0 -2px 0 #f5f543; }
-.bottom-panel-tab.color-blue { box-shadow: inset 0 -2px 0 #3b8eea; }
-.bottom-panel-tab.color-magenta { box-shadow: inset 0 -2px 0 #d670d6; }
-.bottom-panel-tab.color-cyan { box-shadow: inset 0 -2px 0 #29b8db; }
+.bottom-panel-tab.is-group-start {
+  margin-top: 6px;
+  border-top: 1px solid var(--color-border);
+  padding-top: 4px;
+}
+.bottom-panel-tab.color-red { box-shadow: inset 2px 0 0 #f14c4c; }
+.bottom-panel-tab.color-green { box-shadow: inset 2px 0 0 #23d18b; }
+.bottom-panel-tab.color-yellow { box-shadow: inset 2px 0 0 #f5f543; }
+.bottom-panel-tab.color-blue { box-shadow: inset 2px 0 0 #3b8eea; }
+.bottom-panel-tab.color-magenta { box-shadow: inset 2px 0 0 #d670d6; }
+.bottom-panel-tab.color-cyan { box-shadow: inset 2px 0 0 #29b8db; }
 .bottom-panel-actions button { width: var(--control-height-sm); justify-content: center; padding: 0; }
 .bottom-panel-actions button:hover:not(:disabled) { background: var(--color-surface-hover); color: var(--color-text-strong); }
 .bottom-panel-empty, .terminal-placeholder { color: var(--color-text-tertiary); font-size: var(--font-size-sm); }
@@ -15889,12 +15913,28 @@ body.is-dragging-terminal-tab * {
 }
 .terminal-pane.active { z-index: 1; }
 .terminal-split-resize {
+  position: relative;
   flex: 0 0 4px;
   cursor: col-resize;
+  background: transparent;
+}
+.terminal-split-resize::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 1px;
+  width: 1px;
   background: var(--color-border);
 }
+.terminal-split-resize:hover::before,
+body.is-resizing-col .terminal-split-resize::before {
+  background: var(--color-primary);
+}
 .terminal-rename {
-  width: 120px;
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
   height: 20px;
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-sm);

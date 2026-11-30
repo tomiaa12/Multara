@@ -369,11 +369,11 @@ function openNewMenu(event: MouseEvent) {
 let tabDrag: {
   id: string;
   pointerId: number;
-  startX: number;
+  startY: number;
   moved: boolean;
   el: HTMLElement;
-  originX: number;
-  offsetX: number;
+  originY: number;
+  offsetY: number;
 } | null = null;
 let suppressTabClick = false;
 let tabReorderBusy = false;
@@ -385,10 +385,10 @@ function clearTabDragVisual(el: HTMLElement | null | undefined) {
   el.style.pointerEvents = "";
 }
 
-function applyTabDragTransform(clientX: number) {
+function applyTabDragTransform(clientY: number) {
   if (!tabDrag) return;
-  const translateX = clientX - tabDrag.originX + tabDrag.offsetX;
-  tabDrag.el.style.transform = `translateX(${translateX}px)`;
+  const translateY = clientY - tabDrag.originY + tabDrag.offsetY;
+  tabDrag.el.style.transform = `translateY(${translateY}px)`;
   tabDrag.el.style.zIndex = "8";
 }
 
@@ -401,11 +401,11 @@ function onTabPointerDown(id: string, event: PointerEvent) {
   tabDrag = {
     id,
     pointerId: event.pointerId,
-    startX: event.clientX,
+    startY: event.clientY,
     moved: false,
     el,
-    originX: event.clientX,
-    offsetX: 0,
+    originY: event.clientY,
+    offsetY: 0,
   };
   window.addEventListener("pointermove", onTabPointerMove);
   window.addEventListener("pointerup", onTabPointerUp);
@@ -414,14 +414,14 @@ function onTabPointerDown(id: string, event: PointerEvent) {
 
 async function onTabPointerMove(event: PointerEvent) {
   if (!tabDrag || event.pointerId !== tabDrag.pointerId) return;
-  if (!tabDrag.moved && Math.abs(event.clientX - tabDrag.startX) < 4) return;
+  if (!tabDrag.moved && Math.abs(event.clientY - tabDrag.startY) < 4) return;
   if (!tabDrag.moved) {
     tabDrag.moved = true;
-    tabDrag.originX = event.clientX;
-    tabDrag.offsetX = 0;
+    tabDrag.originY = event.clientY;
+    tabDrag.offsetY = 0;
     document.body.classList.add("is-dragging-terminal-tab");
   }
-  applyTabDragTransform(event.clientX);
+  applyTabDragTransform(event.clientY);
   if (tabReorderBusy) return;
   tabDrag.el.style.pointerEvents = "none";
   const hit = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>(".bottom-panel-tab");
@@ -429,8 +429,8 @@ async function onTabPointerMove(event: PointerEvent) {
   const toId = hit?.dataset.terminalTab;
   if (!hit || !toId || toId === tabDrag.id) return;
   const rect = hit.getBoundingClientRect();
-  const after = event.clientX > rect.left + rect.width / 2;
-  const visualLeft = tabDrag.el.getBoundingClientRect().left;
+  const after = event.clientY > rect.top + rect.height / 2;
+  const visualTop = tabDrag.el.getBoundingClientRect().top;
   tabReorderBusy = true;
   emit("reorder", tabDrag.id, toId, after);
   await nextTick();
@@ -439,10 +439,10 @@ async function onTabPointerMove(event: PointerEvent) {
     return;
   }
   tabDrag.el.style.transform = "";
-  const naturalLeft = tabDrag.el.getBoundingClientRect().left;
-  tabDrag.offsetX = visualLeft - naturalLeft;
-  tabDrag.originX = event.clientX;
-  applyTabDragTransform(event.clientX);
+  const naturalTop = tabDrag.el.getBoundingClientRect().top;
+  tabDrag.offsetY = visualTop - naturalTop;
+  tabDrag.originY = event.clientY;
+  applyTabDragTransform(event.clientY);
   tabReorderBusy = false;
 }
 
@@ -461,8 +461,9 @@ function onTabPointerUp(event: PointerEvent) {
 function onTabsWheel(event: WheelEvent) {
   const root = tabsEl.value;
   if (!root || event.deltaY === 0) return;
+  if (root.scrollHeight <= root.clientHeight) return;
   event.preventDefault();
-  root.scrollLeft += event.deltaY;
+  root.scrollTop += event.deltaY;
 }
 
 function killTerminalTab(id: string, event?: Event) {
@@ -1236,6 +1237,7 @@ function paneWeight(id: string) {
 
 function beginPaneResize(leftId: string, rightId: string, event: PointerEvent) {
   event.preventDefault();
+  document.body.classList.add("is-resizing-col");
   const startX = event.clientX;
   const startLeft = paneWeight(leftId);
   const startRight = paneWeight(rightId);
@@ -1250,6 +1252,7 @@ function beginPaneResize(leftId: string, rightId: string, event: PointerEvent) {
     scheduleFit(false);
   };
   const up = () => {
+    document.body.classList.remove("is-resizing-col");
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
   };
@@ -1424,54 +1427,8 @@ defineExpose({
           <Codicon name="chevron-down" :size="16" />
         </button></UiTooltip>
       </div>
-      <div
-        ref="tabsEl"
-        class="bottom-panel-tabs vs-scroll"
-        @wheel.ctrl.prevent
-        @dblclick="onTabsDblClick"
-        @contextmenu="openEmptyMenu"
-      >
-        <template v-for="session in sessions" :key="session.id">
-          <UiTooltip :content="tabTooltip(session)">
-            <button v-motion="{ enter: 'fade' }"
-              type="button"
-              class="bottom-panel-tab"
-              :class="{
-                active: session.id === activeId || visibleSessions.some((item) => item.id === session.id),
-                busy: session.busy,
-                error: session.exitCode,
-                [`color-${session.color}`]: session.color,
-              }"
-              :data-terminal-tab="session.id"
-              @pointerdown="onTabPointerDown(session.id, $event)"
-              @click="onTabClick(session.id)"
-              @auxclick="onTabAuxClick(session.id, $event)"
-              @dblclick.stop="onTabDblClick(session.id)"
-              @contextmenu="openTabMenu(session.id, $event)"
-            >
-              <Codicon :name="session.icon || 'terminal'" :size="14" :spin="session.busy" />
-              <span v-if="renameId !== session.id">{{ tabLabel(session) }}</span>
-              <input
-                v-else
-                ref="renameInput"
-                v-model="renameValue"
-                class="terminal-rename"
-                @click.stop
-                @keydown.enter.prevent="commitRename"
-                @keydown.escape.stop="renameId = ''"
-                @blur="commitRename"
-              />
-              <UiTooltip :content="t('terminal.kill')">
-                <i @click.stop="killTerminalTab(session.id, $event)">
-                  <Codicon name="close" :size="12" />
-                </i>
-              </UiTooltip>
-            </button>
-          </UiTooltip>
-        </template>
-        <span v-if="!sessions.length" class="bottom-panel-empty">{{ t('terminal.label') }}</span>
-      </div>
     </header>
+    <div class="terminal-stage">
     <div ref="body" class="terminal-body" @pointerdown="onTerminalPointerDown" @wheel="onTerminalWheel">
       <TerminalFind
         v-if="findOpen && findSearch"
@@ -1533,6 +1490,54 @@ defineExpose({
         </template>
       </div>
       <p v-if="!sessions.length" class="terminal-placeholder">{{ t('terminal.noOpen') }}</p>
+    </div>
+    <div
+      ref="tabsEl"
+      class="bottom-panel-tabs vs-scroll"
+      @dblclick="onTabsDblClick"
+      @contextmenu="openEmptyMenu"
+    >
+      <template v-for="(session, index) in sessions" :key="session.id">
+        <UiTooltip :content="tabTooltip(session)">
+          <button v-motion="{ enter: 'fade' }"
+            type="button"
+            class="bottom-panel-tab"
+            :class="{
+              active: session.id === activeId || visibleSessions.some((item) => item.id === session.id),
+              busy: session.busy,
+              error: session.exitCode,
+              'is-group-start': Boolean(session.groupId) && session.groupId !== sessions[index - 1]?.groupId,
+              [`color-${session.color}`]: session.color,
+            }"
+            :data-terminal-tab="session.id"
+            @pointerdown="onTabPointerDown(session.id, $event)"
+            @click="onTabClick(session.id)"
+            @auxclick="onTabAuxClick(session.id, $event)"
+            @dblclick.stop="onTabDblClick(session.id)"
+            @contextmenu="openTabMenu(session.id, $event)"
+          >
+            <Codicon :name="session.icon || 'terminal'" :size="14" :spin="session.busy" />
+            <span v-if="renameId !== session.id">{{ tabLabel(session) }}</span>
+            <input
+              v-else
+              ref="renameInput"
+              v-model="renameValue"
+              class="terminal-rename"
+              @click.stop
+              @keydown.enter.prevent="commitRename"
+              @keydown.escape.stop="renameId = ''"
+              @blur="commitRename"
+            />
+            <UiTooltip :content="t('terminal.kill')">
+              <i @click.stop="killTerminalTab(session.id, $event)">
+                <Codicon name="close" :size="12" />
+              </i>
+            </UiTooltip>
+          </button>
+        </UiTooltip>
+      </template>
+      <span v-if="!sessions.length" class="bottom-panel-empty">{{ t('terminal.label') }}</span>
+    </div>
     </div>
     <div v-if="palette" class="terminal-palette">
       <input
