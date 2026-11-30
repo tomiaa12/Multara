@@ -998,14 +998,12 @@
 }
 .assignment-card-working {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
   padding: 8px 12px;
   color: var(--color-text-secondary);
 }
-.assignment-card-working-copy {
-  display: grid;
-  gap: 2px;
+.assignment-card-working .assistant-working-lines {
   min-width: 0;
 }
 .assignment-card-working .assistant-working-line {
@@ -7739,6 +7737,9 @@ body.is-dragging-workspace-file * {
   min-height: 0;
   height: 100%;
   overflow: hidden;
+}
+.editor-main > .chat-editor-overlay-widget {
+  top: calc(8px + var(--editor-find-offset, 0px));
 }
 .editor-main > .monaco-host {
   position: absolute;

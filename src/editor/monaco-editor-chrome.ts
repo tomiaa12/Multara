@@ -19,8 +19,8 @@ function findWidget(editor: Monaco.editor.IStandaloneCodeEditor): HTMLElement | 
 }
 
 /**
- * 查找条占住编辑器右上角。打开时按它的高度把预览开关、保留 / 撤销整排往下推，
- * 不改查找条自己的位置。
+ * 查找条占住编辑器右上角。打开时按它的底边把保留 / 撤销整排和预览开关往下推。
+ * 预览开关在这一排存在时本来就低一截，所以只改 CSS 变量时看起来只有它在动。
  */
 function layoutFindOffset(editor: Monaco.editor.IStandaloneCodeEditor) {
   const container = editor.getContainerDomNode();
@@ -28,12 +28,23 @@ function layoutFindOffset(editor: Monaco.editor.IStandaloneCodeEditor) {
   if (!chromeHost) return;
   const widget = findWidget(editor);
   const visible = !!widget && widget.classList.contains("visible") && isVisibleChrome(widget);
-  const height = visible && widget ? Math.ceil(widget.getBoundingClientRect().height) : 0;
-  const next = height > 0 ? `${height + FIND_GAP_PX}px` : "";
+  const bar = chromeHost.querySelector<HTMLElement>(":scope > .chat-editor-overlay-widget");
+  let next = "";
+  if (visible && widget) {
+    const hostTop = chromeHost.getBoundingClientRect().top;
+    const findBottom = widget.getBoundingClientRect().bottom;
+    const push = Math.ceil(findBottom - hostTop + FIND_GAP_PX);
+    if (push > 8) next = `${push - 8}px`;
+  }
   const current = chromeHost.style.getPropertyValue("--editor-find-offset");
-  if (current === next) return;
-  if (next) chromeHost.style.setProperty("--editor-find-offset", next);
-  else chromeHost.style.removeProperty("--editor-find-offset");
+  if (current !== next) {
+    if (next) chromeHost.style.setProperty("--editor-find-offset", next);
+    else chromeHost.style.removeProperty("--editor-find-offset");
+  }
+  if (bar) {
+    if (next) bar.style.setProperty("top", `calc(8px + ${next})`, "important");
+    else bar.style.removeProperty("top");
+  }
 }
 
 export function bindMonacoEditorChrome(editor: Monaco.editor.IStandaloneCodeEditor): { dispose: () => void } {
