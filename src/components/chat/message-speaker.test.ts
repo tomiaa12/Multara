@@ -113,6 +113,51 @@ describe("assignmentReplies", () => {
     expect([...openAssignmentAssigneeIds(messages)]).toEqual(["member", "log"]);
   });
 
+  it("负责人的卡片内回复和评论归到这张卡片，给用户的总结留在外面", () => {
+    const messages = [
+      message({ id: "u1", role: "user" }),
+      message({
+        id: "a1",
+        role: "assistant",
+        agentId: "lead",
+        messageKind: "assignment",
+        audienceType: "agent",
+        audienceId: "member",
+      }),
+      message({ id: "r1", role: "assistant", agentId: "member", audienceType: "agent", audienceId: "lead" }),
+      message({
+        id: "note",
+        role: "assistant",
+        agentId: "lead",
+        audienceType: "agent",
+        audienceId: "member",
+        messageKind: "card_note",
+        content: "等他写完即可",
+      }),
+      message({ id: "r2", role: "assistant", agentId: "member", audienceType: "agent", audienceId: "lead" }),
+      message({ id: "summary", role: "assistant", agentId: "lead", audienceType: "user", content: "文档齐全" }),
+    ];
+    expect(assignmentReplies(messages).get("a1")?.map((item) => item.id)).toEqual(["r1", "note", "r2"]);
+    expect(foldedAssignmentReplyIds(messages).has("summary")).toBe(false);
+  });
+
+  it("同一张卡片收下同一队员的多条回复", () => {
+    const messages = [
+      message({ id: "u1", role: "user" }),
+      message({
+        id: "a1",
+        role: "assistant",
+        agentId: "lead",
+        messageKind: "assignment",
+        audienceType: "agent",
+        audienceId: "member",
+      }),
+      message({ id: "r1", role: "assistant", agentId: "member", audienceType: "agent", audienceId: "lead", runId: "run-1" }),
+      message({ id: "r2", role: "assistant", agentId: "member", audienceType: "agent", audienceId: "lead", runId: "run-1" }),
+    ];
+    expect(assignmentReplies(messages).get("a1")?.map((item) => item.id)).toEqual(["r1", "r2"]);
+  });
+
   it("同一队员被连续派活两次时，回复只归到最近的卡片", () => {
     const messages = [
       message({ id: "u1", role: "user" }),

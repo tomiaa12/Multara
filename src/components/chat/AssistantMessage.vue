@@ -172,12 +172,14 @@ const audienceLabel = computed(() =>
 );
 const isInternalReply = computed(() =>
   !hidesAssignment.value
+  && props.message.messageKind !== "card_note"
   && props.message.audienceType === "agent"
   && Boolean(props.message.audienceId)
   && Boolean(props.message.agentId)
   && !props.message.failureReason,
 );
 const assignedName = computed(() => assignedFallback.value[0]?.name ?? audienceLabel.value ?? "");
+const assignmentIsBlock = computed(() => assignmentText.value.includes("\n"));
 /** 派给对方的话：优先用子任务描述，没有再退回标题。 */
 const assignmentText = computed(() => {
   const description = assignedTask.value?.description?.trim();
@@ -264,8 +266,9 @@ const outboundRecipient = computed(() => {
     </div>
     <div class="mention-line">
       <span class="at-name">@{{ assignedName }}</span>
-      <span v-if="assignmentText" class="assignment-instruction">{{ assignmentText }}</span>
+      <span v-if="assignmentText && !assignmentIsBlock" class="assignment-instruction">{{ assignmentText }}</span>
     </div>
+    <RichContent v-if="assignmentText && assignmentIsBlock" class="assignment-body" :content="assignmentText" />
     <RouterLink
       v-if="assignmentSubtask"
       class="assignment-subtask"

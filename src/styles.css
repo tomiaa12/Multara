@@ -1039,6 +1039,9 @@
   display: inline;
   color: var(--color-text);
 }
+.assignment-body {
+  min-width: 0;
+}
 .reply-text .at-name {
   margin-right: 4px;
   color: var(--color-info);

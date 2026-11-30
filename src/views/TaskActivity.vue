@@ -281,13 +281,16 @@ function repliesOf(message: ChatMessage) {
 
 function cardWorking(message: ChatMessage) {
   const assigneeId = message.audienceId;
-  if (!assigneeId || repliesOf(message).length) return null;
+  if (!assigneeId) return null;
+  const replies = repliesOf(message);
   const running = Object.values(store.runStates).find((event) =>
     event.sessionId === props.sessionId
     && event.agentId === assigneeId
     && (event.status === "queued" || event.status === "running"),
   );
   if (!running) return null;
+  const memberReply = [...replies].reverse().find((item) => item.agentId === assigneeId);
+  if (memberReply?.runId && memberReply.runId !== running.runId) return null;
   const found = store.data?.agents.find((item) => item.id === assigneeId);
   const elapsed = Math.max(0, Math.floor((liveClock.value - liveAnchor.value) / 1000));
   const idleSeconds = Math.max(0, (liveClock.value - (running.lastEventAtMs ?? liveAnchor.value)) / 1000);
@@ -399,7 +402,9 @@ function hideSpeaker(message: ChatMessage) {
 }
 
 function messageRunning(message: ChatMessage) {
-  return message.runId ? store.runStates[message.runId]?.status === "running" : false;
+  if (!message.runId || store.runStates[message.runId]?.status !== "running") return false;
+  if (message.content.trim() && message.id !== `run:${message.runId}`) return false;
+  return true;
 }
 
 function onChange(nodes: ComposerNode[]) {

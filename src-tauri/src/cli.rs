@@ -33,7 +33,7 @@ multara — Multara 内置 CLI
   feishu       send --to <句柄> --text <正文>
   skill        list|get|builtin|import
   runtime      list
-  session      history|resume
+  session      history|reply|resume
   terminal     list|read|open|run|write|focus
   workflow     list|get|draft|create|rename|delete|enable|disable|publish|duplicate|node|edge|input|runs|run
   node         status|next|fail
@@ -569,6 +569,30 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
             "第一期不支持 URL 导入。用 `multara skill list` 查看本机扫描结果。"
         )),
         ("runtime", "list") => ops::json(&runtime::detect()),
+        ("session", "reply") => {
+            let text = parsed.flag(&["text"]).ok_or_else(|| tr!("缺少 --text"))?;
+            let url = env::var("MULTARA_CTL").map_err(|_| {
+                tr!("没有可用的控制通道。这条命令只能在运行中的智能体里调用。")
+            })?;
+            let value = crate::canvas_cli::post(
+                &url,
+                "session.reply",
+                &serde_json::json!({
+                    "text": text,
+                    "outside": parsed.flags.contains_key("outside"),
+                }),
+                std::time::Duration::from_secs(20),
+            )
+            .map_err(|message| tr!("连不上 Multara：{message}", message = message))?;
+            if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+                return Err(value
+                    .get("message")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("session.reply")
+                    .to_string());
+            }
+            ops::json(&value)
+        }
         ("session", "history") => {
             let session_id = id
                 .or_else(|| env::var("MULTARA_SESSION_ID").ok())
@@ -690,6 +714,7 @@ fn ensure_workflow_node_scope(
             | ("automation", "create" | "update")
             | ("channel", "enable" | "disable")
             | ("session", "resume")
+            | ("session", "reply")
             | ("workflow", "run" | "create" | "rename" | "delete" | "enable" | "disable" | "publish" | "duplicate" | "node" | "edge" | "input")
             | ("feishu", "send")
             | ("canvas", _)
@@ -1777,6 +1802,7 @@ mod tests {
         assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "workflow", "node").is_err());
         assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "workflow", "list").is_ok());
         assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "session", "resume").is_err());
+        assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "session", "reply").is_err());
         assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "feishu", "send").is_err());
         assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "canvas", "open").is_err());
         assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "terminal", "run").is_ok());

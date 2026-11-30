@@ -713,6 +713,7 @@ multara task get <id>
 multara task create --title \"...\" --description \"...\" --assignee <agentId> --status todo|backlog --project <id> [--parent <taskId>]
 multara task status <id> <status>
 multara task assign <id> --to <agentId>
+multara session reply --text \"...\" [--outside]
 {task_id_note}
 multara agent list
 multara agent get <id>

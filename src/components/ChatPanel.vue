@@ -508,13 +508,17 @@ function repliesOf(message: ChatMessage) {
 
 function cardWorking(message: ChatMessage) {
   const assigneeId = message.audienceId;
-  if (!assigneeId || repliesOf(message).length) return null;
+  if (!assigneeId) return null;
+  const replies = repliesOf(message);
   const running = Object.values(store.runStates).find((event) =>
     event.sessionId === message.sessionId
     && event.agentId === assigneeId
     && (event.status === "queued" || event.status === "running"),
   );
   if (!running) return null;
+  const memberReply = [...replies].reverse().find((item) => item.agentId === assigneeId);
+  // 中途回报之后队员还在同一轮里跑：工作行留在这张卡片底部。负责人插话不把卡片标成结束。
+  if (memberReply?.runId && memberReply.runId !== running.runId) return null;
   const found = store.data?.agents.find((item) => item.id === assigneeId);
   const elapsed = Math.max(0, Math.floor((liveClock.value - liveAnchor.value) / 1000));
   const idleSeconds = Math.max(0, (liveClock.value - (running.lastEventAtMs ?? liveAnchor.value)) / 1000);
@@ -1057,7 +1061,10 @@ function messageRunning(message: ChatMessage) {
       && message.timeline.some((item) => item.eventType === "tool_use")
       && !message.timeline.some((item) => item.eventType === "tool_result");
   }
-  return message.runId ? store.runStates[message.runId]?.status === "running" : false;
+  if (!message.runId || store.runStates[message.runId]?.status !== "running") return false;
+  // 已落库的中途回报和正在流式的 run: 气泡共用同一个 run。转圈只留在卡片底部。
+  if (message.content.trim() && message.id !== `run:${message.runId}`) return false;
+  return true;
 }
 
 function namePreviewTab(content: string) {

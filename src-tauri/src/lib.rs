@@ -54,6 +54,7 @@ pub mod runtime_brief;
 pub mod runtime_models;
 pub mod runtime_usage;
 pub mod session;
+pub mod session_ctl;
 pub mod session_export;
 pub mod snapshot;
 pub mod snapshot_db;

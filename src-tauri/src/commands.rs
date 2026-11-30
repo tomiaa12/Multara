@@ -4416,6 +4416,7 @@ pub(crate) fn list_chat_messages_blocking(
                     "no_response" => "no_response",
                     "assignment" => "assignment",
                     "channel_outbound" => "channel_outbound",
+                    "card_note" => "card_note",
                     _ => "message",
                 },
                 quick_actions: parse_quick_actions(&row.get::<_, String>(9)?),

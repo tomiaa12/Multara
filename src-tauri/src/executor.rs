@@ -2831,11 +2831,6 @@ fn save_terminal_message(
     } else {
         None
     };
-    let message_kind = if status == "completed" && final_text.is_empty() {
-        "no_response"
-    } else {
-        "message"
-    };
     // 提问已经撤回时，不要再补一条「运行已停止。」。有正文的停止说明仍保留。
     if status == "stopped"
         && final_text.is_empty()
@@ -2845,25 +2840,49 @@ fn save_terminal_message(
         let _ = db.execute("DELETE FROM messages WHERE id=?1", [&message_id]);
         return;
     }
-    // 停止时保留已经流式出来的正文，不要用「运行已停止。」盖掉。
-    let content = match status {
-        "completed" if final_text.is_empty() => tr!("运行已完成，但运行时没有返回文本。"),
-        "completed" => final_text.to_string(),
-        "stopped" if !final_text.is_empty() => final_text.to_string(),
-        "stopped" => prior.unwrap_or_else(|| "运行已停止。".to_string()),
-        _ if !final_text.is_empty() => final_text.to_string(),
-        _ => tr!("这次运行没有成功完成。"),
-    };
     let quick_actions_json = "[]".to_string();
-    let parent_agent_id: Option<String> = db
+    let parents: Option<(String, Option<String>)> = db
         .query_row(
-            "SELECT parent.agent_id FROM agent_runs child
+            "SELECT parent.agent_id, grand.agent_id
+             FROM agent_runs child
              JOIN agent_runs parent ON parent.id = child.parent_run_id
+             LEFT JOIN agent_runs grand ON grand.id = parent.parent_run_id
              WHERE child.id = ?1",
             [&run.id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .ok();
+    // 负责人接队员的中途进展：话回到这张卡片。空正文表示他决定不回复。
+    let card_reply = parents
+        .as_ref()
+        .and_then(|(_, grand)| grand.as_ref())
+        .is_some_and(|grand| grand == &run.agent_id);
+    let (content, message_kind) = if card_reply && status == "completed" {
+        match classify_card_reply(&final_text) {
+            CardReply::Silent => {
+                let _ = db.execute("DELETE FROM messages WHERE id=?1", [&message_id]);
+                return;
+            }
+            CardReply::Note(text) => (text, "card_note"),
+            CardReply::Reply(text) => (text, "message"),
+        }
+    } else {
+        let message_kind = if status == "completed" && final_text.is_empty() {
+            "no_response"
+        } else {
+            "message"
+        };
+        let content = match status {
+            "completed" if final_text.is_empty() => tr!("运行已完成，但运行时没有返回文本。"),
+            "completed" => final_text.to_string(),
+            "stopped" if !final_text.is_empty() => final_text.to_string(),
+            "stopped" => prior.clone().unwrap_or_else(|| "运行已停止。".to_string()),
+            _ if !final_text.is_empty() => final_text.to_string(),
+            _ => tr!("这次运行没有成功完成。"),
+        };
+        (content, message_kind)
+    };
+    let parent_agent_id = parents.as_ref().map(|(agent, _)| agent.clone());
     let (audience_type, audience_id) = if parent_agent_id.is_some() {
         ("agent", parent_agent_id)
     } else {
@@ -2948,6 +2967,21 @@ fn resume_leader_after_members(
     let Some((parent_run_id, leader_id, session_id, grandparent)) = parent else {
         return Ok(None);
     };
+    // 这轮是负责人回到卡片里接话，不是队员交作业，不要再唤起一次。
+    let commenting: bool = db
+        .query_row(
+            "SELECT c.agent_id = gp.agent_id
+             FROM agent_runs c
+             JOIN agent_runs p ON p.id = c.parent_run_id
+             JOIN agent_runs gp ON gp.id = p.parent_run_id
+             WHERE c.id = ?1",
+            [member_run_id],
+            |row| row.get(0),
+        )
+        .unwrap_or(false);
+    if commenting {
+        return Ok(None);
+    }
     // 兄弟里还有没跑完的，或者兄弟自己派出去的人还没回，就先不收尾。
     let unfinished: u32 = db
         .query_row(
@@ -3045,8 +3079,60 @@ fn resume_leader_after_members(
 }
 
 /// 回答里以 `@成员` 开头的段落即派活（对齐 multica 的 @mention）：
-/// 该段去掉 @ 后作为指令，在同一会话里直接唤起被 @ 的智能体，对方回复会 @ 回来。
-/// 这些段落从总管自己的正文里移走，避免同一句话出现两次。
+/// 去掉 @ 后的指令，连同紧跟着的清单或多段说明，在同一会话里唤起被 @ 的智能体。
+/// 这些段落从总管自己的正文里移走，避免同一句话出现两次。对方的回复和中途回报都回到这张卡片。
+fn mention_hit(paragraph: &str, agents: &[(String, String)], link: &Regex) -> Option<(String, usize)> {
+    if let Some(caps) = link.captures(paragraph) {
+        let id = caps[1].to_string();
+        if agents.iter().any(|(agent_id, _)| *agent_id == id) {
+            return Some((id, caps.get(0).map_or(0, |m| m.end())));
+        }
+    } else if let Some(rest) = paragraph.trim_start().strip_prefix('@') {
+        let offset = paragraph.len() - rest.len();
+        if let Some((id, name)) = agents
+            .iter()
+            .find(|(_, name)| rest.starts_with(name.as_str()))
+        {
+            return Some((id.clone(), offset + name.len()));
+        }
+    }
+    None
+}
+
+#[derive(Debug)]
+enum CardReply {
+    Silent,
+    Note(String),
+    Reply(String),
+}
+
+/// 负责人接中途进展时的正文：空着就是不回复；「评论：」留在卡片里但不 @；其余是卡片里的 @ 回复。
+fn classify_card_reply(text: &str) -> CardReply {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return CardReply::Silent;
+    }
+    let note = ["评论：", "评论:", "comment:", "Comment:"]
+        .iter()
+        .find_map(|prefix| trimmed.strip_prefix(prefix));
+    if let Some(rest) = note {
+        let rest = rest.trim();
+        if rest.is_empty() {
+            return CardReply::Silent;
+        }
+        return CardReply::Note(rest.to_string());
+    }
+    CardReply::Reply(trimmed.to_string())
+}
+
+fn looks_like_list(paragraph: &str) -> bool {
+    let trimmed = paragraph.trim_start().trim_start_matches('*').trim_start();
+    trimmed.starts_with("- ")
+        || trimmed.starts_with("1）")
+        || trimmed.starts_with("1)")
+        || trimmed.starts_with("1.")
+        || trimmed.starts_with("（1）")
+}
 fn dispatch_mentions(
     db: &rusqlite::Connection,
     leader_run_id: &str,
@@ -3124,33 +3210,50 @@ fn dispatch_mentions(
     let link =
         Regex::new(r"^\s*\[@?[^\]]+\]\(mention://agent/([^)\s]+)\)").map_err(|e| e.to_string())?;
 
+    let paragraphs: Vec<&str> = output.split("\n\n").collect();
     let mut kept: Vec<&str> = Vec::new();
     let mut jobs: Vec<(String, String)> = Vec::new();
-    for paragraph in output.split("\n\n") {
-        let mut hit: Option<(String, usize)> = None;
-        if let Some(caps) = link.captures(paragraph) {
-            let id = caps[1].to_string();
-            if agents.iter().any(|(agent_id, _)| *agent_id == id) {
-                hit = Some((id, caps.get(0).map_or(0, |m| m.end())));
-            }
-        } else if let Some(rest) = paragraph.trim_start().strip_prefix('@') {
-            let offset = paragraph.len() - rest.len();
-            if let Some((id, name)) = agents
-                .iter()
-                .find(|(_, name)| rest.starts_with(name.as_str()))
-            {
-                hit = Some((id.clone(), offset + name.len()));
+    let mut index = 0;
+    while index < paragraphs.len() {
+        let paragraph = paragraphs[index];
+        let Some((id, end)) = mention_hit(paragraph, &agents, &link) else {
+            kept.push(paragraph);
+            index += 1;
+            continue;
+        };
+        let mut instruction = paragraph[end..]
+            .trim_start_matches(|c: char| c.is_whitespace() || "，,：:、".contains(c))
+            .trim()
+            .to_string();
+        index += 1;
+        // 「@名字 两件事：」后面的空行分段仍是同一段派活，要整段进卡片。
+        // 一句已经说完的指令（不以冒号结尾、下一段也不是清单）留给负责人自己的正文。
+        let absorb = instruction.is_empty()
+            || instruction.ends_with('：')
+            || instruction.ends_with(':')
+            || paragraphs
+                .get(index)
+                .is_some_and(|next| looks_like_list(next));
+        if absorb {
+            while index < paragraphs.len() {
+                if mention_hit(paragraphs[index], &agents, &link).is_some() {
+                    break;
+                }
+                let next = paragraphs[index].trim();
+                index += 1;
+                if next.is_empty() {
+                    continue;
+                }
+                if !instruction.is_empty() {
+                    instruction.push_str("\n\n");
+                }
+                instruction.push_str(next);
             }
         }
-        let instruction = hit.as_ref().map(|(_, end)| {
-            paragraph[*end..]
-                .trim_start_matches(|c: char| c.is_whitespace() || "，,：:、".contains(c))
-                .trim()
-                .to_string()
-        });
-        match (hit, instruction) {
-            (Some((id, _)), Some(text)) if !text.is_empty() => jobs.push((id, text)),
-            _ => kept.push(paragraph),
+        if instruction.is_empty() {
+            kept.push(paragraph);
+        } else {
+            jobs.push((id, instruction));
         }
     }
     if jobs.is_empty() {
@@ -3194,8 +3297,9 @@ fn dispatch_mentions(
             .map_err(|error| error.to_string())?;
         let id = uuid::Uuid::new_v4().to_string();
         let prompt = format!(
-            "{}\n\n{}\n{instruction}",
+            "{}\n\n{}\n\n{}\n{instruction}",
             tr!("你是小队队员，向队长汇报。请根据队长说明完成你负责的部分。"),
+            tr!("需要让负责人中途看到进展时，可以主动用 `multara session reply --text \"…\"` 回报，可以多次，不是每次都必须。结束后仍给出最终回答。"),
             tr!("队长说明：")
         );
         db.execute(
@@ -5496,6 +5600,20 @@ mod tests {
     }
 
     #[test]
+    fn card_reply_silence_note_and_mention() {
+        assert!(matches!(super::classify_card_reply("  "), super::CardReply::Silent));
+        assert!(matches!(super::classify_card_reply("评论："), super::CardReply::Silent));
+        match super::classify_card_reply("评论：等他写完即可") {
+            super::CardReply::Note(text) => assert_eq!(text, "等他写完即可"),
+            other => panic!("expected note, got {other:?}"),
+        }
+        match super::classify_card_reply("文档路径对上了") {
+            super::CardReply::Reply(text) => assert_eq!(text, "文档路径对上了"),
+            other => panic!("expected reply, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn mention_paragraphs_dispatch_members_and_leave_the_rest() {
         let db = rusqlite::Connection::open_in_memory().unwrap();
         crate::database::migrate(&db).unwrap();
@@ -5531,6 +5649,35 @@ mod tests {
             )
             .unwrap();
         assert_eq!(instruction, "写一段简介");
+        let long = "好的。\n\n[@文档助手](mention://agent/doc) 两件事：\n\n1）改规则\n\n2）改工单";
+        // 同一轮已经派过，长正文这条用来单独验证分段，换一条还没派过的 run。
+        db.execute(
+            "INSERT INTO agent_runs (id, session_id, agent_id, runtime_id, assignment, status, created_at, mode)
+             VALUES ('r2', 's', 'miku', 'cursor', 'go', 'completed', 'n', 'agent')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO messages (id, session_id, role, content, created_at)
+             VALUES ('run:r2', 's', 'assistant', 'x', '2026-01-01T00:00:02+00:00')",
+            [],
+        )
+        .unwrap();
+        super::dispatch_mentions(&db, "r2", long, "2026-01-01T00:00:02+00:00").unwrap();
+        let long_instruction: String = db
+            .query_row(
+                "SELECT content FROM messages WHERE message_kind='assignment' AND agent_id='miku' ORDER BY created_at DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(long_instruction.contains("两件事："));
+        assert!(long_instruction.contains("1）改规则"));
+        assert!(long_instruction.contains("2）改工单"));
+        let leader_left: String = db
+            .query_row("SELECT content FROM messages WHERE id='run:r2'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(leader_left, "好的。");
         // 重复收口不会再派一次
         assert!(
             super::dispatch_mentions(&db, "r", output, "2026-01-01T00:00:01+00:00")

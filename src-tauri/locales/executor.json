@@ -526,5 +526,41 @@
     "zh-TW": "[引用自動化] {name}（id `{id}`）：用 `multara automation get {id}` 查看。建立用 `multara automation create --name <名稱> --agent-id <智能體id> --prompt <內容> --project-id <需求id> [--schedule <5欄位Cron>] [--timezone <IANA>] [--enabled true|false]`。修改用 `multara automation update {id}`，可改 --name --prompt --agent-id --project-id --enabled --schedule --timezone；改成僅手動加 `--manual`",
     "ja": "[参照自動化] {name}（id `{id}`）：`multara automation get {id}` で確認します。作成は `multara automation create --name <名前> --agent-id <エージェントid> --prompt <内容> --project-id <プロジェクトid> [--schedule <5フィールドCron>] [--timezone <IANA>] [--enabled true|false]`。変更は `multara automation update {id}` で、--name --prompt --agent-id --project-id --enabled --schedule --timezone を指定できます。手動のみにするには `--manual` を付けます",
     "ko": "[참조 자동화] {name} (id `{id}`): `multara automation get {id}`로 확인하세요. 만들 때는 `multara automation create --name <이름> --agent-id <에이전트 id> --prompt <내용> --project-id <프로젝트 id> [--schedule <5필드 Cron>] [--timezone <IANA>] [--enabled true|false]`를 사용합니다. 수정은 `multara automation update {id}`이며 --name --prompt --agent-id --project-id --enabled --schedule --timezone를 바꿀 수 있습니다. 수동만으로 바꾸려면 `--manual`을 붙이세요"
+  },
+  "需要让负责人中途看到进展时，可以主动用 `multara session reply --text \"…\"` 回报，可以多次，不是每次都必须。结束后仍给出最终回答。": {
+    "en": "When the lead should see progress before you finish, you can send `multara session reply --text \"…\"`. You may send several. You do not have to. Still give the final answer when you finish.",
+    "zh-TW": "需要讓負責人中途看到進展時，可以主動用 `multara session reply --text \"…\"` 回報，可以多次，不是每次都必須。結束後仍給出最終回答。",
+    "ja": "担当者に途中経過を見せたいときは、`multara session reply --text \"…\"` で送れます。複数回でも、送らなくても構いません。終わったら最終回答も出してください。",
+    "ko": "담당자가 중간에 진행을 봐야 하면 `multara session reply --text \"…\"`로 보낼 수 있습니다. 여러 번 보내도 되고, 보내지 않아도 됩니다. 끝나면 최종 답도 남기세요."
+  },
+  "你 @ 的成员发来一条中间进展（他还在运行，完成后还会再回你）：\n\n{text}\n\n可以不回复：没有要补充的就不要输出文字。要在卡片里回复他就直接写，界面会 @ 他。只在卡片里评论、不 @，用「评论：」开头。要给用户的总结，调用 `multara session reply --outside --text \"...\"`，正文留空。不要自己接手他的部分，也不要因为这条进展重新派活。": {
+    "en": "Someone you @mentioned sent a progress update (they are still running and will reply again when finished):\n\n{text}\n\nYou can stay silent: if you have nothing to add, output no text. To reply inside the card, just write it and the UI will @ them. For a comment inside the card without @, start with「评论：」. For a summary to the user, run `multara session reply --outside --text \"...\"` and leave your own text empty. Do not take over their part, and do not assign the work again because of this update.",
+    "zh-TW": "你 @ 的成員發來一條中間進展（他還在執行，完成後還會再回你）：\n\n{text}\n\n可以不回覆：沒有要補充的就不要輸出文字。要在卡片裡回覆他就直接寫，介面會 @ 他。只在卡片裡評論、不 @，用「評論：」開頭。要給使用者的總結，呼叫 `multara session reply --outside --text \"...\"`，正文留空。不要自己接手他的部分，也不要因為這條進展重新派活。",
+    "ja": "あなたが @ したメンバーから途中経過が届きました（まだ実行中で、完了後にもう一度返します）：\n\n{text}\n\n返さなくても構いません。付け加えることがなければ文字を出さないでください。カード内で返すなら本文を書くだけで、画面が @ します。@ せずカード内にコメントするだけなら「评论：」で始めてください。ユーザーへのまとめは `multara session reply --outside --text \"...\"` を呼び、本文は空にしてください。相手の担当を引き受けず、この経過だけを理由に割り当て直さないでください。",
+    "ko": "당신이 @한 멤버가 중간 진행을 보냈습니다(아직 실행 중이며, 끝나면 다시 답합니다):\n\n{text}\n\n답하지 않아도 됩니다. 보탤 말이 없으면 글을 쓰지 마세요. 카드 안에서 답하려면 문장만 쓰면 화면이 @합니다. @ 없이 카드 안에 코멘트만 하려면 「评论：」로 시작하세요. 사용자에게 줄 요약은 `multara session reply --outside --text \"...\"`를 호출하고 본문은 비우세요. 상대의 일을 대신하지 말고, 이 진행만으로 다시 배정하지 마세요."
+  },
+  "没有可用的控制通道。这条命令只能在运行中的智能体里调用。": {
+    "en": "No control channel is available. This command only works inside a running agent.",
+    "zh-TW": "沒有可用的控制通道。這條命令只能在執行中的智能體裡呼叫。",
+    "ja": "制御チャネルがありません。このコマンドは実行中のエージェントの中でだけ使えます。",
+    "ko": "제어 채널이 없습니다. 이 명령은 실행 중인 에이전트 안에서만 호출할 수 있습니다."
+  },
+  "这条运行不存在": {
+    "en": "This run does not exist",
+    "zh-TW": "這次執行不存在",
+    "ja": "この実行は存在しません",
+    "ko": "이 실행은 없습니다"
+  },
+  "运行已经结束，不能再回报进展": {
+    "en": "This run has already finished, so it cannot send another update",
+    "zh-TW": "執行已經結束，不能再回報進展",
+    "ja": "この実行はすでに終わっているので、途中経過は送れません",
+    "ko": "이 실행은 이미 끝나서 진행을 더 보낼 수 없습니다"
+  },
+  "这条运行的中途回报已达上限": {
+    "en": "This run has reached the limit for progress updates",
+    "zh-TW": "這次執行的中途回報已達上限",
+    "ja": "この実行の途中報告は上限に達しました",
+    "ko": "이 실행의 중간 보고가 한도에 도달했습니다"
   }
 }

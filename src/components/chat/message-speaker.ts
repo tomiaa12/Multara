@@ -129,21 +129,34 @@ export function liveAssignmentAudience(
  */
 export function assignmentReplies(messages: ChatMessage[]): Map<string, ChatMessage[]> {
   const byAssignment = new Map<string, ChatMessage[]>();
-  const latestFor = new Map<string, string>();
+  const latestFor = new Map<string, { id: string; leaderId: string }>();
   for (const message of messages) {
     if (message.role === "user") {
       latestFor.clear();
       continue;
     }
-    if (isLeaderAssignment(message) && message.audienceId) {
+    if (isLeaderAssignment(message) && message.audienceId && message.agentId) {
       byAssignment.set(message.id, []);
-      latestFor.set(message.audienceId, message.id);
+      latestFor.set(message.audienceId, { id: message.id, leaderId: message.agentId });
       continue;
     }
     if (message.role !== "assistant" || message.messageKind === "assignment") continue;
-    const card = message.agentId ? latestFor.get(message.agentId) : undefined;
-    if (!card) continue;
-    byAssignment.get(card)?.push(message);
+    const memberCard = message.agentId ? latestFor.get(message.agentId) : undefined;
+    if (memberCard) {
+      byAssignment.get(memberCard.id)?.push(message);
+      continue;
+    }
+    // 负责人回到这张卡片里 @ 对方，或只评论一句。给用户的总结 audience 是 user，留在卡片外。
+    const leaderCard = message.audienceType === "agent" && message.audienceId
+      ? latestFor.get(message.audienceId)
+      : undefined;
+    if (
+      leaderCard
+      && message.agentId === leaderCard.leaderId
+      && (message.messageKind === "card_note" || message.messageKind === "message")
+    ) {
+      byAssignment.get(leaderCard.id)?.push(message);
+    }
   }
   return byAssignment;
 }
