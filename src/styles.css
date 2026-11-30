@@ -1465,7 +1465,8 @@
 .assistant-working-line .ds-text-shimmer {
   --ds-shimmer-base: var(--color-text-secondary);
 }
-.assistant-working svg {
+.assistant-working svg,
+.assignment-card-working svg {
   animation: ds-spin var(--motion-spin-duration, 0.9s) linear infinite;
 }
 /* 智能体状态格（需求列表 / 任务卡片）：头像 + 轮播动作文案，超长截断 */

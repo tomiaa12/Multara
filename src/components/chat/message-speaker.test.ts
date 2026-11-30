@@ -112,6 +112,35 @@ describe("assignmentReplies", () => {
     expect(foldedAssignmentReplyIds(messages).has("r-log")).toBe(true);
     expect([...openAssignmentAssigneeIds(messages)]).toEqual(["member", "log"]);
   });
+
+  it("同一队员被连续派活两次时，回复只归到最近的卡片", () => {
+    const messages = [
+      message({ id: "u1", role: "user" }),
+      message({
+        id: "a-first",
+        role: "assistant",
+        agentId: "lead",
+        messageKind: "assignment",
+        audienceType: "agent",
+        audienceId: "member",
+      }),
+      message({ id: "r-first", role: "assistant", agentId: "member", audienceType: "agent", audienceId: "lead" }),
+      message({ id: "a-note", role: "assistant", agentId: "lead", audienceType: "user" }),
+      message({
+        id: "a-second",
+        role: "assistant",
+        agentId: "lead",
+        messageKind: "assignment",
+        audienceType: "agent",
+        audienceId: "member",
+      }),
+      message({ id: "r-second", role: "assistant", agentId: "member", audienceType: "agent", audienceId: "lead" }),
+      message({ id: "a-summary", role: "assistant", agentId: "lead", audienceType: "user" }),
+    ];
+    const grouped = assignmentReplies(messages);
+    expect(grouped.get("a-first")?.map((item) => item.id)).toEqual(["r-first"]);
+    expect(grouped.get("a-second")?.map((item) => item.id)).toEqual(["r-second"]);
+  });
 });
 
 describe("liveAssignmentAudience", () => {

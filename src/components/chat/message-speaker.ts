@@ -122,24 +122,29 @@ export function liveAssignmentAudience(
   return null;
 }
 
-/** 每张派活卡片收回自己队员的回复，避免接到后一张卡片下面。 */
+/**
+ * 每张派活卡片收回自己队员的回复。
+ * 同一个队员可能被连续派活两次：回复只归到它前面最近的那张卡片，
+ * 不能因为后面的卡片还没回复就把它算到第一张下面（否则后一张卡片一直停在「启动中」）。
+ */
 export function assignmentReplies(messages: ChatMessage[]): Map<string, ChatMessage[]> {
   const byAssignment = new Map<string, ChatMessage[]>();
-  const taken = new Set<string>();
-  messages.forEach((message, index) => {
-    if (!isLeaderAssignment(message) || !message.audienceId) return;
-    const replies: ChatMessage[] = [];
-    for (let cursor = index + 1; cursor < messages.length; cursor += 1) {
-      const item = messages[cursor];
-      if (!item || item.role === "user") break;
-      if (item.messageKind === "assignment" || taken.has(item.id)) continue;
-      if (item.role === "assistant" && item.agentId === message.audienceId) {
-        replies.push(item);
-        taken.add(item.id);
-      }
+  const latestFor = new Map<string, string>();
+  for (const message of messages) {
+    if (message.role === "user") {
+      latestFor.clear();
+      continue;
     }
-    byAssignment.set(message.id, replies);
-  });
+    if (isLeaderAssignment(message) && message.audienceId) {
+      byAssignment.set(message.id, []);
+      latestFor.set(message.audienceId, message.id);
+      continue;
+    }
+    if (message.role !== "assistant" || message.messageKind === "assignment") continue;
+    const card = message.agentId ? latestFor.get(message.agentId) : undefined;
+    if (!card) continue;
+    byAssignment.get(card)?.push(message);
+  }
   return byAssignment;
 }
 

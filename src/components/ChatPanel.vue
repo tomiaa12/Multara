@@ -45,7 +45,7 @@ import { findOpenEmptyChatSession, sessionHasSentMessage } from "../stores/chat-
 import { loadSessionListPrefs, saveSessionListPrefs } from "../stores/chat-session-list";
 import { exportChatDiagnostics } from "./chat/export-session-diagnostics";
 import { openSessionRawData } from "./session-raw/raw-data-state";
-import { liveCapacity, pickSessionLiveRun, resolveSessionLiveWorkStatus, retryItemFromRun } from "./agent-live-status";
+import { liveCapacity, liveRunMessage, pickSessionLiveRun, resolveSessionLiveWorkStatus, retryItemFromRun } from "./agent-live-status";
 import { latestRetrySignal, liveWorkParts, type RetrySignal } from "./chat/timeline-display";
 import ContextMenu, { type ContextMenuItem } from "./ui/ContextMenu.vue";
 import { activeMergeForProject } from "./scm/merge-targets";
@@ -517,10 +517,13 @@ function cardWorking(message: ChatMessage) {
   if (!running) return null;
   const found = store.data?.agents.find((item) => item.id === assigneeId);
   const elapsed = Math.max(0, Math.floor((liveClock.value - liveAnchor.value) / 1000));
-  const idleSeconds = running.lastEventAtMs
-    ? Math.max(0, (liveClock.value - running.lastEventAtMs) / 1000)
-    : undefined;
-  const line = liveWorkParts([], elapsed, {
+  const idleSeconds = Math.max(0, (liveClock.value - (running.lastEventAtMs ?? liveAnchor.value)) / 1000);
+  // 卡片里要显示队员正在做什么（跑命令 / 读文件），不能只拿空时间线一直停在「启动中」。
+  const live = liveRunMessage(store.messages, running);
+  const timeline = live?.timeline.length
+    ? live.timeline
+    : running.timelineItem ? [running.timelineItem] : [];
+  const line = liveWorkParts(timeline, elapsed, {
     language: store.data?.settings.language,
     status: running.status === "queued" ? "queued" : "running",
     idleSeconds,
