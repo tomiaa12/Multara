@@ -14402,6 +14402,17 @@ label.settings-row:hover {
   gap: var(--spacing-1-5);
   min-width: 0;
 }
+.req-project-row-unread {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+.ds-select-option .req-project-row,
+.inbox-list button > span.req-project-row:not(.agent-avatar):not(.inbox-meta):not(.ds-tooltip-trigger) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--spacing-2);
+}
 .req-project-row-name {
   min-width: 0;
   overflow: hidden;

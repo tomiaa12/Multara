@@ -16,6 +16,8 @@ withDefaults(defineProps<{
   badge?: string;
   /** 运行中时在头像左侧转圈 */
   liveSpinner?: boolean;
+  /** 收件箱未读条数；0 不显示 */
+  unreadCount?: number;
 }>(), {
   workers: () => [],
   idleLabel: "",
@@ -23,12 +25,14 @@ withDefaults(defineProps<{
   max: 3,
   badge: "",
   liveSpinner: false,
+  unreadCount: 0,
 });
 </script>
 
 <template>
-  <span class="req-project-row">
+  <span class="req-project-row" :class="{ unread: unreadCount > 0 }">
     <span class="req-project-row-title">
+      <i v-if="unreadCount" class="inbox-unread-dot" />
       <strong class="req-project-row-name">{{ name }}</strong>
       <span v-if="badge" class="ds-badge">{{ badge }}</span>
     </span>
@@ -43,5 +47,11 @@ withDefaults(defineProps<{
         :dialog-title="t('dashboard.col.workers')"
       />
     </span>
+    <UiCountBadge
+      v-if="unreadCount"
+      class="req-project-row-unread"
+      tone="primary"
+      :count="unreadCount"
+    />
   </span>
 </template>

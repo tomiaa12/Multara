@@ -261,7 +261,7 @@ onBeforeUnmount(() => {
       <li v-for="row in visible" :key="row.id">
         <button
           type="button"
-          :class="{ selected: row.id === selectedId }"
+          :class="{ selected: row.id === selectedId, unread: row.unreadCount > 0 }"
           @click="selectRow(row.id)"
           @contextmenu="onRowContext(row, $event)"
         >
@@ -270,6 +270,7 @@ onBeforeUnmount(() => {
             :session-ids="row.sessionIds"
             :workers="homeWorkerItems(row)"
             :idle-label="row.activityLabel"
+            :unread-count="row.unreadCount"
           />
         </button>
       </li>

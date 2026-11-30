@@ -342,4 +342,43 @@ describe("buildHomeProject workers", () => {
     expect(home.workerSentence).toContain("Miku");
     expect(home.workers.map((item) => item.key).sort()).toEqual(["agent:miku", "agent:reviewer"]);
   });
+
+  it("把这个需求的收件箱未读加总", () => {
+    const inboxItem = (patch: Partial<BootstrapData["inbox"][number]>) => ({
+      id: "inbox",
+      sessionId: "s1",
+      projectId: null,
+      taskId: null,
+      title: "",
+      preview: "",
+      status: "completed",
+      read: false,
+      readMessageId: null,
+      unreadCount: 1,
+      createdAt: "2026-01-01T00:00:00Z",
+      ...patch,
+    });
+    const data = baseData({
+      sessions: [
+        {
+          id: "s1",
+          projectId: "p1",
+          title: "对话",
+          targetType: "agent",
+          targetId: "miku",
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-02T00:00:00Z",
+        },
+      ],
+      inbox: [
+        inboxItem({ id: "on-session", unreadCount: 2 }),
+        inboxItem({ id: "same-session", projectId: "p1", unreadCount: 1 }),
+        inboxItem({ id: "by-project", sessionId: "loose", projectId: "p1", unreadCount: 5 }),
+        inboxItem({ id: "other", sessionId: "other", projectId: "p2", unreadCount: 9 }),
+        inboxItem({ id: "node", sessionId: "wf-node:x", projectId: "p1", unreadCount: 4 }),
+        inboxItem({ id: "archived", projectId: "p1", unreadCount: 7, archivedAt: "2026-01-03T00:00:00Z" }),
+      ],
+    });
+    expect(buildHomeProject(project, data, {}).unreadCount).toBe(8);
+  });
 });

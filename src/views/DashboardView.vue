@@ -533,7 +533,13 @@ const runShellStyle = computed(() => {
             >
               <td class="req-col-name">
                 <div class="req-table-name">
+                  <i v-if="row.unreadCount" class="inbox-unread-dot" />
                   <strong>{{ row.name }}</strong>
+                  <UiCountBadge
+                    v-if="row.unreadCount"
+                    tone="primary"
+                    :count="row.unreadCount"
+                  />
                   <span
                     v-if="row.pillText"
                     class="ds-badge"

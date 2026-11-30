@@ -43,6 +43,8 @@ export interface HomeProject {
   workers: HomeWorker[];
   /** 这个需求下所有会话；界面据此读实时 run 状态 */
   sessionIds: string[];
+  /** 收件箱里属于这个需求的未读条数，和收件箱角标同一套计数 */
+  unreadCount: number;
   gitCount: number;
   folderCount: number;
   searchText: string;
@@ -199,6 +201,21 @@ function pushUniqueWorker(list: HomeWorker[], seen: Set<string>, worker: HomeWor
   list.push(worker);
 }
 
+/** 这个需求在收件箱里的未读总数。会话挂在需求上、或条目自己写了需求 id，都算进来。 */
+export function projectUnreadCount(
+  projectId: string,
+  sessionIds: ReadonlySet<string>,
+  inbox: BootstrapData["inbox"],
+): number {
+  let total = 0;
+  for (const item of inbox) {
+    if (item.archivedAt || item.unreadCount <= 0) continue;
+    if (isWorkflowNodeSession(item.sessionId)) continue;
+    if (sessionIds.has(item.sessionId) || item.projectId === projectId) total += item.unreadCount;
+  }
+  return total;
+}
+
 function workingMetaOf(working: string[]): string {
   return working.length
     ? t("projectHome.workingMeta", { names: working.join(t("projectHome.listJoiner")) })
@@ -339,6 +356,7 @@ export function buildHomeProject(
     activityLabel,
     workers,
     sessionIds: sessions.map((item) => item.id),
+    unreadCount: projectUnreadCount(project.id, projectSessionIds, data.inbox),
     gitCount,
     folderCount,
     searchText,
