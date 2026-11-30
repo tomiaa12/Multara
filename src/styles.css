@@ -978,6 +978,10 @@
 .assignment-stack > .assignment-card-working {
   border-top: 1px solid var(--color-border);
 }
+/* 回复还在往下长时，工作行是同一个人的状态，不要在正文和头像之间再画一条线 */
+.assignment-stack > .assistant-turn:not(.assignment-turn) + .assignment-card-working {
+  border-top: 0;
+}
 .assignment-stack > .assignment-turn + .assistant-turn:not(.assignment-turn) {
   margin-top: 0;
   border: 0;

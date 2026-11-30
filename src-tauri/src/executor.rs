@@ -2562,7 +2562,13 @@ fn finish(
             );
         }
         // 工作流里单个智能体节点的回答不解析 @ 派活，避免串到流程外
-        if status == "completed" && !crate::workflow::is_plain_agent_node_session(&db, &run.session_id) {
+        // 卡片里的空回复和「评论：」都不解析 @。写了 @ 就会再触发对方。
+        let card_mentions = matches!(classify_card_reply(output), CardReply::Reply(_))
+            || !is_card_reply(&db, run);
+        if status == "completed"
+            && card_mentions
+            && !crate::workflow::is_plain_agent_node_session(&db, &run.session_id)
+        {
             let now = completed_at.to_rfc3339();
             if let Ok(created) = dispatch_mentions(&db, &run.id, output, &now) {
                 member_runs = created;
@@ -3106,18 +3112,129 @@ enum CardReply {
     Reply(String),
 }
 
-/// 负责人接中途进展时的正文：空着就是不回复；「评论：」留在卡片里但不 @；其余是卡片里的 @ 回复。
+fn is_card_reply(db: &rusqlite::Connection, run: &QueuedRun) -> bool {
+    db.query_row(
+        "SELECT grand.agent_id = ?2
+         FROM agent_runs child
+         JOIN agent_runs parent ON parent.id = child.parent_run_id
+         JOIN agent_runs grand ON grand.id = parent.parent_run_id
+         WHERE child.id = ?1",
+        params![run.id, run.agent_id],
+        |row| row.get(0),
+    )
+    .unwrap_or(false)
+}
+
+/// 去掉段首的 @名字 或 mention 链接，留下后面的正文。
+fn strip_leading_mention(text: &str) -> &str {
+    let trimmed = text.trim();
+    if let Some(rest) = trimmed.strip_prefix('[') {
+        if let Some(marker) = rest.find("](mention://") {
+            let after = &rest[marker + "](mention://".len()..];
+            if let Some(close) = after.find(')') {
+                let consumed = marker + "](mention://".len() + close + 1;
+                return rest[consumed..].trim_start_matches(|c: char| {
+                    c.is_whitespace() || "，,：:、".contains(c)
+                });
+            }
+        }
+    }
+    if let Some(rest) = trimmed.strip_prefix('@') {
+        let cut = rest
+            .char_indices()
+            .find(|(_, c)| c.is_whitespace() || matches!(*c, '（' | '(' | '，' | ',' | '：' | ':' | '、'))
+            .map(|(index, _)| index)
+            .unwrap_or(rest.len());
+        if cut > 0 {
+            return rest[cut..].trim_start_matches(|c: char| {
+                c.is_whitespace() || "，,：:、".contains(c)
+            });
+        }
+    }
+    trimmed
+}
+
+fn unwrap_parens(text: &str) -> &str {
+    let trimmed = text.trim();
+    for (open, close) in [('（', '）'), ('(', ')')] {
+        if let Some(inner) = trimmed
+            .strip_prefix(open)
+            .and_then(|rest| rest.strip_suffix(close))
+        {
+            return inner.trim();
+        }
+    }
+    trimmed
+}
+
+/// 「无补充 / 本轮不回复」这类套话。前面可以带 @名字。真正的要求不会整段都是这些词。
+fn is_declination(text: &str) -> bool {
+    let original = text.trim();
+    if original.is_empty() {
+        return false;
+    }
+    let stripped = unwrap_parens(strip_leading_mention(original));
+    let compact: String = stripped
+        .chars()
+        .filter(|c| !c.is_whitespace() && !"，,。．.！!；;：:、（）()【】[]「」\"'“”‘’…".contains(*c))
+        .flat_map(|c| c.to_lowercase())
+        .collect();
+    if compact.is_empty() {
+        return strip_leading_mention(original).trim().is_empty();
+    }
+    const PHRASES: &[&str] = &[
+        "没有要补充的",
+        "沒有要補充的",
+        "没有要补充",
+        "沒有要補充",
+        "无需补充",
+        "無需補充",
+        "无补充",
+        "無補充",
+        "没有补充",
+        "沒有補充",
+        "本轮不回复",
+        "本輪不回覆",
+        "这轮不回复",
+        "這輪不回覆",
+        "暂不回复",
+        "暫不回覆",
+        "先不回复",
+        "先不回覆",
+        "不用回复",
+        "不用回覆",
+        "无需回复",
+        "無需回覆",
+        "不回复",
+        "不回覆",
+        "nothingtoadd",
+        "willnotreply",
+        "wontreply",
+        "noreply",
+        "noresponse",
+    ];
+    let mut rest = compact.as_str();
+    while !rest.is_empty() {
+        let Some(phrase) = PHRASES.iter().find(|phrase| rest.starts_with(*phrase)) else {
+            return false;
+        };
+        rest = &rest[phrase.len()..];
+    }
+    true
+}
+
+/// 负责人接中途进展时的正文：空着或「不回复」套话都不展示；「评论：」留在卡片里但不 @；其余才会 @ 回去。
 fn classify_card_reply(text: &str) -> CardReply {
     let trimmed = text.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || is_declination(trimmed) {
         return CardReply::Silent;
     }
     let note = ["评论：", "评论:", "comment:", "Comment:"]
         .iter()
         .find_map(|prefix| trimmed.strip_prefix(prefix));
     if let Some(rest) = note {
-        let rest = rest.trim();
-        if rest.is_empty() {
+        let rest = strip_leading_mention(rest.trim()).trim();
+        if rest.is_empty() || is_declination(rest) {
             return CardReply::Silent;
         }
         return CardReply::Note(rest.to_string());
@@ -3213,6 +3330,7 @@ fn dispatch_mentions(
     let paragraphs: Vec<&str> = output.split("\n\n").collect();
     let mut kept: Vec<&str> = Vec::new();
     let mut jobs: Vec<(String, String)> = Vec::new();
+    let mut dropped_declination = false;
     let mut index = 0;
     while index < paragraphs.len() {
         let paragraph = paragraphs[index];
@@ -3252,11 +3370,28 @@ fn dispatch_mentions(
         }
         if instruction.is_empty() {
             kept.push(paragraph);
+        } else if is_declination(&instruction) {
+            // 「@对方（无补充，本轮不回复）」不是派活。留下这段会再触发对方。
+            dropped_declination = true;
         } else {
             jobs.push((id, instruction));
         }
     }
     if jobs.is_empty() {
+        if dropped_declination {
+            let remaining = kept.join("\n\n").trim().to_string();
+            let message_id = format!("run:{leader_run_id}");
+            if remaining.is_empty() {
+                db.execute("DELETE FROM messages WHERE id=?1", [&message_id])
+                    .map_err(|error| error.to_string())?;
+            } else {
+                db.execute(
+                    "UPDATE messages SET content=?1 WHERE id=?2",
+                    params![remaining, message_id],
+                )
+                .map_err(|error| error.to_string())?;
+            }
+        }
         return Ok(Vec::new());
     }
     let remaining = kept.join("\n\n").trim().to_string();
@@ -3299,7 +3434,7 @@ fn dispatch_mentions(
         let prompt = format!(
             "{}\n\n{}\n\n{}\n{instruction}",
             tr!("你是小队队员，向队长汇报。请根据队长说明完成你负责的部分。"),
-            tr!("需要让负责人中途看到进展时，可以主动用 `multara session reply --text \"…\"` 回报，可以多次，不是每次都必须。结束后仍给出最终回答。"),
+            tr!("只有遇到问题（做不下去、结果不对、缺信息、需要负责人决定），或已经有可以交代的结果而这一轮还要继续时，才用 `multara session reply --text \"…\"` 告诉负责人。正在查、正在跑命令、还在看，都不要发。结束后仍给出最终回答。"),
             tr!("队长说明：")
         );
         db.execute(
@@ -5611,6 +5746,26 @@ mod tests {
             super::CardReply::Reply(text) => assert_eq!(text, "文档路径对上了"),
             other => panic!("expected reply, got {other:?}"),
         }
+        assert!(matches!(
+            super::classify_card_reply("@CMDB发布（无补充，本轮不回复。）"),
+            super::CardReply::Silent
+        ));
+        assert!(matches!(
+            super::classify_card_reply("[@CMDB发布](mention://agent/cmdb)（无补充，本轮不回复。）"),
+            super::CardReply::Silent
+        ));
+        assert!(matches!(
+            super::classify_card_reply("评论：无补充"),
+            super::CardReply::Silent
+        ));
+        match super::classify_card_reply("评论：@CMDB发布 等他写完即可") {
+            super::CardReply::Note(text) => assert_eq!(text, "等他写完即可"),
+            other => panic!("expected note, got {other:?}"),
+        }
+        match super::classify_card_reply("@CMDB发布 再查一下订单") {
+            super::CardReply::Reply(text) => assert!(text.contains("再查一下订单")),
+            other => panic!("expected reply, got {other:?}"),
+        }
     }
 
     #[test]
@@ -5684,6 +5839,40 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_no_reply_mention_does_not_wake_the_member_or_stay_on_screen() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        crate::database::migrate(&db).unwrap();
+        db.execute_batch(
+            "INSERT INTO agents (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
+               VALUES ('miku', 'Miku', '', '', '', 'cursor', 'auto', 1),
+                      ('cmdb', 'CMDB发布', '', '', '', 'cursor', 'auto', 1);
+             INSERT INTO chat_sessions (id, title, target_type, target_id, created_at, updated_at)
+               VALUES ('s', 'S', 'agent', 'miku', 'n', 'n');
+             INSERT INTO agent_runs (id, session_id, agent_id, runtime_id, assignment, status, created_at, mode)
+               VALUES ('r', 's', 'miku', 'cursor', 'go', 'completed', 'n', 'agent');
+             INSERT INTO messages (id, session_id, role, content, created_at)
+               VALUES ('run:r', 's', 'assistant', 'x', '2026-01-01T00:00:00+00:00');",
+        )
+        .unwrap();
+        let created = super::dispatch_mentions(
+            &db,
+            "r",
+            "@CMDB发布（无补充，本轮不回复。）",
+            "2026-01-01T00:00:00+00:00",
+        )
+        .unwrap();
+        assert!(created.is_empty());
+        let runs: i64 = db
+            .query_row("SELECT COUNT(*) FROM agent_runs WHERE parent_run_id='r'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(runs, 0);
+        let messages: i64 = db
+            .query_row("SELECT COUNT(*) FROM messages WHERE id='run:r'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(messages, 0);
     }
 
     #[test]

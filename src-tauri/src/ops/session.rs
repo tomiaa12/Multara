@@ -207,7 +207,7 @@ pub fn reply(
             (Some(existing), Some(leader_id), false)
         } else {
             let assignment = tr!(
-                "你 @ 的成员发来一条中间进展（他还在运行，完成后还会再回你）：\n\n{text}\n\n可以不回复：没有要补充的就不要输出文字。要在卡片里回复他就直接写，界面会 @ 他。只在卡片里评论、不 @，用「评论：」开头。要给用户的总结，调用 `multara session reply --outside --text \"...\"`，正文留空。不要自己接手他的部分，也不要因为这条进展重新派活。",
+                "你 @ 的成员发来一条中间进展（他还在运行，完成后还会再回你）：\n\n{text}\n\n默认不要回复：正文留空，一个字都不要写。不要写 @对方，也不要写「无补充」「本轮不回复」。这里出现 @ 会再发一条消息给他，把他重新触发起来。\n\n只有要他改做法或补信息时才写正文，界面会替你 @ 他。只在卡片里留一句、不触发对方，用「评论：」开头，正文里不要写 @。要给用户的总结，调用 `multara session reply --outside --text \"...\"`，自己的正文留空。不要自己接手他的部分，也不要因为这条进展重新派活。",
                 text = text
             );
             let id = run::enqueue(
@@ -346,7 +346,8 @@ mod tests {
             )
             .unwrap();
         assert!(assignment.contains("已提交，还在等"));
-        assert!(assignment.contains("可以不回复"));
+        assert!(assignment.contains("默认不要回复"));
+        assert!(assignment.contains("不要写 @对方"));
         let parent_run: String = db
             .query_row(
                 "SELECT parent_run_id FROM agent_runs WHERE id=?1",
