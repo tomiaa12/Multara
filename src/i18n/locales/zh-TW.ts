@@ -2467,6 +2467,7 @@ const catalog: MessageCatalog = {
   "terminal.label": "終端機",
   "terminal.freePortFailed": "無法釋放連接埠",
   "terminal.resizeHeight": "調整終端機高度",
+  "terminal.resizeTabs": "調整標籤欄寬度",
   "terminal.newMenu": "新建終端機下拉選單",
   "terminal.clearTerminal": "清除終端機",
   "terminal.findInTerminal": "在終端機中尋找",

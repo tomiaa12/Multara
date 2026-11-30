@@ -2,6 +2,7 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { vMotion } from "../../ui/motion";
 import { canReadClipboard, copyText } from "../../utils/clipboard";
+import { readStorage, writeStorage } from "../../utils/safe-storage";
 import { Terminal } from "@xterm/xterm";
 import type { ILink, IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -161,6 +162,36 @@ const themeObserver = new MutationObserver(() => {
 });
 const body = ref<HTMLElement | null>(null);
 const tabsEl = ref<HTMLElement | null>(null);
+const TABS_WIDTH_KEY = "multara.terminal.tabsWidth";
+const TABS_WIDTH_MIN = 128;
+const TABS_WIDTH_MAX = 420;
+
+function readTabsWidth() {
+  const saved = Number(readStorage(TABS_WIDTH_KEY));
+  if (!Number.isFinite(saved)) return 168;
+  return Math.min(TABS_WIDTH_MAX, Math.max(TABS_WIDTH_MIN, Math.round(saved)));
+}
+
+const tabsWidth = ref(readTabsWidth());
+
+function beginTabsResize(event: PointerEvent) {
+  event.preventDefault();
+  const startX = event.clientX;
+  const start = tabsWidth.value;
+  document.body.classList.add("is-resizing-col");
+  const move = (moveEvent: PointerEvent) => {
+    tabsWidth.value = Math.min(TABS_WIDTH_MAX, Math.max(TABS_WIDTH_MIN, start - (moveEvent.clientX - startX)));
+    scheduleFit(false);
+  };
+  const up = () => {
+    document.body.classList.remove("is-resizing-col");
+    writeStorage(TABS_WIDTH_KEY, String(tabsWidth.value));
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
 
 const visibleSessions = computed(() => {
   const active = props.sessions.find((item) => item.id === props.activeId);
@@ -1231,6 +1262,18 @@ function updateSticky(id: string) {
   sticky.value = command?.command ?? "";
 }
 
+function splitMark(id: string) {
+  const session = props.sessions.find((item) => item.id === id);
+  const group = session?.groupId;
+  if (!group) return "";
+  const members = props.sessions.filter((item) => item.groupId === group);
+  if (members.length < 2) return "";
+  const at = members.findIndex((item) => item.id === id);
+  if (at <= 0) return "┌";
+  if (at === members.length - 1) return "└";
+  return "├";
+}
+
 function paneWeight(id: string) {
   return paneWeights.value[id] ?? 1;
 }
@@ -1492,12 +1535,20 @@ defineExpose({
       <p v-if="!sessions.length" class="terminal-placeholder">{{ t('terminal.noOpen') }}</p>
     </div>
     <div
+      class="terminal-tabs-resize"
+      role="separator"
+      aria-orientation="vertical"
+      :aria-label="t('terminal.resizeTabs')"
+      @pointerdown="beginTabsResize"
+    />
+    <div
       ref="tabsEl"
       class="bottom-panel-tabs vs-scroll"
+      :style="{ width: `${tabsWidth}px`, flexBasis: `${tabsWidth}px` }"
       @dblclick="onTabsDblClick"
       @contextmenu="openEmptyMenu"
     >
-      <template v-for="(session, index) in sessions" :key="session.id">
+      <template v-for="session in sessions" :key="session.id">
         <UiTooltip :content="tabTooltip(session)">
           <button v-motion="{ enter: 'fade' }"
             type="button"
@@ -1506,7 +1557,6 @@ defineExpose({
               active: session.id === activeId || visibleSessions.some((item) => item.id === session.id),
               busy: session.busy,
               error: session.exitCode,
-              'is-group-start': Boolean(session.groupId) && session.groupId !== sessions[index - 1]?.groupId,
               [`color-${session.color}`]: session.color,
             }"
             :data-terminal-tab="session.id"
@@ -1516,6 +1566,7 @@ defineExpose({
             @dblclick.stop="onTabDblClick(session.id)"
             @contextmenu="openTabMenu(session.id, $event)"
           >
+            <span v-if="splitMark(session.id)" class="bottom-panel-tab-split">{{ splitMark(session.id) }}</span>
             <Codicon :name="session.icon || 'terminal'" :size="14" :spin="session.busy" />
             <span v-if="renameId !== session.id">{{ tabLabel(session) }}</span>
             <input

@@ -2467,6 +2467,7 @@ Who is this for? Any constraints?
   "terminal.label": "Terminal",
   "terminal.freePortFailed": "Could not free port",
   "terminal.resizeHeight": "Resize terminal height",
+  "terminal.resizeTabs": "Resize tab column",
   "terminal.newMenu": "New terminal menu",
   "terminal.clearTerminal": "Clear terminal",
   "terminal.findInTerminal": "Find in terminal",

@@ -15789,7 +15789,6 @@ body.is-resizing-col * {
   justify-content: flex-end;
   height: 35px;
   padding: 0 var(--spacing-2);
-  border-bottom: 1px solid var(--color-border-light);
   background: var(--color-surface);
 }
 .bottom-panel-actions { display: flex; align-items: center; flex: 0 0 auto; gap: var(--spacing-0-5); min-width: 0; }
@@ -15801,18 +15800,31 @@ body.is-resizing-col * {
 }
 .bottom-panel-tabs {
   display: flex;
-  flex: 0 0 148px;
+  flex: 0 0 168px;
   flex-direction: column;
   align-items: stretch;
   gap: 1px;
-  width: 148px;
-  min-width: 0;
+  width: 168px;
+  min-width: 128px;
+  max-width: 50%;
   min-height: 0;
   padding: 4px;
   overflow-x: hidden;
   overflow-y: auto;
-  border-left: 1px solid var(--color-border-light);
+  border-left: 1px solid var(--color-border);
   background: var(--color-surface);
+}
+.terminal-tabs-resize {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 4px;
+  margin-right: -1px;
+  cursor: col-resize;
+  background: transparent;
+}
+.terminal-tabs-resize:hover,
+body.is-resizing-col .terminal-tabs-resize {
+  background: var(--color-primary);
 }
 /* 提示层是 flex 子项；竖排时拉满列宽，避免标题省略时关闭按钮挤出 tab */
 .bottom-panel-tabs > .ds-tooltip-trigger {
@@ -15827,8 +15839,9 @@ body.is-resizing-col * {
   align-items: center;
   justify-content: flex-start;
   gap: var(--spacing-1-5);
-  height: var(--control-height-sm);
-  padding: 0 var(--spacing-2);
+  height: 28px;
+  padding: 0 8px;
+  line-height: 28px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -15849,6 +15862,29 @@ body.is-resizing-col * {
   white-space: nowrap;
   cursor: grab;
   user-select: none;
+}
+.bottom-panel-tab > .codicon {
+  flex: 0 0 16px;
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  line-height: 16px;
+  text-align: center;
+}
+.bottom-panel-tab > .ds-tooltip-trigger {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+.bottom-panel-tab > span,
+.bottom-panel-tab-split {
+  line-height: 28px;
+}
+.bottom-panel-tab-split {
+  flex: 0 0 auto;
+  width: 1em;
+  color: var(--color-text-tertiary);
+  font-family: Menlo, Monaco, Consolas, monospace;
+  text-align: center;
 }
 .bottom-panel-tab > span {
   flex: 1 1 auto;
@@ -15879,11 +15915,6 @@ body.is-dragging-terminal-tab * {
 .bottom-panel-tab.active i { color: var(--color-text); }
 .bottom-panel-tab.busy { color: var(--color-text); }
 .bottom-panel-tab.error { color: var(--color-danger, #f14c4c); }
-.bottom-panel-tab.is-group-start {
-  margin-top: 6px;
-  border-top: 1px solid var(--color-border);
-  padding-top: 4px;
-}
 .bottom-panel-tab.color-red { box-shadow: inset 2px 0 0 #f14c4c; }
 .bottom-panel-tab.color-green { box-shadow: inset 2px 0 0 #23d18b; }
 .bottom-panel-tab.color-yellow { box-shadow: inset 2px 0 0 #f5f543; }
@@ -15893,7 +15924,14 @@ body.is-dragging-terminal-tab * {
 .bottom-panel-actions button { width: var(--control-height-sm); justify-content: center; padding: 0; }
 .bottom-panel-actions button:hover:not(:disabled) { background: var(--color-surface-hover); color: var(--color-text-strong); }
 .bottom-panel-empty, .terminal-placeholder { color: var(--color-text-tertiary); font-size: var(--font-size-sm); }
-.terminal-body { position: relative; flex: 1; min-height: 0; background: var(--color-surface-raised); }
+.terminal-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--color-surface-raised);
+}
 .terminal-suggest {
   position: absolute;
   z-index: 6;
@@ -15945,7 +15983,9 @@ body.is-dragging-terminal-tab * {
 .terminal-suggest li { display: flex; align-items: center; gap: 6px; }
 .terminal-panes {
   display: flex;
+  width: 100%;
   height: 100%;
+  min-width: 0;
   min-height: 0;
 }
 .terminal-pane {
@@ -15978,12 +16018,17 @@ body.is-resizing-col .terminal-split-resize::before {
   flex: 1 1 auto;
   width: 0;
   min-width: 0;
-  height: 20px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
   color: inherit;
   font: inherit;
+  line-height: 28px;
 }
 .terminal-sticky {
   position: absolute;

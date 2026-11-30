@@ -2468,6 +2468,7 @@ const catalog: MessageCatalog = {
   "terminal.label": "Terminal",
   "terminal.freePortFailed": "Could not free port",
   "terminal.resizeHeight": "Resize terminal height",
+  "terminal.resizeTabs": "탭 열 너비 조정",
   "terminal.newMenu": "New terminal menu",
   "terminal.clearTerminal": "Clear terminal",
   "terminal.findInTerminal": "Find in terminal",
