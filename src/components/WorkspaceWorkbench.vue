@@ -122,6 +122,7 @@ import EditorOutline from "./workbench/EditorOutline.vue";
 import ExplorerTimeline from "./workbench/ExplorerTimeline.vue";
 import SearchView from "./workbench/SearchView.vue";
 import TerminalPanel, { type TerminalTab } from "./workbench/TerminalPanel.vue";
+import { terminalSelectionContext } from "./workbench/terminal-selection";
 import WorkbenchViewTabs from "./workbench/WorkbenchViewTabs.vue";
 import {
   WORKBENCH_VIEW,
@@ -5443,18 +5444,11 @@ async function importNativeOsPaths(paths: string[], zone: string, clientX: numbe
 
 function addTerminalSelectionToChat(payload: { text: string; startLine: number; endLine: number }) {
   const tab = terminalTabs.value.find((item) => item.id === activeTerminalId.value);
-  if (!payload.text.trim()) return;
-  // 超大终端选区无法回读文件，静默跳过（对齐代码选区：不打扰用户）。
-  if (isOversizedInlineSelection(payload.text, payload.startLine, payload.endLine)) return;
-  const context: EditorSelectionContext = {
-    id: crypto.randomUUID(),
-    workspaceId: tab?.workspaceId ?? workspaces.value[0]?.id ?? "",
-    path: tab?.title || t("workbench.terminalTab"),
-    startLine: payload.startLine,
-    endLine: payload.endLine,
-    text: payload.text,
-    source: "terminal",
-  };
+  const context = terminalSelectionContext(payload, tab, {
+    workspaceId: workspaces.value[0]?.id ?? "",
+    title: t("workbench.terminalTab"),
+  });
+  if (!context) return;
   if (props.preview) {
     chatPanel.value?.insertChip(context);
     return;

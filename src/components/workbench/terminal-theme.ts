@@ -58,15 +58,17 @@ export function isLightTheme() {
 }
 
 export function terminalTheme(): ITheme {
+  // 与底部面板（.terminal-body）同色，避免终端区与面板之间出现色块。
+  // 概览标尺左边那条线用同一颜色：xterm 不接受 transparent，会退回前景色。
+  const background = resolveToken("--color-surface-raised", "#1e1e1e");
   return {
     ...(isLightTheme() ? LIGHT_ANSI : DARK_ANSI),
-    // 与底部面板（.terminal-body）同色，避免终端区与面板之间出现色块
-    background: resolveToken("--color-surface-raised", "#1e1e1e"),
+    background,
     foreground: resolveToken("--color-text", "#cccccc"),
     cursor: resolveToken("--color-text-secondary", "#aeafad"),
     selectionBackground: resolveToken("--color-primary-subtle", "#264f78"),
     selectionInactiveBackground: resolveToken("--color-surface-hover", "#3a3d41"),
-    overviewRulerBorder: "transparent",
+    overviewRulerBorder: background,
   };
 }
 

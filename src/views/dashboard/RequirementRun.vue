@@ -8,6 +8,7 @@ import ChatPanel from "../../components/ChatPanel.vue";
 import RequirementProjectRow from "../../components/dashboard/RequirementProjectRow.vue";
 import ContextMenu, { type ContextMenuItem } from "../../components/ui/ContextMenu.vue";
 import SegmentedTabs from "../../components/ui/SegmentedTabs.vue";
+import type { EditorSelectionContext } from "../../domain/types";
 import { t } from "../../i18n";
 import { useAppStore } from "../../stores/app";
 import InboxToolRail from "../inbox/InboxToolRail.vue";
@@ -52,7 +53,7 @@ const selectedId = ref<string | null>(null);
 const viewport = useViewport();
 const { mode: paneMode, back: backToList } = useListDetail(selectedId, { allowSplitOnMedium: true });
 const railResizable = computed(() => paneMode.value === LIST_DETAIL_MODE.split && !viewport.touch.value && !viewport.isNarrow.value);
-const chatPanel = ref<{ focus: () => void } | null>(null);
+const chatPanel = ref<{ focus: () => void; insertChip: (context: EditorSelectionContext) => void } | null>(null);
 const pickedWorkspaceId = ref("");
 const menu = ref<{ x: number; y: number; row: HomeProject } | null>(null);
 const railWidth = ref(readRunRail());
@@ -327,6 +328,7 @@ onBeforeUnmount(() => {
       :task-id="null"
       @pick-workspace="pickedWorkspaceId = $event"
       @layout="emit('layout', $event)"
+      @add-to-chat="chatPanel?.insertChip($event)"
     />
   </KeepAlive>
 

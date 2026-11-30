@@ -1,3 +1,6 @@
+import type { EditorSelectionContext } from "../../domain/types";
+import { isOversizedInlineSelection } from "../chat/composer-content";
+
 /** 终端快照最多保留的行数，和行号偏移一起交给智能体。 */
 export const TERMINAL_SNAPSHOT_LINE_CAP = 4000;
 
@@ -42,6 +45,25 @@ export function snapshotLines(lines: string[]) {
 }
 
 /** 按钮悬停在区块右上角外侧，不占终端行内的位置。区块顶超出可视区时贴在可视区右上角。 */
+/** 终端选区收成聊天芯片。太大或是空白时不添加。 */
+export function terminalSelectionContext(
+  payload: { text: string; startLine: number; endLine: number },
+  tab: { workspaceId?: string; title?: string } | undefined,
+  fallback: { workspaceId: string; title: string },
+): EditorSelectionContext | null {
+  if (!payload.text.trim()) return null;
+  if (isOversizedInlineSelection(payload.text, payload.startLine, payload.endLine)) return null;
+  return {
+    id: crypto.randomUUID(),
+    workspaceId: tab?.workspaceId || fallback.workspaceId,
+    path: tab?.title || fallback.title,
+    startLine: payload.startLine,
+    endLine: payload.endLine,
+    text: payload.text,
+    source: "terminal",
+  };
+}
+
 export function placeTerminalAddButton(
   block: { top: number },
   bounds: { width: number; height: number },

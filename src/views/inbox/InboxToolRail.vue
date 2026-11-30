@@ -30,6 +30,7 @@ import MarkdownSourceSwitch from "../../components/workbench/MarkdownSourceSwitc
 import { isMarkdownFile } from "../../components/workbench/markdown-source";
 import SearchView from "../../components/workbench/SearchView.vue";
 import TerminalPanel from "../../components/workbench/TerminalPanel.vue";
+import { terminalSelectionContext } from "../../components/workbench/terminal-selection";
 import WorkspaceFileTree from "../../components/workbench/WorkspaceFileTree.vue";
 import { fileNameOf, workspaceMode, workspaceModeHint, workspaceModeLabel, workspaceSubtitle } from "../../components/workbench/workspace-mode";
 import { loadScmDiff, scmDiffId, scmOpensAsFile } from "../../components/workbench/scm-diff";
@@ -408,6 +409,15 @@ const ADD_TABS = [
   { id: "browser", label: "inbox.tool.browser", icon: "globe" },
   { id: "search", label: "workbench.search", icon: "search" },
 ] as const;
+
+function addTerminalSelectionToChat(payload: { text: string; startLine: number; endLine: number }) {
+  const tab = sessions.value.find((item) => item.id === activeTerminalId.value);
+  const context = terminalSelectionContext(payload, tab, {
+    workspaceId: props.workspaceId,
+    title: t("workbench.terminalTab"),
+  });
+  if (context) emit("addToChat", context);
+}
 
 function readTerminalHeight() {
   const stored = Number(localStorage.getItem(TERMINAL_HEIGHT_KEY));
@@ -2023,6 +2033,7 @@ onBeforeUnmount(() => {
       @patch="patchTerminalSession"
       @open-url="showBrowser"
       @open-path="openTerminalPath"
+      @add-to-chat="addTerminalSelectionToChat"
       @default-profile="setDefaultProfile"
     />
   </div>
