@@ -92,7 +92,7 @@ const sentTarget = computed(() =>
 );
 
 const channelSource = computed(() => {
-  if (!props.message.sourceType) return "";
+  if (!props.message.sourceType || props.message.sourceType === "plan_action") return "";
   const meta = (props.message.sourceMeta ?? {}) as Record<string, unknown>;
   const device = String(meta.deviceName ?? "").trim();
   if (device) return t("remote.fromDevice", { device });

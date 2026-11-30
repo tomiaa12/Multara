@@ -68,8 +68,14 @@ const singleLine = ref(true);
 const OVERFLOW_TOLERANCE_PX = 1;
 let clipObserver: ResizeObserver | undefined;
 
+const isPlanApprove = computed(() => {
+  if (props.message.sourceMeta?.planAction === "approve") return true;
+  if (props.message.sourceType !== "plan_action") return false;
+  const action = props.message.sourceMeta?.planAction;
+  return action !== "refine" && action !== "reject";
+});
 const nodes = computed(() => {
-  const parsed = props.message.sourceMeta?.planAction === "approve"
+  const parsed = isPlanApprove.value
     ? nodesWithPlanApproveChip(props.message.content, props.message.id, t("chat.plan.userApprove"))
     : parseUserPromptNodes(props.message.content);
   return expandPastedTextNodes(parsed);
@@ -103,7 +109,7 @@ const contexts = computed<EditorSelectionContext[]>(() =>
 /** 完善计划仍标在输入框上方；批准计划收进输入框芯片。其余只标非自动模式 */
 const promptTag = computed(() => {
   const planAction = props.message.sourceMeta?.planAction;
-  if (planAction === "approve") return null;
+  if (isPlanApprove.value) return null;
   if (planAction === "refine") return { kind: "refine", label: t("chat.plan.userRefine") };
   const mode = props.message.requestedMode;
   if (!mode || mode === DEFAULT_RUN_MODE) return null;
