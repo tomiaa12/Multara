@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ArrowDown, ArrowUp, Plus, Search, SearchX, Sparkles, Store } from "@lucide/vue";
-import type { CatalogItem, GlobalResource, PromptFile, ResourceSource } from "../domain/types";
+import type { Agent, CatalogItem, GlobalResource, PromptFile, ResourceSource } from "../domain/types";
 import { copyText } from "../utils/clipboard";
 import CliSourceIcon from "../components/CliSourceIcon.vue";
 import AvatarStack from "../components/ui/AvatarStack.vue";
@@ -16,12 +16,20 @@ import { confirmDialog } from "../components/ui/confirm-dialog";
 import { t } from "../i18n";
 import { useAppStore } from "../stores/app";
 import * as backend from "../services/backend";
+import RemoteImportButton from "./portable/RemoteImportButton.vue";
 import CreateSkillDialog from "./CreateSkillDialog.vue";
 import CatalogBrowse from "./CatalogBrowse.vue";
 import { ALL_SOURCES, compareResourceSourceLabels } from "./resource-source-nav";
 
 type Usage = "all" | "used" | "unused";
 type SortField = "updated" | "name";
+
+const props = defineProps<{
+  picker?: boolean;
+  catalogSkills?: GlobalResource[];
+  catalogAgents?: Agent[];
+}>();
+const selected = defineModel<string[]>("selected", { default: () => [] });
 
 const store = useAppStore();
 const router = useRouter();
@@ -38,10 +46,24 @@ const sortDesc = ref(true);
 const expanded = ref(new Set<string>());
 const menu = ref<{ x: number; y: number; skill: GlobalResource } | null>(null);
 
-const skills = computed(() => store.data?.resources.filter((item) => item.kind === "skill") ?? []);
+const skills = computed(() =>
+  props.picker ? props.catalogSkills ?? [] : store.data?.resources.filter((item) => item.kind === "skill") ?? [],
+);
 
 function usersOf(skill: GlobalResource) {
-  return store.data?.agents.filter((agent) => agent.skillIds.includes(skill.id)) ?? [];
+  const agents = props.picker ? props.catalogAgents ?? [] : store.data?.agents ?? [];
+  return agents.filter((agent) => agent.skillIds.includes(skill.id));
+}
+
+function skillSelected(id: string) {
+  return selected.value.includes(id);
+}
+
+function toggleSkill(id: string) {
+  const next = new Set(selected.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  selected.value = [...next];
 }
 
 function sourceName(owner: string) {
@@ -121,11 +143,12 @@ function onDirectorySort(key: string) {
 }
 
 const directoryColumns = computed<DirectoryColumn[]>(() => [
+  ...(props.picker ? [{ key: "pick", label: "", size: "28px" }] : []),
   { key: "source", label: t("common.source"), size: "112px" },
   { key: "name", label: t("common.name"), size: "minmax(0, 1fr)", sortable: true },
   { key: "users", label: t("skills.col.users"), size: "120px" },
   { key: "updated", label: t("common.updatedAt"), size: "88px", sortable: true },
-  { key: "actions", label: t("skills.col.actions"), size: "minmax(300px, 1.1fr)", actions: true },
+  ...(props.picker ? [] : [{ key: "actions", label: t("skills.col.actions"), size: "minmax(300px, 1.1fr)", actions: true }]),
 ]);
 
 function canExpand(skill: GlobalResource) {
@@ -297,7 +320,8 @@ const emptyHint = computed(() => {
           >{{ t("skills.learnMore") }}</a>
         </p>
       </div>
-      <div class="header-actions">
+      <div v-if="!picker" class="header-actions">
+        <RemoteImportButton kind="skills" />
         <UiButton @click="browsing = true"><Store :size="14" /> {{ t("skills.browse") }}</UiButton>
         <UiButton @click="openConvert">{{ t("skills.convertPrompt") }}</UiButton>
         <UiButton variant="primary" @click="creating = true"><Plus :size="14" /> {{ t("skills.create") }}</UiButton>
@@ -345,10 +369,19 @@ const emptyHint = computed(() => {
           class="agent-directory-row"
           role="link"
           tabindex="0"
-          @click="openSkill(skill)"
-          @keydown.enter.prevent="openSkill(skill)"
-          @contextmenu="openMenu($event, skill)"
+          @click="picker ? toggleSkill(skill.id) : openSkill(skill)"
+          @keydown.enter.prevent="picker ? toggleSkill(skill.id) : openSkill(skill)"
+          @contextmenu="picker ? undefined : openMenu($event, skill)"
         >
+          <span v-if="picker" class="agent-directory-check" @click.stop>
+            <input
+              type="checkbox"
+              class="ui-checkbox"
+              :checked="skillSelected(skill.id)"
+              :aria-label="skill.name"
+              @change="toggleSkill(skill.id)"
+            />
+          </span>
           <span class="skill-source">
             <CliSourceIcon :owner="skill.owner || 'multara'" :size="16" />
             <span>{{ skill.sourceLabel || sourceName(skill.owner) }}</span>
@@ -381,7 +414,7 @@ const emptyHint = computed(() => {
             />
           </span>
           <UiRelativeTime :value="skill.updatedAt" />
-          <span class="ui-directory-actions" @click.stop>
+          <span v-if="!picker" class="ui-directory-actions" @click.stop>
             <UiSelect
               size="sm"
               variant="ghost"

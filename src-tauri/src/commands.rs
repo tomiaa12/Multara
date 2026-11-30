@@ -2470,6 +2470,50 @@ fn scan_all(state: &AppState) -> Result<Vec<GlobalResource>, String> {
 }
 
 #[tauri::command]
+pub fn export_catalog(kind: String, state: State<'_, AppState>) -> Result<crate::portable::CatalogSnapshot, String> {
+    let _span = crate::diag::span("export_catalog");
+    let db = state.lock_db()?;
+    crate::portable::export(&db, &kind)
+}
+
+#[tauri::command]
+pub fn import_catalog(
+    request: crate::portable::ImportRequest,
+    state: State<'_, AppState>,
+) -> Result<crate::portable::ImportReport, String> {
+    let _span = crate::diag::span("import_catalog");
+    let mut db = state.lock_db()?;
+    let report = crate::portable::import(&mut db, &request)?;
+    let names = report
+        .imported
+        .iter()
+        .chain(report.skipped.iter().map(|item| &item.name))
+        .take(40)
+        .cloned()
+        .collect::<Vec<_>>();
+    crate::remote::store::insert_audit(
+        &db,
+        &crate::remote::store::AuditEntry {
+            action: "catalog_import".into(),
+            cmd: Some("import_catalog".into()),
+            resource_kind: Some("catalog".into()),
+            resource_id: Some(request.kind.clone()),
+            outcome: "ok".into(),
+            device_name: tr!("本机"),
+            detail: serde_json::json!({
+                "hostId": request.host_id,
+                "conflict": request.on_conflict,
+                "imported": report.imported.len(),
+                "skipped": report.skipped.len(),
+                "names": names,
+            }),
+            ..crate::remote::store::AuditEntry::default()
+        },
+    );
+    Ok(report)
+}
+
+#[tauri::command]
 pub async fn scan_resources(app: AppHandle) -> Result<Vec<GlobalResource>, String> {
     let _span = crate::diag::span("scan_resources");
     off_main(app, scan_all).await

@@ -784,5 +784,161 @@
     "zh-TW": "寫入 Cursor MCP 啟用狀態失敗：{error}",
     "ja": "Cursor MCP の有効/無効を保存できませんでした：{error}",
     "ko": "Cursor MCP 활성화 상태를 저장하지 못했습니다: {error}"
+  },
+  "同名处理方式无效": {
+    "en": "Unknown duplicate handling",
+    "zh-TW": "同名處理方式無效",
+    "ja": "同名の処理方法が無効です",
+    "ko": "같은 이름 처리 방식이 잘못되었습니다"
+  },
+  "同名 MCP 太多，请换一个名称": {
+    "en": "Too many MCP servers share this name. Pick another name",
+    "zh-TW": "同名 MCP 太多，請換一個名稱",
+    "ja": "同名の MCP が多すぎます。別の名前にしてください",
+    "ko": "같은 이름의 MCP가 너무 많습니다. 다른 이름을 사용하세요"
+  },
+  "导出类型无效": {
+    "en": "Unknown export type",
+    "zh-TW": "匯出類型無效",
+    "ja": "書き出しの種類が無効です",
+    "ko": "내보내기 유형이 잘못되었습니다"
+  },
+  "导入类型无效": {
+    "en": "Unknown import type",
+    "zh-TW": "匯入類型無效",
+    "ja": "読み込みの種類が無効です",
+    "ko": "가져오기 유형이 잘못되었습니다"
+  },
+  "系统智能体不能导入": {
+    "en": "The built-in agent cannot be imported",
+    "zh-TW": "系統智慧體不能匯入",
+    "ja": "システムのエージェントは読み込めません",
+    "ko": "시스템 에이전트는 가져올 수 없습니다"
+  },
+  "本机没有运行时 {runtime}": {
+    "en": "This computer has no runtime {runtime}",
+    "zh-TW": "本機沒有執行環境 {runtime}",
+    "ja": "このコンピュータにランタイム {runtime} がありません",
+    "ko": "이 컴퓨터에 런타임 {runtime}이(가) 없습니다"
+  },
+  "找不到成员名称": {
+    "en": "Could not find the member name",
+    "zh-TW": "找不到成員名稱",
+    "ja": "メンバー名が見つかりません",
+    "ko": "멤버 이름을 찾을 수 없습니다"
+  },
+  "本机没有同名智能体：{name}": {
+    "en": "This computer has no agent named {name}",
+    "zh-TW": "本機沒有同名智慧體：{name}",
+    "ja": "このコンピュータに同名のエージェントがありません：{name}",
+    "ko": "이 컴퓨터에 같은 이름의 에이전트가 없습니다: {name}"
+  },
+  "本机有多个同名智能体：{name}": {
+    "en": "This computer has more than one agent named {name}",
+    "zh-TW": "本機有多個同名智慧體：{name}",
+    "ja": "このコンピュータに同名のエージェントが複数あります：{name}",
+    "ko": "이 컴퓨터에 같은 이름의 에이전트가 여러 개 있습니다: {name}"
+  },
+  "名称无效": {
+    "en": "Invalid name",
+    "zh-TW": "名稱無效",
+    "ja": "名前が無効です",
+    "ko": "이름이 잘못되었습니다"
+  },
+  "本机不支持这个来源": {
+    "en": "This computer does not support that source",
+    "zh-TW": "本機不支援這個來源",
+    "ja": "このコンピュータはその入手元に対応していません",
+    "ko": "이 컴퓨터는 해당 출처를 지원하지 않습니다"
+  },
+  "已存在同名 Skill": {
+    "en": "A skill with this name already exists",
+    "zh-TW": "已存在同名 Skill",
+    "ja": "同名の Skill が既にあります",
+    "ko": "같은 이름의 Skill이 이미 있습니다"
+  },
+  "MCP 配置无效": {
+    "en": "The MCP configuration is invalid",
+    "zh-TW": "MCP 設定無效",
+    "ja": "MCP の設定が無効です",
+    "ko": "MCP 구성이 잘못되었습니다"
+  },
+  "已存在同名 MCP": {
+    "en": "An MCP server with this name already exists",
+    "zh-TW": "已存在同名 MCP",
+    "ja": "同名の MCP が既にあります",
+    "ko": "같은 이름의 MCP가 이미 있습니다"
+  },
+  "本机没有同名{kind}：{name}": {
+    "en": "This computer has no matching {kind}: {name}",
+    "zh-TW": "本機沒有同名{kind}：{name}",
+    "ja": "このコンピュータに同名の{kind}がありません：{name}",
+    "ko": "이 컴퓨터에 같은 {kind}이(가) 없습니다: {name}"
+  },
+  "已存在同名项": {
+    "en": "An item with this name already exists",
+    "zh-TW": "已存在同名項目",
+    "ja": "同名の項目が既にあります",
+    "ko": "같은 이름의 항목이 이미 있습니다"
+  },
+  "有多个同名项，不能覆盖": {
+    "en": "Several items share this name, so it cannot be overwritten",
+    "zh-TW": "有多個同名項目，不能覆蓋",
+    "ja": "同名の項目が複数あるため上書きできません",
+    "ko": "같은 이름의 항목이 여러 개라 덮어쓸 수 없습니다"
+  },
+  "Skill 目录不存在": {
+    "en": "The skill folder does not exist",
+    "zh-TW": "Skill 目錄不存在",
+    "ja": "Skill のフォルダがありません",
+    "ko": "Skill 폴더가 없습니다"
+  },
+  "缺少 SKILL.md": {
+    "en": "SKILL.md is missing",
+    "zh-TW": "缺少 SKILL.md",
+    "ja": "SKILL.md がありません",
+    "ko": "SKILL.md가 없습니다"
+  },
+  "Skill 目录层级过深": {
+    "en": "The skill folder is nested too deeply",
+    "zh-TW": "Skill 目錄層級過深",
+    "ja": "Skill フォルダの階層が深すぎます",
+    "ko": "Skill 폴더 계층이 너무 깊습니다"
+  },
+  "不导出符号链接：{path}": {
+    "en": "Symlinks are not exported: {path}",
+    "zh-TW": "不匯出符號連結：{path}",
+    "ja": "シンボリックリンクは書き出しません：{path}",
+    "ko": "심볼릭 링크는 내보내지 않습니다: {path}"
+  },
+  "Skill 文件过多": {
+    "en": "The skill has too many files",
+    "zh-TW": "Skill 檔案過多",
+    "ja": "Skill のファイルが多すぎます",
+    "ko": "Skill 파일이 너무 많습니다"
+  },
+  "Skill 体积超过限制": {
+    "en": "The skill is over the size limit",
+    "zh-TW": "Skill 體積超過限制",
+    "ja": "Skill のサイズが上限を超えています",
+    "ko": "Skill 크기가 제한을 넘습니다"
+  },
+  "包含无法导出的二进制文件：{path}": {
+    "en": "Contains a binary file that cannot be exported: {path}",
+    "zh-TW": "包含無法匯出的二進位檔案：{path}",
+    "ja": "書き出せないバイナリファイルがあります：{path}",
+    "ko": "내보낼 수 없는 바이너리 파일이 있습니다: {path}"
+  },
+  "本机": {
+    "en": "This computer",
+    "zh-TW": "本機",
+    "ja": "このコンピュータ",
+    "ko": "이 컴퓨터"
+  },
+  "Skill 路径无效": {
+    "en": "Invalid skill path",
+    "zh-TW": "Skill 路徑無效",
+    "ja": "Skill のパスが無効です",
+    "ko": "Skill 경로가 잘못되었습니다"
   }
 }

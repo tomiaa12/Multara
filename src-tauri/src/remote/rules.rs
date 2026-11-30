@@ -41,6 +41,8 @@ pub enum Post {
     ProjectDeleted(String),
     TerminalOpened,
     Terminals,
+    /// 智能体 / 小队 / Skill / MCP 导出：按分组范围裁剪后再离开主机。
+    Catalog,
 }
 
 /// 远程能看到的 Runtime 字段：不含命令行、路径、接口地址。
@@ -258,6 +260,17 @@ pub fn authorize(db: &Connection, ctx: &DeviceCtx, cmd: &str, args: &Value) -> R
         "bootstrap" => plan(Perm::ProjectRead, Post::Bootstrap),
         "list_projects_and_workspaces" => plan(Perm::ProjectRead, Post::ProjectsAndWorkspaces),
         "list_agents_and_squads" => plan(Perm::TaskRead, Post::AgentsAndSquads),
+        "export_catalog" => {
+            let kind = required(args, "kind")?;
+            let perm = match kind {
+                "agents" | "squads" => Perm::TaskRead,
+                "skills" => Perm::FileRead,
+                // MCP 配置可能含请求头和令牌，和修改文件同一档。
+                "mcp" => Perm::FileWrite,
+                _ => return Err(bad_args("kind")),
+            };
+            plan(perm, Post::Catalog)
+        }
         "list_runtimes" => plan(Perm::TaskRead, Post::Runtimes),
         "list_active_runs" => plan(Perm::TaskRead, Post::BySession),
         "list_task_inbox_surfaces" => plan(Perm::TaskRead, Post::Nested),
@@ -571,6 +584,7 @@ pub fn post_process(db: &Connection, ctx: &DeviceCtx, post: &Post, value: Value)
         Post::Bootstrap => filter()?.bootstrap(value),
         Post::ProjectsAndWorkspaces => filter()?.projects_and_workspaces(value),
         Post::AgentsAndSquads => filter()?.agents_and_squads(value),
+        Post::Catalog => scope::filter_catalog(&ctx.group, value),
         Post::BySession => filter()?.session_list(value, "sessionId"),
         Post::Nested => filter()?.nested_sessions(value),
         Post::ActiveDiff => filter()?.active_diff(value),
@@ -744,9 +758,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = database(&dir.path().to_string_lossy());
         let owner = ctx(Role::Owner, false);
-        for cmd in ["save_settings", "add_workspace", "save_automation", "read_external_file", "open_external_url"] {
+        for cmd in ["save_settings", "add_workspace", "save_automation", "read_external_file", "open_external_url", "import_catalog"] {
             assert_eq!(code(authorize(&db, &owner, cmd, &json!({}))), "not_allowed", "{cmd}");
         }
+    }
+
+    #[test]
+    fn catalog_export_permissions_follow_the_kind() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = database(&dir.path().to_string_lossy());
+        let viewer = ctx(Role::Viewer, false);
+        let developer = ctx(Role::Developer, false);
+        assert_eq!(code(authorize(&db, &viewer, "export_catalog", &json!({ "kind": "agents" }))), "ok");
+        assert_eq!(code(authorize(&db, &viewer, "export_catalog", &json!({ "kind": "squads" }))), "ok");
+        assert_eq!(code(authorize(&db, &viewer, "export_catalog", &json!({ "kind": "skills" }))), "ok");
+        assert_eq!(code(authorize(&db, &viewer, "export_catalog", &json!({ "kind": "mcp" }))), "forbidden");
+        assert_eq!(code(authorize(&db, &developer, "export_catalog", &json!({ "kind": "mcp" }))), "ok");
+        assert_eq!(code(authorize(&db, &developer, "export_catalog", &json!({ "kind": "nope" }))), "bad_args");
+        assert_eq!(code(authorize(&db, &developer, "import_catalog", &json!({}))), "not_allowed");
     }
 
     #[test]

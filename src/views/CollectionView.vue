@@ -22,6 +22,7 @@ import {
 } from "./runtime-list";
 import { useAppStore } from "../stores/app";
 import { readStorage, writeStorage } from "../utils/safe-storage";
+import RemoteImportButton from "./portable/RemoteImportButton.vue";
 import CreateRuntimeDialog from "./CreateRuntimeDialog.vue";
 import RuntimeAccountsDialog from "./RuntimeAccountsDialog.vue";
 import RuntimeLoginTerminal from "./RuntimeLoginTerminal.vue";
@@ -40,6 +41,13 @@ function agentListDescription(agent: Agent) {
   if (isMiku(agent)) return t("miku.description");
   return agent.description || t("common.noDescription");
 }
+
+const props = defineProps<{
+  picker?: boolean;
+  catalogAgents?: Agent[];
+  catalogSquads?: Squad[];
+}>();
+const selected = defineModel<string[]>("selected", { default: () => [] });
 
 const route = useRoute();
 const store = useAppStore();
@@ -64,7 +72,11 @@ function setRuntimeFilter(filter: string) {
   writeStorage(RUNTIME_FILTER_KEY, runtimeKindFilter.value);
 }
 
+const agentPool = computed(() => (props.picker ? props.catalogAgents ?? [] : store.data?.agents ?? []));
+const squadPool = computed(() => (props.picker ? props.catalogSquads ?? [] : store.data?.squads ?? []));
+
 function syncAgentsAndSquads() {
+  if (props.picker) return;
   if (kind.value !== "agents" && kind.value !== "squads") return;
   void store.refreshAgentsAndSquads();
 }
@@ -120,7 +132,7 @@ const batchRuntimeId = ref("");
 const selectedAgentCount = computed(() => selectedAgentIds.value.size);
 const visibleAgents = computed(() => {
   const query = agentQuery.value.trim().toLowerCase();
-  return (store.data?.agents ?? [])
+  return agentPool.value
     .filter((agent) => {
       if (!query) return true;
       return agent.name.toLowerCase().includes(query) || agent.description.toLowerCase().includes(query);
@@ -156,6 +168,23 @@ function setAgentRowSelected(agentId: string, checked: boolean) {
   if (checked) next.add(agentId);
   else next.delete(agentId);
   selectedAgentIds.value = next;
+  if (props.picker) selected.value = [...next];
+}
+
+const allVisibleSquadsSelected = computed(() => {
+  const squads = visibleSquads.value;
+  return squads.length > 0 && squads.every((squad) => selectedAgentIds.value.has(squad.id));
+});
+
+function onSelectAllVisibleSquads(event: Event) {
+  const checked = (event.target as HTMLInputElement).checked;
+  const next = new Set(selectedAgentIds.value);
+  for (const squad of visibleSquads.value) {
+    if (checked) next.add(squad.id);
+    else next.delete(squad.id);
+  }
+  selectedAgentIds.value = next;
+  if (props.picker) selected.value = [...next];
 }
 
 function onSelectAllVisibleAgents(event: Event) {
@@ -166,6 +195,7 @@ function onSelectAllVisibleAgents(event: Event) {
     else next.delete(agent.id);
   }
   selectedAgentIds.value = next;
+  if (props.picker) selected.value = [...next];
 }
 
 async function applyBatchAgentRuntime(runtimeId: string | null) {
@@ -250,9 +280,9 @@ const agentForm = reactive<Omit<Agent, "id"> & { id?: string }>({
 const squadQuery = ref("");
 const visibleSquads = computed(() => {
   const query = squadQuery.value.trim().toLowerCase();
-  return (store.data?.squads ?? []).filter((squad) => {
+  return squadPool.value.filter((squad) => {
     if (!query) return true;
-    const leader = store.data?.agents.find((agent) => agent.id === squad.leaderAgentId)?.name ?? "";
+    const leader = agentPool.value.find((agent) => agent.id === squad.leaderAgentId)?.name ?? "";
     return squad.name.toLowerCase().includes(query)
       || squad.description.toLowerCase().includes(query)
       || leader.toLowerCase().includes(query);
@@ -268,7 +298,7 @@ const squadForm = reactive<Omit<Squad, "id"> & { id?: string }>({
 const availableAgentResources = computed(() => store.data?.resources ?? []);
 
 function squadMemberItems(squad: Squad) {
-  const agents = store.data?.agents ?? [];
+  const agents = agentPool.value;
   return squad.memberAgentIds.map((id) => {
     const agent = agents.find((item) => item.id === id);
     return {
@@ -429,7 +459,7 @@ function runtimeSubtitle(runtime: Runtime) {
         <div class="page-title-line">
           <h1>{{ title }}</h1>
           <UiButton
-            v-if="kind === 'agents'"
+            v-if="kind === 'agents' && !picker"
             size="small"
             :disabled="!selectedAgentCount"
             @click="openBatchRuntime"
@@ -453,10 +483,12 @@ function runtimeSubtitle(runtime: Runtime) {
         <UiButton variant="primary" @click="editRuntime()"><Plus :size="15" /> {{ t("runtime.add") }}</UiButton>
       </div>
       <div v-else-if="kind === 'agents'" class="header-actions">
-        <UiButton variant="primary" @click="editAgent()"><Plus :size="15" /> {{ t("collection.newAgent") }}</UiButton>
+        <RemoteImportButton v-if="!picker" kind="agents" />
+        <UiButton v-if="!picker" variant="primary" @click="editAgent()"><Plus :size="15" /> {{ t("collection.newAgent") }}</UiButton>
       </div>
       <div v-else-if="kind === 'squads'" class="header-actions">
-        <UiButton variant="primary" @click="editSquad()"><Plus :size="15" /> {{ t("collection.newSquad") }}</UiButton>
+        <RemoteImportButton v-if="!picker" kind="squads" />
+        <UiButton v-if="!picker" variant="primary" @click="editSquad()"><Plus :size="15" /> {{ t("collection.newSquad") }}</UiButton>
       </div>
     </header>
 
@@ -473,10 +505,10 @@ function runtimeSubtitle(runtime: Runtime) {
       </label>
       <span class="collection-summary">
         <template v-if="kind === 'agents'">
-          {{ t("collection.agentCount", { n: store.data?.agents.length ?? 0 }) }}
+          {{ t("collection.agentCount", { n: agentPool.length }) }}
           <template v-if="runningAgentCount">{{ t("collection.runningCount", { n: runningAgentCount }) }}</template>
         </template>
-        <template v-else>{{ t("collection.squadCount", { n: store.data?.squads.length ?? 0 }) }}</template>
+        <template v-else>{{ t("collection.squadCount", { n: squadPool.length }) }}</template>
       </span>
     </div>
 
@@ -649,7 +681,7 @@ function runtimeSubtitle(runtime: Runtime) {
         <span>{{ t("collection.col.tasks") }}</span>
         <span />
       </div>
-      <p v-if="!(store.data?.agents.length)" class="empty-copy">{{ t("collection.emptyAgents") }}</p>
+      <p v-if="!agentPool.length" class="empty-copy">{{ t("collection.emptyAgents") }}</p>
       <p v-else-if="!visibleAgents.length" class="empty-copy">{{ t("collection.noMatchAgent", { query: agentQuery }) }}</p>
       <div v-for="agent in visibleAgents" :key="agent.id" class="agent-directory-row">
         <span class="agent-directory-check" @click.stop @mousedown.stop>
@@ -661,7 +693,7 @@ function runtimeSubtitle(runtime: Runtime) {
             @change="setAgentRowSelected(agent.id, ($event.target as HTMLInputElement).checked)"
           />
         </span>
-        <RouterLink :to="`/agents/${agent.id}`" class="agent-directory-hit">
+        <component :is="picker ? 'span' : 'RouterLink'" v-bind="picker ? {} : { to: `/agents/${agent.id}` }" class="agent-directory-hit">
           <span class="agent-directory-identity">
             <AgentAvatar :value="agent.avatar" :name="agent.name" :size="32" />
             <span>
@@ -669,8 +701,9 @@ function runtimeSubtitle(runtime: Runtime) {
               <small>{{ agentListDescription(agent) }}</small>
             </span>
           </span>
-        </RouterLink>
-        <span class="agent-directory-field" @click.stop @mousedown.stop>
+        </component>
+        <span v-if="picker" class="agent-directory-field">{{ agent.runtimeId || t("collection.unspecified") }}</span>
+        <span v-else class="agent-directory-field" @click.stop @mousedown.stop>
           <RuntimeSelect
             size="sm"
             variant="ghost"
@@ -682,7 +715,8 @@ function runtimeSubtitle(runtime: Runtime) {
             @update:model-value="setAgentRuntime(agent, $event ?? '')"
           />
         </span>
-        <span class="agent-directory-field" @click.stop @mousedown.stop>
+        <span v-if="picker" class="agent-directory-field">{{ agent.model || "auto" }}</span>
+        <span v-else class="agent-directory-field" @click.stop @mousedown.stop>
           <RuntimeModelSelect
             compact
             size="sm"
@@ -693,26 +727,44 @@ function runtimeSubtitle(runtime: Runtime) {
             @update:model-value="setAgentModel(agent, $event)"
           />
         </span>
-        <span class="agent-directory-status" :data-status="agentStatusKey(agent)">{{ agentStatus(agent) }}</span>
-        <RouterLink :to="`/agents/${agent.id}`" class="agent-directory-hit">
-          <span>{{ agentTaskCount(agent.id) }}</span>
-        </RouterLink>
-        <UiButton v-if="!isMiku(agent)" class="icon-button" :tip="t('collection.deleteAgent')" @click.stop="removeAgent(agent)"><Trash2 :size="13" /></UiButton>
+        <span class="agent-directory-status" :data-status="picker ? undefined : agentStatusKey(agent)">{{ picker ? "" : agentStatus(agent) }}</span>
+        <component :is="picker ? 'span' : 'RouterLink'" v-bind="picker ? {} : { to: `/agents/${agent.id}` }" class="agent-directory-hit">
+          <span>{{ picker ? "" : agentTaskCount(agent.id) }}</span>
+        </component>
+        <UiButton v-if="!picker && !isMiku(agent)" class="icon-button" :tip="t('collection.deleteAgent')" @click.stop="removeAgent(agent)"><Trash2 :size="13" /></UiButton>
         <span v-else />
       </div>
     </div>
 
-    <div v-else-if="kind === 'squads'" class="agent-directory squad-directory">
+    <div v-else-if="kind === 'squads'" class="agent-directory squad-directory" :class="{ 'is-picker': picker }">
       <div class="agent-directory-head">
+        <span v-if="picker" class="agent-directory-check">
+          <input
+            type="checkbox"
+            class="ui-checkbox"
+            :checked="allVisibleSquadsSelected"
+            :aria-label="t('collection.selectAllAgents')"
+            @change="onSelectAllVisibleSquads"
+          />
+        </span>
         <span>{{ t("collection.col.squad") }}</span>
         <span>{{ t("collection.col.leader") }}</span>
         <span>{{ t("collection.col.members") }}</span>
-        <span />
+        <span v-if="!picker" />
       </div>
-      <p v-if="!(store.data?.squads.length)" class="empty-copy">{{ t("collection.emptySquads") }}</p>
+      <p v-if="!squadPool.length" class="empty-copy">{{ t("collection.emptySquads") }}</p>
       <p v-else-if="!visibleSquads.length" class="empty-copy">{{ t("collection.noMatchSquad", { query: squadQuery }) }}</p>
       <div v-for="squad in visibleSquads" :key="squad.id" class="agent-directory-row">
-        <RouterLink :to="`/squads/${squad.id}`" class="agent-directory-hit">
+        <span v-if="picker" class="agent-directory-check" @click.stop @mousedown.stop>
+          <input
+            type="checkbox"
+            class="ui-checkbox"
+            :checked="agentRowSelected(squad.id)"
+            :aria-label="squad.name"
+            @change="setAgentRowSelected(squad.id, ($event.target as HTMLInputElement).checked)"
+          />
+        </span>
+        <component :is="picker ? 'span' : 'RouterLink'" v-bind="picker ? {} : { to: `/squads/${squad.id}` }" class="agent-directory-hit">
           <span class="agent-directory-identity">
             <span class="squad-mark" aria-hidden="true"><Users :size="16" /></span>
             <span>
@@ -722,13 +774,13 @@ function runtimeSubtitle(runtime: Runtime) {
           </span>
           <span class="squad-leader-cell">
             <AgentAvatar
-              :value="store.data?.agents.find((agent) => agent.id === squad.leaderAgentId)?.avatar"
-              :name="store.data?.agents.find((agent) => agent.id === squad.leaderAgentId)?.name"
+              :value="agentPool.find((agent) => agent.id === squad.leaderAgentId)?.avatar"
+              :name="agentPool.find((agent) => agent.id === squad.leaderAgentId)?.name"
               :size="22"
             />
-            <span>{{ store.data?.agents.find((agent) => agent.id === squad.leaderAgentId)?.name ?? t("collection.unspecified") }}</span>
+            <span>{{ agentPool.find((agent) => agent.id === squad.leaderAgentId)?.name ?? t("collection.unspecified") }}</span>
           </span>
-        </RouterLink>
+        </component>
         <span class="squad-member-stack" @click.stop @mousedown.stop>
           <AvatarStack
             :items="squadMemberItems(squad)"
@@ -737,7 +789,7 @@ function runtimeSubtitle(runtime: Runtime) {
             :dialog-title="t('collection.members')"
           />
         </span>
-        <UiButton class="icon-button" :tip="t('collection.deleteSquad')" @click.stop="removeSquad(squad)"><Trash2 :size="13" /></UiButton>
+        <UiButton v-if="!picker" class="icon-button" :tip="t('collection.deleteSquad')" @click.stop="removeSquad(squad)"><Trash2 :size="13" /></UiButton>
       </div>
     </div>
 

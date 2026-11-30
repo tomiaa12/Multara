@@ -41,6 +41,7 @@ pub mod models;
 pub mod native_pick;
 pub mod net;
 pub mod ops;
+pub mod portable;
 pub mod plan;
 pub mod plan_prompts;
 pub mod process;
@@ -90,6 +91,7 @@ use commands::{
     delete_automation, delete_custom_runtime, delete_file_baseline, delete_inbox_item, delete_mcp,
     delete_project, delete_skill, delete_snapshots_from, delete_squad, delete_task,
     delete_workspace_entry, detach_workspace, detect_runtimes, dictation_environment,
+    export_catalog, import_catalog,
     fork_chat_session, generate_branch_name, generate_chat_session_title,
     generate_git_commit_message, generate_skill, get_custom_runtime, get_mcp, get_mcp_inputs,
     get_mcp_json, get_run_statistics, get_snapshot_content, get_turn_snapshots,
@@ -526,6 +528,8 @@ pub fn run() {
             delete_custom_runtime,
             probe_runtime_command,
             test_runtime_connection,
+            export_catalog,
+            import_catalog,
             scan_resources,
             create_skill,
             generate_skill,

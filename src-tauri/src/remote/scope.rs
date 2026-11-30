@@ -526,6 +526,69 @@ const SAFE_SETTINGS: &[&str] = &[
     "timeFormat",
 ];
 
+/// 导出结果按分组的智能体范围裁剪。未授权的智能体、小队和只被它们使用的 Skill / MCP 不离开主机。
+pub fn filter_catalog(group: &Group, mut value: Value) -> Value {
+    let Some(root) = value.as_object_mut() else {
+        return value;
+    };
+    let visible_agents: Vec<Value> = root
+        .get("agents")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|item| catalog_agent_visible(group, item))
+        .collect();
+    let visible_ids: HashSet<String> = visible_agents
+        .iter()
+        .filter_map(|item| str_field(item, "id").map(str::to_string))
+        .collect();
+    let skill_ids = referenced_ids(&visible_agents, "skillIds");
+    let mcp_ids = referenced_ids(&visible_agents, "mcpIds");
+    root.insert("agents".into(), Value::Array(visible_agents));
+    if let Some(squads) = root.get_mut("squads").and_then(Value::as_array_mut) {
+        squads.retain(|item| {
+            str_field(item, "id").is_some_and(|id| agent_in_scope(group, id))
+                && str_field(item, "leaderAgentId").is_some_and(|id| visible_ids.contains(id))
+        });
+        for squad in squads.iter_mut() {
+            if let Some(members) = squad.get_mut("memberAgentIds").and_then(Value::as_array_mut) {
+                members.retain(|id| id.as_str().is_some_and(|id| visible_ids.contains(id)));
+            }
+        }
+    }
+    retain_bound(root, "skills", group, &skill_ids);
+    retain_bound(root, "mcps", group, &mcp_ids);
+    value
+}
+
+fn catalog_agent_visible(group: &Group, item: &Value) -> bool {
+    if str_field(item, "systemKey").is_some() {
+        return false;
+    }
+    str_field(item, "id").is_some_and(|id| agent_in_scope(group, id))
+}
+
+fn referenced_ids(agents: &[Value], key: &str) -> HashSet<String> {
+    agents
+        .iter()
+        .filter_map(|agent| agent.get(key).and_then(Value::as_array))
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect()
+}
+
+fn retain_bound(root: &mut serde_json::Map<String, Value>, key: &str, group: &Group, bound: &HashSet<String>) {
+    let Some(items) = root.get_mut(key).and_then(Value::as_array_mut) else {
+        return;
+    };
+    if group.all_agents {
+        return;
+    }
+    items.retain(|item| str_field(item, "id").is_some_and(|id| bound.contains(id)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -543,5 +606,59 @@ mod tests {
         assert!(check_relative_path(&root, "C:\\Windows\\win.ini").is_err());
         #[cfg(not(windows))]
         assert!(check_relative_path(&root, "/etc/passwd").is_err());
+    }
+
+    #[test]
+    fn catalog_hides_agents_outside_the_group_and_unbound_skills() {
+        let group = Group {
+            id: "g".into(),
+            name: "g".into(),
+            perms: Vec::new(),
+            builtin: false,
+            all_projects: false,
+            all_agents: false,
+            share_in_group: false,
+            require_approval: false,
+            max_running: 1,
+            is_default: false,
+            project_ids: Vec::new(),
+            agent_ids: vec!["a1".into(), "sq1".into()],
+            device_count: 1,
+            pages: Vec::new(),
+        };
+        let value = filter_catalog(
+            &group,
+            serde_json::json!({
+                "kind": "skills",
+                "agents": [
+                    { "id": "a1", "name": "可见", "skillIds": ["skill:cursor:review"], "mcpIds": [] },
+                    { "id": "a2", "name": "隐藏", "skillIds": ["skill:cursor:secret"], "mcpIds": ["mcp:cursor:token"] },
+                    { "id": "miku", "name": "总管", "systemKey": "miku", "skillIds": ["skill:cursor:review"], "mcpIds": [] }
+                ],
+                "squads": [
+                    { "id": "sq1", "name": "一组", "leaderAgentId": "a1", "memberAgentIds": ["a1", "a2"] },
+                    { "id": "sq2", "name": "二组", "leaderAgentId": "a1", "memberAgentIds": ["a1"] }
+                ],
+                "skills": [
+                    { "id": "skill:cursor:review", "name": "review" },
+                    { "id": "skill:cursor:secret", "name": "secret" }
+                ],
+                "mcps": [{ "id": "mcp:cursor:token", "name": "token", "entry": { "env": { "TOKEN": "secret" } } }]
+            }),
+        );
+        let names = |key: &str| {
+            value[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|item| item.get("name").and_then(|name| name.as_str()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names("agents"), vec!["可见"]);
+        assert_eq!(names("squads"), vec!["一组"]);
+        assert_eq!(names("skills"), vec!["review"]);
+        assert!(names("mcps").is_empty());
+        let members = value["squads"][0]["memberAgentIds"].as_array().unwrap();
+        assert_eq!(members.len(), 1);
     }
 }

@@ -12083,6 +12083,9 @@ body.is-dragging-inbox-float * {
 .squad-directory {
   --ui-directory-columns: minmax(0, 1.5fr) minmax(0, 0.9fr) minmax(120px, 1fr) 36px;
 }
+.squad-directory.is-picker {
+  --ui-directory-columns: 28px minmax(0, 1.5fr) minmax(0, 0.9fr) minmax(120px, 1fr);
+}
 .skill-title-line {
   display: flex;
   align-items: center;

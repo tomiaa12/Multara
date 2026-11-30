@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { Network, Pencil, Plus, RefreshCw, Search, SearchX, Store, X } from "@lucide/vue";
-import type { CatalogItem, GlobalResource, McpInput, McpProbe, ResourceSource } from "../domain/types";
+import type { Agent, CatalogItem, GlobalResource, McpInput, McpProbe, ResourceSource } from "../domain/types";
 import { copyText } from "../utils/clipboard";
 import CliSourceIcon from "../components/CliSourceIcon.vue";
 import AvatarStack from "../components/ui/AvatarStack.vue";
@@ -20,8 +20,16 @@ import { mcpToolsCaption } from "./mcp-tools-caption";
 import { highlightParts } from "./resource-text";
 import { useAppStore } from "../stores/app";
 import { useMcpToolsStore } from "../stores/mcp-tools";
+import RemoteImportButton from "./portable/RemoteImportButton.vue";
 import CatalogBrowse from "./CatalogBrowse.vue";
 import { ALL_SOURCES, compareResourceSourceLabels } from "./resource-source-nav";
+
+const props = defineProps<{
+  picker?: boolean;
+  catalogServers?: GlobalResource[];
+  catalogAgents?: Agent[];
+}>();
+const selected = defineModel<string[]>("selected", { default: () => [] });
 
 const store = useAppStore();
 const mcpTools = useMcpToolsStore();
@@ -47,10 +55,24 @@ const sources = ref<ResourceSource[]>([]);
 const menu = ref<{ x: number; y: number; item: GlobalResource } | null>(null);
 const snapshot = ref("");
 
-const servers = computed(() => store.data?.resources.filter((item) => item.kind === "mcp") ?? []);
+const servers = computed(() =>
+  props.picker ? props.catalogServers ?? [] : store.data?.resources.filter((item) => item.kind === "mcp") ?? [],
+);
 
 function usersOf(item: GlobalResource) {
-  return store.data?.agents.filter((agent) => agent.mcpIds.includes(item.id)) ?? [];
+  const agents = props.picker ? props.catalogAgents ?? [] : store.data?.agents ?? [];
+  return agents.filter((agent) => agent.mcpIds.includes(item.id));
+}
+
+function mcpSelected(id: string) {
+  return selected.value.includes(id);
+}
+
+function toggleMcp(id: string) {
+  const next = new Set(selected.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  selected.value = [...next];
 }
 
 const visible = computed(() => {
@@ -88,13 +110,14 @@ const ownerOptions = computed(() =>
 );
 
 const directoryColumns = computed<DirectoryColumn[]>(() => [
+  ...(props.picker ? [{ key: "pick", label: "", size: "28px" }] : []),
   { key: "source", label: t("mcp.col.source"), size: "112px" },
   { key: "name", label: t("mcp.col.name"), size: "minmax(0, 1.2fr)" },
   { key: "type", label: t("mcp.col.type"), size: "80px" },
   { key: "status", label: t("mcp.col.status"), size: "96px" },
   { key: "users", label: t("mcp.col.users"), size: "120px" },
   { key: "enabled", label: t("mcp.col.enabled"), size: "48px" },
-  { key: "actions", label: t("mcp.col.actions"), size: "minmax(320px, 1.1fr)", actions: true },
+  ...(props.picker ? [] : [{ key: "actions", label: t("mcp.col.actions"), size: "minmax(320px, 1.1fr)", actions: true }]),
 ]);
 
 watch(sourceTabs, (tabs) => {
@@ -391,6 +414,7 @@ async function openTools(item: GlobalResource) {
 }
 
 onMounted(() => {
+  if (props.picker) return;
   void loadSources();
   void mcpTools.hydrate().then(() => {
     mcpTools.refreshInBackground(servers.value);
@@ -403,7 +427,7 @@ watch(
     .map((item) => [item.id, item.enabled, item.transport, item.summary, item.configStatus].join("\u0000"))
     .join("\n"),
   () => {
-    if (!mcpTools.ready) return;
+    if (props.picker || !mcpTools.ready) return;
     mcpTools.refreshInBackground(servers.value);
   },
 );
@@ -537,7 +561,8 @@ async function authorizeForm() {
           >{{ t("mcp.learnMore") }}</a>
         </p>
       </div>
-      <div class="header-actions">
+      <div v-if="!picker" class="header-actions">
+        <RemoteImportButton kind="mcp" />
         <UiButton :disabled="refreshing" @click="refreshList">
           <RefreshCw :size="14" /> {{ t("common.refresh") }}
         </UiButton>
@@ -579,8 +604,18 @@ async function authorizeForm() {
           :key="item.id"
           class="agent-directory-row"
           :class="{ disabled: !item.enabled }"
-          @contextmenu="openMenu($event, item)"
+          @click="picker ? toggleMcp(item.id) : undefined"
+          @contextmenu="picker ? undefined : openMenu($event, item)"
         >
+          <span v-if="picker" class="agent-directory-check" @click.stop>
+            <input
+              type="checkbox"
+              class="ui-checkbox"
+              :checked="mcpSelected(item.id)"
+              :aria-label="item.name"
+              @change="toggleMcp(item.id)"
+            />
+          </span>
           <span class="skill-source">
             <CliSourceIcon :owner="item.owner || 'multara'" :size="16" />
             <span>{{ item.sourceLabel }}</span>
@@ -628,9 +663,9 @@ async function authorizeForm() {
             />
           </span>
           <span>
-            <input class="ds-switch" type="checkbox" :checked="item.enabled" :aria-label="t('mcp.enable', { name: item.name })" @change="toggle(item, $event)" />
+            <input class="ds-switch" type="checkbox" :checked="item.enabled" :disabled="picker" :aria-label="t('mcp.enable', { name: item.name })" @change="picker ? undefined : toggle(item, $event)" />
           </span>
-          <span class="ui-directory-actions">
+          <span v-if="!picker" class="ui-directory-actions">
             <UiButton
               v-if="canAuthorize(item)"
               variant="ghost"

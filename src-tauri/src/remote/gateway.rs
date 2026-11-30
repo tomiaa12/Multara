@@ -74,7 +74,7 @@ pub fn handle(
     let value = match result {
         Ok(value) => value,
         Err(error) => {
-            if !rules::is_read(plan.perm) {
+            if cmd == "export_catalog" || !rules::is_read(plan.perm) {
                 audit(&db, &ctx, cmd, resource, "error", json!({ "error": error.message }));
             }
             return Err(error);
@@ -85,10 +85,23 @@ pub fn handle(
             terminals::release(id);
         }
     }
-    if !rules::is_read(plan.perm) {
+    if cmd != "export_catalog" && !rules::is_read(plan.perm) {
         audit(&db, &ctx, cmd, resource, "ok", Value::Null);
     }
-    rules::post_process(&db, &ctx, &plan.post, value).map_err(internal)
+    let value = rules::post_process(&db, &ctx, &plan.post, value).map_err(internal)?;
+    if cmd == "export_catalog" {
+        let names = crate::portable::exported_names(&value);
+        let count = names.len();
+        audit(
+            &db,
+            &ctx,
+            cmd,
+            Some(("catalog", arg(&args, "kind").unwrap_or("catalog"))),
+            "ok",
+            json!({ "count": count, "names": names }),
+        );
+    }
+    Ok(value)
 }
 
 /// 文件监听按 owner 维护列表；远程设备的 owner 加上设备前缀，不会覆盖主机本机界面的监听。
@@ -118,7 +131,8 @@ fn audit(
     outcome: &str,
     detail: Value,
 ) {
-    store::audit_device(db, &ctx.device.id, "invoke", Some(cmd), resource, outcome, detail);
+    let action = if cmd == "export_catalog" { "catalog_export" } else { "invoke" };
+    store::audit_device(db, &ctx.device.id, action, Some(cmd), resource, outcome, detail);
 }
 
 /// 分组开启了审批时，高危操作必须带一张已批准、参数一致、未过期未使用的票据。

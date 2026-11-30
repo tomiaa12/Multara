@@ -969,7 +969,7 @@ fn ensure_skill_root(owner: &str) -> Result<PathBuf, String> {
     Ok(root)
 }
 
-fn unique_skill_folder(root: &Path, name: &str) -> Result<String, String> {
+pub(crate) fn unique_skill_folder(root: &Path, name: &str) -> Result<String, String> {
     if !root.join(name).exists() {
         return Ok(name.to_string());
     }
@@ -1198,7 +1198,7 @@ fn transfer_mcp(resource: &GlobalResource, target_owner: &str, copy: bool) -> Re
     Ok(())
 }
 
-fn read_mcp_entry(owner: &str, name: &str) -> Result<Value, String> {
+pub(crate) fn read_mcp_entry(owner: &str, name: &str) -> Result<Value, String> {
     let path = mcp_path(owner).ok_or_else(|| tr!("来源不支持 MCP"))?;
     mcp_entries(owner, &path)
         .into_iter()
@@ -1314,13 +1314,72 @@ fn json_mcp_servers_mut<'a>(
 }
 
 fn write_mcp_entry(owner: &str, name: &str, entry: Value) -> Result<(), String> {
+    match put_mcp_entry(owner, name, entry, "skip")? {
+        McpPut::Wrote(_) => Ok(()),
+        McpPut::Exists => Err(tr!("目标已存在同名 MCP：{name}", name = name)),
+    }
+}
+
+pub(crate) enum McpPut {
+    Wrote(String),
+    Exists,
+}
+
+/// `conflict`：`skip` 遇同名不写，`overwrite` 替换，`rename` 写成 `name-2`。
+pub(crate) fn put_mcp_entry(
+    owner: &str,
+    name: &str,
+    entry: Value,
+    conflict: &str,
+) -> Result<McpPut, String> {
+    let mut written = None;
+    let mut exists = false;
     update_servers(owner, |servers| {
         if servers.contains_key(name) {
-            return Err(tr!("目标已存在同名 MCP：{name}", name = name));
+            match conflict {
+                "skip" => {
+                    exists = true;
+                    return Ok(());
+                }
+                "overwrite" => {
+                    servers.insert(name.to_string(), entry.clone());
+                    written = Some(name.to_string());
+                    return Ok(());
+                }
+                "rename" => {
+                    let key = unique_skill_folder_key(servers.keys().map(String::as_str), name)?;
+                    servers.insert(key.clone(), entry.clone());
+                    written = Some(key);
+                    return Ok(());
+                }
+                _ => return Err(tr!("同名处理方式无效")),
+            }
         }
         servers.insert(name.to_string(), entry.clone());
+        written = Some(name.to_string());
         Ok(())
-    })
+    })?;
+    if exists {
+        return Ok(McpPut::Exists);
+    }
+    Ok(McpPut::Wrote(written.unwrap_or_else(|| name.to_string())))
+}
+
+fn unique_skill_folder_key<'a>(
+    existing: impl Iterator<Item = &'a str>,
+    name: &str,
+) -> Result<String, String> {
+    let taken: HashSet<&str> = existing.collect();
+    if !taken.contains(name) {
+        return Ok(name.to_string());
+    }
+    for index in 2..100 {
+        let candidate = format!("{name}-{index}");
+        if !taken.contains(candidate.as_str()) {
+            return Ok(candidate);
+        }
+    }
+    Err(tr!("同名 MCP 太多，请换一个名称"))
 }
 
 fn remove_mcp_entry(owner: &str, name: &str) -> Result<(), String> {
@@ -1683,7 +1742,7 @@ fn modified_at(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn skill_root(owner: &str) -> Option<PathBuf> {
+pub(crate) fn skill_root(owner: &str) -> Option<PathBuf> {
     if owner.starts_with("ws/") {
         return None;
     }
