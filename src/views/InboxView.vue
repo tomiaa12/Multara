@@ -46,7 +46,10 @@ type UnsavedPane = {
   dirtyFiles: () => InboxEditableFile[];
 };
 const reviewPane = ref<(UnsavedPane & { layout: () => void }) | null>(null);
-const toolRail = ref<(UnsavedPane & { closeAll: () => Promise<boolean> }) | null>(null);
+const toolRail = ref<(UnsavedPane & {
+  closeAll: () => Promise<boolean>;
+  openWorkspaceFile: (workspaceId: string, path: string, startLine?: number) => void;
+}) | null>(null);
 async function confirmUnsaved() {
   if (reviewPane.value && !(await reviewPane.value.confirmUnsaved())) return false;
   return !toolRail.value || await toolRail.value.confirmUnsaved();
@@ -185,8 +188,12 @@ function onToolLayout(payload: { content: boolean; files: boolean; width: number
 }
 
 async function openReview(file: { workspaceId: string; filePath: string }, origin: "chat" | "tool") {
+  if (origin === "chat" && toolRail.value) {
+    reviewFile.value = null;
+    toolRail.value.openWorkspaceFile(file.workspaceId, file.filePath);
+    return;
+  }
   if (reviewPane.value && !(await reviewPane.value.confirmUnsaved())) return;
-  if (origin === "chat" && toolRail.value && !(await toolRail.value.closeAll())) return;
   reviewFile.value = file;
 }
 const selectedTask = computed(() =>

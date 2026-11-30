@@ -971,17 +971,25 @@ async function showGitDiff(target: ScmOpenTarget) {
   return true;
 }
 
-async function openInGit(workspaceId: string, path: string) {
-  ensureChanges();
-  for (const group of ["changes", "staged"] as const) {
-    try {
-      const shown = await showGitDiff({ workspaceId, path, group });
-      if (shown) return;
-    } catch {
-      // 没有这一侧的差异时继续看文件本身
-    }
+function placeGitTab(tab: EditorTab) {
+  const existing = editorTabs.value.find((item) => item.key === tab.key);
+  if (existing) {
+    existing.diff = tab.diff;
+    existing.commitFiles = tab.commitFiles;
+    existing.commitId = tab.commitId;
+    existing.content = tab.content;
+    existing.original = tab.original;
+    existing.language = tab.language;
+    existing.readOnly = tab.readOnly;
+    existing.pinned = true;
+    activateEditor(existing);
+    return;
   }
-  await showGitFile(workspaceId, path);
+  place(tab);
+}
+
+async function openInGit(workspaceId: string, path: string) {
+  await openFile(workspaceId, path, true);
 }
 
 async function openChangeInGit(target: ScmOpenTarget) {
@@ -989,34 +997,25 @@ async function openChangeInGit(target: ScmOpenTarget) {
     await showGitCommit(target);
     return;
   }
-  ensureChanges();
   if (scmOpensAsFile(target.group)) {
-    await showGitFile(target.workspaceId, target.path);
+    await openFile(target.workspaceId, target.path, true);
     return;
   }
   try {
-    const shown = await showGitDiff(target);
-    if (shown) return;
-  } catch {
-    // 差异读失败时打开工作区文件
-  }
-  await showGitFile(target.workspaceId, target.path);
-}
-
-async function showGitCommit(target: ScmOpenTarget) {
-  if (gitPreview.value && !(await fileEditor.confirmFiles([gitPreview.value]))) return;
-  ensureChanges();
-  try {
     const loaded = await loadScmDiff(target, diffReaders(target.workspaceId));
-    gitPreview.value = {
+    const id = scmDiffId(target);
+    placeGitTab({
+      key: `git:${id}`,
       workspaceId: target.workspaceId,
       path: target.path,
-      language: loaded.language,
+      name: fileNameOf(target.path),
+      pinned: true,
       content: loaded.modified,
       original: loaded.modified,
+      language: loaded.language,
       readOnly: true,
       diff: {
-        id: scmDiffId(target),
+        id,
         original: loaded.original,
         modified: loaded.modified,
         binary: loaded.binary,
@@ -1024,16 +1023,43 @@ async function showGitCommit(target: ScmOpenTarget) {
       },
       commitFiles: null,
       commitId: "",
-    };
+    });
   } catch {
-    await showGitFile(target.workspaceId, target.path);
+    await openFile(target.workspaceId, target.path, true);
+  }
+}
+
+async function showGitCommit(target: ScmOpenTarget) {
+  try {
+    const loaded = await loadScmDiff(target, diffReaders(target.workspaceId));
+    const id = scmDiffId(target);
+    placeGitTab({
+      key: `git:${id}`,
+      workspaceId: target.workspaceId,
+      path: target.path,
+      name: fileNameOf(target.path),
+      pinned: true,
+      content: loaded.modified,
+      original: loaded.modified,
+      language: loaded.language,
+      readOnly: true,
+      diff: {
+        id,
+        original: loaded.original,
+        modified: loaded.modified,
+        binary: loaded.binary,
+        language: loaded.language,
+      },
+      commitFiles: null,
+      commitId: "",
+    });
+  } catch {
+    await openFile(target.workspaceId, target.path, true);
   }
 }
 
 async function openChanges(payload: ScmOpenChangesPayload) {
   if (!payload.targets.length) return;
-  if (gitPreview.value && !(await fileEditor.confirmFiles([gitPreview.value]))) return;
-  ensureChanges();
   try {
     const files = await Promise.all(payload.targets.map(async (target) => {
       const loaded = await loadScmDiff(target, diffReaders(target.workspaceId));
@@ -1046,17 +1072,21 @@ async function openChanges(payload: ScmOpenChangesPayload) {
         binary: loaded.binary,
       } satisfies CommitDiffFile;
     }));
-    gitPreview.value = {
+    const commitId = `${payload.workspaceId}:commit-multi:${payload.commit}`;
+    placeGitTab({
+      key: `git:${commitId}`,
       workspaceId: payload.workspaceId,
       path: files[0]?.path ?? payload.commit,
-      language: files[0]?.language || "plaintext",
+      name: payload.commit.slice(0, 7) || fileNameOf(files[0]?.path ?? ""),
+      pinned: true,
       content: "",
       original: "",
+      language: files[0]?.language || "plaintext",
       readOnly: true,
       diff: null,
       commitFiles: files,
-      commitId: `${payload.workspaceId}:commit-multi:${payload.commit}`,
-    };
+      commitId,
+    });
   } catch {
     const first = payload.targets[0];
     if (first) await showGitCommit(first);

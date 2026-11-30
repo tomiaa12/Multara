@@ -8,7 +8,10 @@ import Codicon from "../ui/Codicon.vue";
 import FileTypeIcon from "../FileTypeIcon.vue";
 import UiTooltip from "../ui/UiTooltip.vue";
 import ExplorerTreeList from "./ExplorerTreeList.vue";
+import GitStatusBadge from "./GitStatusBadge.vue";
 import { buildExplorerRows, type ExplorerRowNode } from "./explorer/explorer-rows";
+import { buildTreeGitIndex, type TreeGitIndex } from "./tree-git-index";
+import { gitStatusClass, gitStatusTitle } from "./tree-git-status";
 import { renameSelection, wellFormedFileName } from "./explorer/explorer-names";
 import { explorerKey } from "./explorer-keys";
 import { treeGuideLeft, treeRowPad } from "./tree-layout";
@@ -48,6 +51,37 @@ const renameEdit = ref<{
   depth: number;
 } | null>(null);
 const renameInput = ref<HTMLInputElement | null>(null);
+const gitIndex = ref<TreeGitIndex | null>(null);
+
+function gitLetter(path: string, isDirectory: boolean) {
+  const index = gitIndex.value;
+  if (!index) return "";
+  if (isDirectory) return index.folders.get(path)?.letter ?? "";
+  return index.files.get(path) ?? "";
+}
+
+function gitTitle(path: string, isDirectory: boolean) {
+  const letter = gitLetter(path, isDirectory);
+  if (!letter) return "";
+  if (!isDirectory) return gitStatusTitle(letter);
+  const count = gitIndex.value?.folders.get(path)?.count ?? 0;
+  return count > 0 ? t("git.folderDirty", { count }) : gitStatusTitle(letter);
+}
+
+async function refreshGitStatus() {
+  const workspace = props.workspace;
+  if (!workspace || workspace.kind !== "git" || !workspace.projectId) {
+    gitIndex.value = null;
+    return;
+  }
+  try {
+    const repositories = await backend.listProjectGitStatus(workspace.projectId);
+    const repository = repositories.find((item) => item.workspaceId === workspace.id);
+    gitIndex.value = buildTreeGitIndex(repository?.changes ?? []);
+  } catch {
+    gitIndex.value = null;
+  }
+}
 
 const storageKey = computed(() => `${EXPANDED_PREFIX}${props.stateKey}.${props.workspace?.id ?? "local"}`);
 
@@ -235,6 +269,7 @@ function onPin(entry: { path: string; isDirectory: boolean }) {
 
 watch(() => props.workspace?.id ?? props.stateKey, () => {
   void reload();
+  void refreshGitStatus();
 }, { immediate: true });
 </script>
 
@@ -249,7 +284,7 @@ watch(() => props.workspace?.id ?? props.stateKey, () => {
           class="tree-entry"
           role="button"
           tabindex="0"
-          :class="{ 'is-sticky': sticky, selected: rowSelected(entry.path) }"
+          :class="[gitStatusClass(gitLetter(entry.path, entry.isDirectory)), { 'is-sticky': sticky, selected: rowSelected(entry.path) }]"
           :style="{ paddingLeft: `${treeRowPad(entry.depth)}px`, '--tree-depth': entry.depth }"
           @click="onRowClick(entry, $event)"
           @dblclick.stop="onPin(entry)"
@@ -288,6 +323,9 @@ watch(() => props.workspace?.id ?? props.stateKey, () => {
           />
           <UiTooltip v-else :content="entry.compact ? entry.compact.names.join('/') : entry.name">
             <span class="tree-name">{{ entry.compact ? entry.compact.names.join(" / ") : entry.name }}</span>
+          </UiTooltip>
+          <UiTooltip v-if="gitLetter(entry.path, entry.isDirectory)" :content="gitTitle(entry.path, entry.isDirectory)">
+            <GitStatusBadge :letter="gitLetter(entry.path, entry.isDirectory)" :bubble="entry.isDirectory" />
           </UiTooltip>
         </div>
       </template>

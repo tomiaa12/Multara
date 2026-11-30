@@ -44,8 +44,10 @@ const emit = defineEmits<{
 
 const store = useAppStore();
 
+const rail = ref<{ openWorkspaceFile: (workspaceId: string, path: string, startLine?: number) => void } | null>(null);
+
 function onReviewFile(file: { workspaceId: string; filePath: string }) {
-  store.revealWorkspaceFile(file.filePath, undefined, undefined, file.workspaceId);
+  rail.value?.openWorkspaceFile(file.workspaceId, file.filePath);
 }
 const filter = ref<HomeFilter>("all");
 const query = ref("");
@@ -320,6 +322,7 @@ onBeforeUnmount(() => {
     <InboxToolRail
       v-if="selected"
       :key="selected.id"
+      ref="rail"
       :workspaces="toolWorkspaces"
       :workspace-id="activeWorkspace?.id ?? ''"
       :session-id="sessionId"
