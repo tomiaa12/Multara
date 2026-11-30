@@ -1546,6 +1546,8 @@ const catalog: MessageCatalog = {
   "collection.col.agent": "エージェント",
   "collection.col.status": "状態",
   "collection.col.runtime": "ランタイム",
+  "collection.batchSettings": "一括設定",
+  "collection.selectAllAgents": "表示中のエージェントをすべて選択",
   "collection.batchSetRuntime": "選択したエージェントのランタイムを設定",
   "collection.batchRuntimeCount": "{n} 件選択",
   "collection.selectAgentForBatch": "「{name}」を一括操作の対象にする",

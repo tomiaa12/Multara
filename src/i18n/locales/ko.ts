@@ -1546,6 +1546,8 @@ const catalog: MessageCatalog = {
   "collection.col.agent": "에이전트",
   "collection.col.status": "상태",
   "collection.col.runtime": "런타임",
+  "collection.batchSettings": "일괄 설정",
+  "collection.selectAllAgents": "현재 목록의 에이전트 모두 선택",
   "collection.batchSetRuntime": "선택한 에이전트의 런타임 설정",
   "collection.batchRuntimeCount": "{n}개 선택",
   "collection.selectAgentForBatch": "일괄 설정 대상: {name}",

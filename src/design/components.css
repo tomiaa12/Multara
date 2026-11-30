@@ -1823,6 +1823,14 @@ button.ds-stat.is-on {
   width: 100%;
   min-width: 0;
 }
+.agent-list {
+  --ui-directory-columns: 28px minmax(0, 1.5fr) minmax(140px, 1.1fr) minmax(140px, 1fr) 72px 56px 36px;
+}
+.agent-directory-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 .runtime-directory {
   --ui-directory-columns: minmax(0, 1.4fr) 88px 120px minmax(0, 1.4fr) 96px 72px;
 }

@@ -115,6 +115,8 @@ const runtimeFilterItems = computed(() => [
 const agentQuery = ref("");
 const selectedAgentIds = ref(new Set<string>());
 const selectAllVisibleEl = ref<HTMLInputElement | null>(null);
+const batchRuntimeOpen = ref(false);
+const batchRuntimeId = ref("");
 const selectedAgentCount = computed(() => selectedAgentIds.value.size);
 const visibleAgents = computed(() => {
   const query = agentQuery.value.trim().toLowerCase();
@@ -175,6 +177,18 @@ async function applyBatchAgentRuntime(runtimeId: string | null) {
     if (!agent) continue;
     await setAgentRuntime(agent, nextRuntimeId);
   }
+}
+
+function openBatchRuntime() {
+  if (!selectedAgentIds.value.size) return;
+  batchRuntimeId.value = "";
+  batchRuntimeOpen.value = true;
+}
+
+async function confirmBatchRuntime() {
+  if (!batchRuntimeId.value) return;
+  await applyBatchAgentRuntime(batchRuntimeId.value);
+  batchRuntimeOpen.value = false;
 }
 
 const runningAgentCount = computed(
@@ -412,7 +426,15 @@ function runtimeSubtitle(runtime: Runtime) {
   <div class="page">
     <header class="page-header">
       <div>
-        <h1>{{ title }}</h1>
+        <div class="page-title-line">
+          <h1>{{ title }}</h1>
+          <UiButton
+            v-if="kind === 'agents'"
+            size="small"
+            :disabled="!selectedAgentCount"
+            @click="openBatchRuntime"
+          >{{ t("collection.batchSettings") }}</UiButton>
+        </div>
         <p>{{ subtitle }}</p>
       </div>
       <div v-if="kind === 'runtimes'" class="header-actions">
@@ -608,38 +630,20 @@ function runtimeSubtitle(runtime: Runtime) {
       </div>
     </section>
 
-    <div v-else-if="kind === 'agents'" class="agent-directory">
+    <div v-else-if="kind === 'agents'" class="agent-directory agent-list">
       <div class="agent-directory-head">
-        <span>{{ t("collection.col.agent") }}</span>
-        <span class="agent-directory-runtime-head">
-          <span>{{ t("collection.col.runtime") }}</span>
-          <div
-            v-if="selectedAgentCount"
-            class="agent-directory-batch-runtime"
-          >
-            <label class="check-row agent-directory-batch-select-all">
-              <input
-                ref="selectAllVisibleEl"
-                type="checkbox"
-                class="ui-checkbox"
-                :checked="allVisibleAgentsSelected"
-                @change="onSelectAllVisibleAgents"
-              />
-              <span class="agent-directory-batch-count">{{ t("collection.batchRuntimeCount", { n: selectedAgentCount }) }}</span>
-            </label>
-            <RuntimeSelect
-              size="sm"
-              variant="ghost"
-              class="agent-directory-inline-select"
-              :model-value="''"
-              :online-only="false"
-              :menu-min-width="AGENT_LIST_SELECT_MENU_MIN_WIDTH"
-              :placeholder="t('collection.batchSetRuntime')"
-              :aria-label="t('collection.batchSetRuntime')"
-              @update:model-value="applyBatchAgentRuntime"
-            />
-          </div>
+        <span class="agent-directory-check">
+          <input
+            ref="selectAllVisibleEl"
+            type="checkbox"
+            class="ui-checkbox"
+            :checked="allVisibleAgentsSelected"
+            :aria-label="t('collection.selectAllAgents')"
+            @change="onSelectAllVisibleAgents"
+          />
         </span>
+        <span>{{ t("collection.col.agent") }}</span>
+        <span>{{ t("collection.col.runtime") }}</span>
         <span>{{ t("collection.col.model") }}</span>
         <span>{{ t("collection.col.status") }}</span>
         <span>{{ t("collection.col.tasks") }}</span>
@@ -648,6 +652,15 @@ function runtimeSubtitle(runtime: Runtime) {
       <p v-if="!(store.data?.agents.length)" class="empty-copy">{{ t("collection.emptyAgents") }}</p>
       <p v-else-if="!visibleAgents.length" class="empty-copy">{{ t("collection.noMatchAgent", { query: agentQuery }) }}</p>
       <div v-for="agent in visibleAgents" :key="agent.id" class="agent-directory-row">
+        <span class="agent-directory-check" @click.stop @mousedown.stop>
+          <input
+            type="checkbox"
+            class="ui-checkbox"
+            :checked="agentRowSelected(agent.id)"
+            :aria-label="t('collection.selectAgentForBatch', { name: agent.name })"
+            @change="setAgentRowSelected(agent.id, ($event.target as HTMLInputElement).checked)"
+          />
+        </span>
         <RouterLink :to="`/agents/${agent.id}`" class="agent-directory-hit">
           <span class="agent-directory-identity">
             <AgentAvatar :value="agent.avatar" :name="agent.name" :size="32" />
@@ -657,14 +670,7 @@ function runtimeSubtitle(runtime: Runtime) {
             </span>
           </span>
         </RouterLink>
-        <span class="agent-directory-field agent-directory-runtime-cell" @click.stop @mousedown.stop>
-          <input
-            type="checkbox"
-            class="ui-checkbox agent-directory-row-check"
-            :checked="agentRowSelected(agent.id)"
-            :aria-label="t('collection.selectAgentForBatch', { name: agent.name })"
-            @change="setAgentRowSelected(agent.id, ($event.target as HTMLInputElement).checked)"
-          />
+        <span class="agent-directory-field" @click.stop @mousedown.stop>
           <RuntimeSelect
             size="sm"
             variant="ghost"
@@ -746,6 +752,27 @@ function runtimeSubtitle(runtime: Runtime) {
       <h3>{{ t("collection.skeletonTitle") }}</h3>
       <p>{{ t("collection.skeletonHint") }}</p>
     </section>
+
+    <UiModal v-if="batchRuntimeOpen" @click.self="batchRuntimeOpen = false">
+      <form class="modal domain-modal" @submit.prevent="confirmBatchRuntime">
+        <header class="modal-heading">
+          <h2>{{ t("collection.batchSetRuntime") }}</h2>
+          <UiButton class="icon-button" type="button" @click="batchRuntimeOpen = false"><X :size="16" /></UiButton>
+        </header>
+        <p>{{ t("collection.batchRuntimeCount", { n: selectedAgentCount }) }}</p>
+        <RuntimeSelect
+          :model-value="batchRuntimeId"
+          :online-only="false"
+          :placeholder="t('collection.pickRuntime')"
+          :aria-label="t('collection.batchSetRuntime')"
+          @update:model-value="batchRuntimeId = $event ?? ''"
+        />
+        <div class="modal-actions">
+          <UiButton type="button" @click="batchRuntimeOpen = false">{{ t("common.cancel") }}</UiButton>
+          <UiButton type="submit" variant="primary" :disabled="!batchRuntimeId">{{ t("common.save") }}</UiButton>
+        </div>
+      </form>
+    </UiModal>
 
     <UiModal v-if="editor" @click.self="editor = ''">
       <form class="modal domain-modal" @submit.prevent="saveEditor">

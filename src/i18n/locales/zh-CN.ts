@@ -1546,6 +1546,8 @@ const catalog: MessageCatalog = {
   "collection.col.agent": "智能体",
   "collection.col.status": "状态",
   "collection.col.runtime": "运行时",
+  "collection.batchSettings": "批量设置",
+  "collection.selectAllAgents": "全选当前列表中的智能体",
   "collection.batchSetRuntime": "为已选智能体设置运行时",
   "collection.batchRuntimeCount": "已选 {n} 项",
   "collection.selectAgentForBatch": "选择「{name}」参与批量设置",

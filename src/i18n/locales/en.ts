@@ -1546,6 +1546,8 @@ Who is this for? Any constraints?
   "collection.col.agent": "Agent",
   "collection.col.status": "Status",
   "collection.col.runtime": "Runtime",
+  "collection.batchSettings": "Batch settings",
+  "collection.selectAllAgents": "Select all agents in the current list",
   "collection.batchSetRuntime": "Set runtime for selection",
   "collection.batchRuntimeCount": "{n} selected",
   "collection.selectAgentForBatch": "Select {name} for batch edit",
