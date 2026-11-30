@@ -89,7 +89,7 @@ import {
   recordFromFetchedKeys,
 } from "./workbench/async-record";
 import GitStatusBadge from "./workbench/GitStatusBadge.vue";
-import { activeMergeForProject } from "./scm/merge-targets";
+import { gitWorkspacesForProject } from "./scm/merge-targets";
 import { gitStatusForWorkspaces } from "./workbench/git-status-scope";
 import { gitStatusClass, gitStatusTitle } from "./workbench/tree-git-status";
 import { buildTreeGitIndex } from "./workbench/tree-git-index";
@@ -247,6 +247,15 @@ const workspaces = computed(() => {
       })();
   return source.filter((item) => !detachedWorkspaceIds.value.has(item.id));
 });
+/** Git 列表跟需求上的冲突合并走，不跟右边选中的聊天 tab。 */
+const gitWorkspaces = computed(() => {
+  if (props.preview) return workspaces.value;
+  return gitWorkspacesForProject(
+    store.data?.workspaces ?? [],
+    store.data?.mergeSessions,
+    projectId.value,
+  ).filter((item) => !detachedWorkspaceIds.value.has(item.id));
+});
 const chatPanel = ref<{
   insertChip: (item: EditorSelectionContext) => void;
   insertText: (value: string) => void;
@@ -352,8 +361,6 @@ const diskChangeNotes = new Map<string, string>();
 const LEFT_TABS = ["files", "git", "search"] as const;
 type LeftTab = (typeof LEFT_TABS)[number];
 const leftTab = ref<LeftTab>("files");
-/** 这次进入还没对过进行中的合并；数据晚到时再查一次，查完就不再把用户拽回去。 */
-let mergeEntryChecked = "";
 const searchView = ref<{
   findIn: (workspaceId: string, include: string) => void;
   focusSearch: () => void;
@@ -6195,23 +6202,10 @@ function showMerge(sessionId: string) {
   leftTab.value = "git";
 }
 
-function revealActiveMerge(id: string) {
-  if (props.preview || !id || !store.data) return false;
-  mergeEntryChecked = id;
-  const merge = activeMergeForProject(store.data.mergeSessions, id);
-  if (!merge) return true;
-  showMerge(merge.sessionId);
-  return true;
-}
-
 watch(projectId, async (id, previous) => {
-  mergeEntryChecked = "";
   if (previous && previous !== id) {
     // 路由 beforeEach 已拦过未保存离开；这里只清本实例残留（共用 keep-alive 槽时会原地换需求）。
-    if (dirtyEditorTabs().length && !(await confirmDirtyEditorTabs())) {
-      revealActiveMerge(id);
-      return;
-    }
+    if (dirtyEditorTabs().length && !(await confirmDirtyEditorTabs())) return;
     clearEditorTabs();
     externalChangePending.value = false;
     workspaceRoots.value = {};
@@ -6224,16 +6218,7 @@ watch(projectId, async (id, previous) => {
       terminalOpen.value = readProjectTerminalOpen("workbench", id);
     }
   }
-  revealActiveMerge(id);
 }, { immediate: true });
-
-watch(
-  () => store.data?.mergeSessions,
-  () => {
-    if (!projectId.value || mergeEntryChecked === projectId.value) return;
-    revealActiveMerge(projectId.value);
-  },
-);
 
 watch(
   () => workspaces.value.map((workspace) => workspace.id).join("\0"),
@@ -6459,7 +6444,7 @@ defineExpose({
         v-show="leftTab === 'git'"
         ref="sourceControlPanel"
         :project-id="preview ? PREVIEW_PROJECT_ID : projectId"
-        :workspaces="workspaces"
+        :workspaces="gitWorkspaces"
         :active-path="activeFile?.path ?? ''"
         :active-line="editorStatus.line"
         :active-workspace-id="activeFile?.workspaceId ?? ''"

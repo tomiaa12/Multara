@@ -276,11 +276,6 @@ async function start() {
           pending: queue.slice(index + 1).map((row) => row.name),
           push: pushRequested,
         });
-        emit("mergeFocus", {
-          inboxItemId: store.inboxItemIdForSession(outcome.mergeSession.sessionId),
-          workspaceId: outcome.mergeSession.workspaceId,
-          sessionId: outcome.mergeSession.sessionId,
-        });
         emit("close");
         return;
       }
@@ -314,17 +309,8 @@ async function resolveWithAi() {
   emit("close");
 }
 
-async function resolveManually() {
+function resolveManually() {
   if (!mergeId.value) return;
-  const merge = store.data?.mergeSessions?.find((item) => item.id === mergeId.value);
-  await store.openMergeSession(mergeId.value);
-  if (merge) {
-    emit("mergeFocus", {
-      inboxItemId: store.inboxItemIdForSession(merge.sessionId),
-      workspaceId: merge.workspaceId,
-      sessionId: merge.sessionId,
-    });
-  }
   emit("close");
 }
 

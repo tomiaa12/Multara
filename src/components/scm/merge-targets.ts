@@ -52,6 +52,40 @@ export function activeMergeForProject<T extends { projectId: string; createdAt: 
   return found;
 }
 
+/**
+ * Git 列表跟需求上的冲突合并走，不跟当前聊天 tab。
+ * 正在合并的来源换成临时 Worktree，其余仓库保持原样；多条冲突就并列多项。
+ */
+export function gitWorkspacesForProject<T extends { id: string; projectId: string; sessionId?: string | null }>(
+  workspaces: readonly T[],
+  merges: ReadonlyArray<{ projectId: string; workspaceId: string; sourceWorkspaceId: string }> | null | undefined,
+  projectId: string,
+): T[] {
+  const project = workspaces.filter((item) => item.projectId === projectId);
+  const active = (merges ?? []).filter((item) => item.projectId === projectId);
+  if (!active.length) return project.filter((item) => !item.sessionId);
+  const byId = new Map(project.map((item) => [item.id, item]));
+  const bySource = new Map(active.map((item) => [item.sourceWorkspaceId, item.workspaceId]));
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (const workspace of project) {
+    if (workspace.sessionId) continue;
+    const replacement = bySource.get(workspace.id);
+    const next = replacement ? byId.get(replacement) : workspace;
+    if (!next || seen.has(next.id)) continue;
+    seen.add(next.id);
+    result.push(next);
+  }
+  for (const merge of active) {
+    if (seen.has(merge.workspaceId)) continue;
+    const workspace = byId.get(merge.workspaceId);
+    if (!workspace) continue;
+    seen.add(workspace.id);
+    result.push(workspace);
+  }
+  return result;
+}
+
 /** 来源工作区已经有未结束的冲突合并时，不能再开一次。 */
 export function sourceHasActiveMerge(
   sessions: ReadonlyArray<{ sourceWorkspaceId: string }> | null | undefined,

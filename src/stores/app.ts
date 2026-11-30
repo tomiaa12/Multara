@@ -1753,7 +1753,6 @@ export const useAppStore = defineStore("app", () => {
         data.value.workspaces.push(result.workspace);
         data.value.mergeSessions = [...(data.value.mergeSessions ?? []), result.mergeSession];
         messages.value[result.session.id] = [];
-        addOpenSessionTab(result.session.projectId, result.session.id);
         await ensureMergeInboxItem(result.mergeSession, result.session.title);
       }
       return result;

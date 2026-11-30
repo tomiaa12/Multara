@@ -8,6 +8,7 @@ import {
   MERGE_PLAN_FAST_FORWARD,
   MERGE_PLAN_MERGE,
   activeMergeForProject,
+  gitWorkspacesForProject,
   canMergePlan,
   mergeBranchGroups,
   mergePlanBadge,
@@ -107,6 +108,21 @@ describe("merge targets", () => {
     expect(activeMergeForProject([older, other, newer], "req")).toBe(newer);
     expect(activeMergeForProject([other], "req")).toBeNull();
     expect(activeMergeForProject(undefined, "req")).toBeNull();
+  });
+
+  test("git list follows the requirement's conflict merges, not the chat tab", () => {
+    const workspaces = [
+      { id: "client", projectId: "req", sessionId: "" },
+      { id: "web", projectId: "req", sessionId: "" },
+      { id: "merge-client", projectId: "req", sessionId: "merge-session" },
+      { id: "other", projectId: "other", sessionId: "" },
+    ];
+    expect(gitWorkspacesForProject(workspaces, [], "req").map((item) => item.id)).toEqual(["client", "web"]);
+    expect(gitWorkspacesForProject(workspaces, [{
+      projectId: "req",
+      workspaceId: "merge-client",
+      sourceWorkspaceId: "client",
+    }], "req").map((item) => item.id)).toEqual(["merge-client", "web"]);
   });
 
   test("an open conflict merge blocks another merge from the same workspace", () => {

@@ -486,11 +486,6 @@ async function continueMergeBatch(sourceWorkspaceId: string) {
     const outcome = await store.mergeIntoBranch(sourceWorkspaceId, name, batch.push);
     if (outcome.status === "conflict" && outcome.mergeSession) {
       mergeBatch.value = { ...batch };
-      emit("mergeFocus", {
-        inboxItemId: store.inboxItemIdForSession(outcome.mergeSession.sessionId),
-        workspaceId: outcome.mergeSession.workspaceId,
-        sessionId: outcome.mergeSession.sessionId,
-      });
       return;
     }
   }
