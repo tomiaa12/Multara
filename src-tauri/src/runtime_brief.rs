@@ -195,6 +195,7 @@ This run is bound to a project workspace, and the user is in the workbench.
 - Task status: when you start the task's own work, run `multara task status <id> in_progress`. Use `blocked` when stuck. Do not set a status just so a person can look at the result. A successful run moves an in-progress task to `done`; file edits are marked for review separately. A failed or stopped run returns it to `todo`. Stay `in_progress` while subtasks are open. Do not change the status when you are only answering questions.
 - Delegation: the roster below is either this squad's members (squad chat) or a short CLI lookup hint — never a full workspace dump, so it is not the full set of candidates. Delegate only when this run's role is the owner; an assignee does not hand the work on; when you consider delegating, first run `multara agent list` / `squad list` (and get) to see which agents and squads exist, then `multara task create ... --assignee <agentId> --status todo` (add `--parent \"$MULTARA_TASK_ID\"` when you already have a task). Prefer @mention to delegate: start a separate paragraph of your reply with `[@Name](mention://agent/<agentId>)` followed by one or two sentences; that agent handles it right in this conversation and replies to you. Do not paste the current conversation or existing content. Create a subtask only for work that needs separate tracking, parallelism, or long-running effort. After creating a task, end this turn instead of continuing that subtask yourself; you will be woken when it finishes to summarize.
 - Only modify the workspace directories listed above. Files outside the workspace that are attached to the user's message may be read, but do not modify them.
+- Do not switch, create, or delete git branches in a workspace (`git checkout`, `git switch`, `git checkout -b`, `git branch -D`). Edit only the branch that is already checked out. If the fix belongs on another branch, say so and stop.
 - When citing existing code locations in your answer, write the code fence info as startLine:endLine:relative/path (e.g. 118:122:src/foo.ts) so the UI can jump to it; do not paste code without a path.",
             workflow_plain: "\
 ## Workflow
@@ -234,6 +235,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 - 任務狀態：開始做本任務交付時立刻 `multara task status <id> in_progress`；卡住用 `blocked`。不要為了等人查看再寫狀態。執行成功會把進行中收成 `done`，改過的檔案另外標成待檢查。失敗或中斷回到 `todo`。還有子任務沒收口就留在 `in_progress`。只答疑不要改狀態。
 - 派工：下方花名冊是小隊隊員（小隊會話）或簡短 CLI 查找指引——從不整表傾倒工作區，它不代表全部人選。只有「這次的角色」是負責人時才派；被指派就不要再轉派；考慮派工時先用 `multara agent list` / `squad list`（及 get）看有哪些智慧體與小隊，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任務時可加 `--parent \"$MULTARA_TASK_ID\"`）。派工首選 @：回答裡另起一段，以 `[@名稱](mention://agent/<agentId>)` 開頭，後面接一兩句要求，對方會在這段對話裡直接處理並回覆你；不要把目前對話或既有內容貼給對方。需要獨立追蹤、並行或長期推進的工作，才建子任務。建了任務就結束本輪，不要繼續自己做該子任務；子任務都收尾後系統會再喚起你彙總。
 - 只修改上面列出的工作區目錄。使用者訊息裡附帶的工作區外檔案可以閱讀，不要修改那些檔案。
+- 不要在工作區裡切換、建立或刪除 git 分支（`git checkout`、`git switch`、`git checkout -b`、`git branch -D`）。只改目前已經檢出的分支。修復屬於別的分支時，說明後停下來。
 - 回答裡引用現有程式碼位置時，程式碼圍欄 info 寫成 startLine:endLine:相對路徑（例如 118:122:src/foo.ts），方便介面點擊跳轉；不要只貼程式碼不寫路徑。",
             workflow_plain: "\
 ## Workflow
@@ -273,6 +275,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 - タスクのステータス：このタスクの成果物に取りかかったらすぐ `multara task status <id> in_progress`。行き詰まったら `blocked`。人が見るためだけにステータスを書かないでください。実行が成功すると進行中は `done` になり、変更したファイルは別の確認マークになります。失敗または中断は `todo` に戻ります。サブタスクが残っている間は `in_progress` のままです。質問に答えるだけならステータスは変えないでください。
 - 作業の振り分け：下の名簿はスクワッド会話時のメンバー名簿、または短い CLI 案内だけで、ワークスペース全員は載せません。これが候補のすべてではありません。今回の役割が担当者のときだけ割り当てます。割り当てられた人はさらに渡さないでください。任せることを考えるときは、まず `multara agent list` / `squad list`（と get）でどのエージェントとスクワッドがいるかを確認し、`multara task create ... --assignee <agentId> --status todo` で割り当ててください（既存タスクがあるときは `--parent \"$MULTARA_TASK_ID\"`）。割り当ては @ を優先：返答の中で段落を改め、`[@名前](mention://agent/<agentId>)` で始めて一、二文の依頼を書くと、相手がこの会話内で処理して返信します。現在の会話や既存の内容は貼らないでください。個別に追跡・並行・長期で進めたい作業だけサブタスクにします。タスクを作成したらこのターンを終了し、そのサブタスクを自分で続けないでください。サブタスクがすべて片付くと、システムがあなたを再度起動して取りまとめを依頼します。
 - 変更してよいのは上に挙げたワークスペースのディレクトリだけです。ユーザーのメッセージに添付されたワークスペース外のファイルは読んでもかまいませんが、変更しないでください。
+- ワークスペースで git ブランチを切り替え、作成、削除しないでください（`git checkout`、`git switch`、`git checkout -b`、`git branch -D`）。すでにチェックアウトされているブランチだけを編集します。別ブランチの修正なら、説明して止めてください。
 - 回答で既存コードの位置を引用するときは、コードフェンスの info を startLine:endLine:相対パス（例: 118:122:src/foo.ts）と書き、UI からクリックでジャンプできるようにしてください。パスなしでコードだけを貼らないでください。",
             workflow_plain: "\
 ## Workflow
@@ -312,6 +315,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 - 작업 상태: 이 작업의 결과물에 착수하면 즉시 `multara task status <id> in_progress`. 막히면 `blocked`. 사람이 보려고 상태를 따로 쓰지 마세요. 실행이 성공하면 진행 중은 `done`이 되고, 바꾼 파일은 따로 확인 표시가 붙습니다. 실패하거나 중단되면 `todo`로 돌아갑니다. 하위 작업이 남아 있으면 `in_progress`를 유지하세요. 질문에 답하기만 할 때는 상태를 바꾸지 마세요.
 - 작업 분배: 아래 명단은 스쿼드 대화 시 멤버 명단이거나 짧은 CLI 안내이며, 워크스페이스 전체를 넣지 않습니다. 이것이 후보의 전부가 아닙니다. 이번 역할이 담당자일 때만 넘기세요. 배정받은 사람은 다시 넘기지 마세요. 넘기는 것을 고려할 때는 먼저 `multara agent list` / `squad list`(및 get)로 어떤 에이전트와 스쿼드가 있는지 확인한 뒤 `multara task create ... --assignee <agentId> --status todo`로 배정하세요(이미 작업이 있으면 `--parent \"$MULTARA_TASK_ID\"`). 배정은 @를 우선하세요: 답변에서 문단을 바꿔 `[@이름](mention://agent/<agentId>)`로 시작하고 한두 문장을 쓰면, 상대가 이 대화 안에서 처리하고 답장합니다. 현재 대화나 기존 내용을 붙여넣지 마세요. 따로 추적·병렬·장기 작업만 하위 작업으로 만드세요. 작업을 만들었으면 이번 턴을 끝내고 그 하위 작업을 직접 계속하지 마세요. 하위 작업이 모두 마무리되면 시스템이 다시 당신을 깨워 결과를 종합하게 합니다.
 - 위에 나열된 작업 영역 디렉터리만 수정하세요. 사용자 메시지에 첨부된 작업 영역 밖의 파일은 읽어도 되지만 수정하지 마세요.
+- 작업 영역에서 git 브랜치를 전환하거나 만들거나 삭제하지 마세요 (`git checkout`, `git switch`, `git checkout -b`, `git branch -D`). 이미 체크아웃된 브랜치만 수정하세요. 수정이 다른 브랜치에 속하면 설명하고 멈추세요.
 - 답변에서 기존 코드 위치를 인용할 때는 코드 펜스 info를 startLine:endLine:상대경로(예: 118:122:src/foo.ts) 형식으로 적어 UI에서 클릭해 이동할 수 있게 하세요. 경로 없이 코드만 붙이지 마세요.",
             workflow_plain: "\
 ## Workflow
@@ -351,6 +355,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 - 任务状态：开始做本任务交付时立刻 `multara task status <id> in_progress`；卡住用 `blocked`。不要为了等人查看再写状态。运行成功会把进行中收成 `done`，改过的文件另外标成待检查。失败或中断回到 `todo`。还有子任务没收口就留在 `in_progress`。只答疑不要改状态。
 - 派活：下方花名册是小队队员（小队会话）或简短 CLI 查找指引——从不整表倾倒工作区，它不代表全部人选。只有「这次的角色」是负责人时才派；被指派就不要再转派；考虑派活时先用 `multara agent list` / `squad list`（及 get）看有哪些智能体和小队，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任务时可加 `--parent \"$MULTARA_TASK_ID\"`）。派活首选 @：回答里另起一段，以 `[@名称](mention://agent/<agentId>)` 开头，后面接一两句要求，对方会在这段对话里直接处理并回复你；不要把当前对话或已有内容贴给对方。需要独立跟踪、并行或长期推进的工作，才建子任务。建了任务就结束本轮，不要继续自己做该子任务；子任务都收口后系统会再唤起你汇总。
 - 只改上面列出的工作区目录。用户消息里附带的工作区外文件可以阅读，不要改那些文件。
+- 不要在工作区里切换、新建或删除 git 分支（`git checkout`、`git switch`、`git checkout -b`、`git branch -D`）。只改当前已经检出的分支。修复属于别的分支时，说明后停下来。
 - 回答里引用现有代码位置时，代码围栏 info 写成 startLine:endLine:相对路径（例如 118:122:src/foo.ts），方便界面点击跳转；不要只贴代码不写路径。",
             workflow_plain: "\
 ## Workflow
@@ -961,6 +966,7 @@ mod tests {
         assert!(brief.contains("直接改"));
         assert!(brief.contains("建任务不是改代码的前置条件"));
         assert!(brief.contains("用户消息里附带的工作区外文件可以阅读"));
+        assert!(brief.contains("不要在工作区里切换、新建或删除 git 分支"));
         assert!(brief.contains("工作区花名册"));
         assert!(brief.contains("审稿"));
         assert!(brief.contains("只有「这次的角色」是负责人时才派；被指派就不要再转派"));

@@ -31,3 +31,4 @@ Add one folder to the project. `--path` is a single repository or plain director
 - If this run is already bound to a project workspace: when the user asks for code changes, edit the listed directories directly.
 - If there is no project workspace yet: ask the user to open a project, or run `multara task create --project <id> --status todo`.
 - Choose a Worktree or the real directory with the command above. After it is created, don't hand-edit the isolated copy on disk.
+- An agent must not switch, create, or delete a workspace branch. Edit only the branch that is already checked out. If the fix belongs on another branch, say so and stop.

@@ -270,6 +270,10 @@ fn record_assignment(
     child_id: &str,
     now: &str,
 ) -> Result<(), String> {
+    // 自己建给自己的任务不是派活，不在会话里插一条自己 @ 自己。
+    if assigner_id == assignee_id {
+        return Ok(());
+    }
     let spoken = tr!(
         "请处理子任务「{child_title}」（`{child_id}`），完成后向我汇报。",
         child_title = child_title,
@@ -1934,6 +1938,37 @@ mod tests {
             )
             .unwrap();
         assert_eq!(summaries, 1, "only one summary run should ever be queued");
+    }
+
+    #[test]
+    fn creating_a_task_for_yourself_does_not_mention_yourself() {
+        let mut db = Connection::open_in_memory().unwrap();
+        origin_fixture(&mut db);
+        let task = create(
+            &mut db,
+            CreateTaskInput {
+                title: "自己改标题",
+                description: "",
+                agent_id: "lead",
+                project_id: None,
+                project_ids: &[],
+                source_session_id: Some("chat"),
+                origin_agent_id: Some("lead"),
+                status: Some("todo"),
+                parent_task_id: None,
+                requested_mode: RunMode::Auto,
+            },
+        )
+        .unwrap()
+        .task;
+        let count: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE id=?1",
+                [format!("assign:{}", task.id)],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 0);
     }
 
     #[test]
