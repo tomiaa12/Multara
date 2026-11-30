@@ -8,6 +8,7 @@ import {
   isOversizedInlineSelection,
   isPastedImage,
   MAX_INLINE_SELECTION_LINES,
+  nodesWithPlanApproveChip,
   parseUserPromptNodes,
   titleSeedText,
   visiblePromptText,
@@ -305,5 +306,20 @@ describe("parseUserPromptNodes", () => {
     expect(content).toContain("[实体引用] automation auto-1 ");
     expect(parseUserPromptNodes(content)).toEqual(nodes);
     expect(visiblePromptText(content)).toContain("日报");
+  });
+});
+
+describe("nodesWithPlanApproveChip", () => {
+  test("turns the approve prefix into a chip and leaves the title", () => {
+    expect(nodesWithPlanApproveChip("批准计划：修登录", "m1", "批准计划")).toEqual([
+      { type: "chip", id: "plan-approve:m1", planAction: "approve", label: "批准计划：" },
+      { type: "text", value: "修登录" },
+    ]);
+  });
+
+  test("leaves ordinary text alone", () => {
+    expect(nodesWithPlanApproveChip("先这样", "m1", "批准计划")).toEqual([
+      { type: "text", value: "先这样" },
+    ]);
   });
 });

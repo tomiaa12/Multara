@@ -49,11 +49,29 @@ export type ComposerPasteTextChipNode = {
   text: string;
 };
 
+/** 批准计划写进输入框的芯片，正文仍是计划标题。 */
+export type ComposerPlanChipNode = {
+  type: "chip";
+  id: string;
+  planAction: "approve";
+  /** 含冒号，例如「批准计划：」 */
+  label: string;
+};
+
+export type ComposerLinkChipNode = {
+  type: "chip";
+  id: string;
+  link: true;
+  url: string;
+};
+
 export type ComposerChipNode =
   | ComposerFileChipNode
   | ComposerReferenceChipNode
   | ComposerFeishuChipNode
-  | ComposerPasteTextChipNode;
+  | ComposerPasteTextChipNode
+  | ComposerPlanChipNode
+  | ComposerLinkChipNode;
 
 export type ComposerNode =
   | { type: "text"; value: string }
@@ -97,6 +115,7 @@ const ASSIGNMENT_PATTERN =
   /\[指派要求\][^\n]*\n(?:-[^\n]*\n?)+/g;
 const PASTE_PATTERN =
   /\[粘贴文本\][ \t]+(\d+)\n(`{3,})[^\n]*\n([\s\S]*?)\2(?!`)/g;
+const LINK_PATTERN = /\[网页链接\][ \t]+(https?:\/\/\S+)/g;
 
 export function isReferenceChip(node: ComposerNode): node is ComposerReferenceChipNode {
   return node.type === "chip" && "referenceKind" in node;
@@ -108,6 +127,22 @@ export function isFeishuChip(node: ComposerNode): node is ComposerFeishuChipNode
 
 export function isPasteTextChip(node: ComposerNode): node is ComposerPasteTextChipNode {
   return node.type === "chip" && "pastedText" in node && node.pastedText === true;
+}
+
+export function isPlanChip(node: ComposerNode): node is ComposerPlanChipNode {
+  return node.type === "chip" && "planAction" in node && node.planAction === "approve";
+}
+
+export function isLinkChip(node: ComposerNode): node is ComposerLinkChipNode {
+  return node.type === "chip" && "link" in node && node.link === true;
+}
+
+/** 发出去的粘贴块展开成原文，不再显示「粘贴的文本」芯片。 */
+export function expandPastedTextNodes(nodes: ComposerNode[]): ComposerNode[] {
+  return nodes.flatMap((node) => {
+    if (!isPasteTextChip(node) || !node.text) return [node];
+    return [{ type: "text" as const, value: node.text }];
+  });
 }
 
 /** 同一集成、同一个 open_id 只留第一次。 */
@@ -161,6 +196,8 @@ function isOpaqueDirectoryId(name: string) {
 }
 
 export function chipLabel(item: ComposerChipNode) {
+  if (isLinkChip(item)) return item.url;
+  if (isPlanChip(item)) return item.label;
   if (isPasteTextChip(item)) {
     return t("chat.chip.pastedText", { index: item.pasteIndex, extra: item.extraLines });
   }
@@ -241,6 +278,9 @@ export function formatAgentPrompt(
       if (!node.text.trim()) return [];
       return [`[粘贴文本] ${node.pasteIndex}\n${fencedBlock(node.text)}`];
     }
+    if (isLinkChip(node)) {
+      return [`[网页链接] ${node.url}`];
+    }
     if (!isFileChip(node)) return [];
     if (!node.path && !(node.isDirectory && node.workspaceId)) return [];
     const located = node.source === "terminal" ? "" : locatedChipPath(node, options.workspaces ?? []);
@@ -269,7 +309,7 @@ export function formatAgentPrompt(
     return [`[代码引用] ${location}\n${fencedBlock(node.text)}`];
   });
   const visible = nodes
-    .map((node) => (node.type === "chip" ? markedChipLabel(node) : node.value))
+    .map((node) => (node.type === "chip" ? (isPlanChip(node) ? node.label : markedChipLabel(node)) : node.value))
     .join("")
     .replace(/\u00a0/g, " ")
     .trim();
@@ -295,6 +335,25 @@ export function titleSeedText(content: string) {
     .replace(/\s+/g, " ")
     .trim();
   return textOnly || visiblePromptText(content);
+}
+
+/** 批准消息开头的「批准计划：」收成芯片，后面的标题留在输入框正文。 */
+export function nodesWithPlanApproveChip(content: string, messageId: string, actionName: string): ComposerNode[] {
+  const parsed = parseUserPromptNodes(content);
+  const first = parsed[0];
+  if (first?.type !== "text") return parsed;
+  const name = actionName.trim();
+  if (!name) return parsed;
+  const label = [`${name}：`, `${name}: `, `${name}:`].find((prefix) => first.value.startsWith(prefix));
+  if (!label) return parsed;
+  const rest = first.value.slice(label.length).replace(/^\s+/, "");
+  const chip: ComposerPlanChipNode = {
+    type: "chip",
+    id: `plan-approve:${messageId}`,
+    planAction: "approve",
+    label,
+  };
+  return rest ? [chip, { type: "text", value: rest }, ...parsed.slice(1)] : [chip, ...parsed.slice(1)];
 }
 
 export function parseUserPromptNodes(content: string): ComposerNode[] {
@@ -343,6 +402,15 @@ export function parseUserPromptNodes(content: string): ComposerNode[] {
         startLine: 0,
         endLine: 0,
         text: content?.replace(/\n$/, "") ?? "",
+      });
+      return "";
+    })
+    .replace(LINK_PATTERN, (_raw, url: string) => {
+      citations.push({
+        type: "chip",
+        id: `link:${url}`,
+        link: true,
+        url,
       });
       return "";
     })

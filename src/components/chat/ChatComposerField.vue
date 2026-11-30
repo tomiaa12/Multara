@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, createVNode, nextTick, onBeforeUnmount, onMounted, ref, render, watch } from "vue";
-import { Bot, Clipboard, FolderKanban, GitBranch, Hash, MessageSquare, Network, Sparkles, Workflow, X } from "@lucide/vue";
+import { Bot, Clipboard, ClipboardList, FolderKanban, GitBranch, Hash, Link, MessageSquare, Network, Sparkles, Workflow, X } from "@lucide/vue";
 import FileTypeIcon from "../FileTypeIcon.vue";
 import Codicon from "../ui/Codicon.vue";
 import { t } from "../../i18n";
@@ -17,13 +17,17 @@ import {
   type ComposerNode,
   type ComposerPasteTextChipNode,
   type ComposerReferenceChipNode,
+  isLinkChip,
   isPasteTextChip,
+  isPlanChip,
+  type ComposerLinkChipNode,
 } from "./composer-content";
 import {
   isMultilineClipboardText,
   nextPasteChipIndex,
   pastedExtraLineCount,
   pastedTextChipTitle,
+  pastedWebLink,
 } from "./composer-paste-chip";
 import { createComposerIme } from "./composer-ime";
 import { listOsDroppedEntries, type OsDroppedEntry } from "./workspace-file-drag";
@@ -74,6 +78,14 @@ function unmountChip(chip: HTMLElement) {
 
 function renderChipIcon(chip: HTMLElement, icon: HTMLElement) {
   const kind = chip.dataset.chipKind ?? "";
+  if (kind === "link") {
+    render(createVNode(Link, { size: 12 }), icon);
+    return;
+  }
+  if (kind === "plan") {
+    render(createVNode(ClipboardList, { size: 12 }), icon);
+    return;
+  }
   if (kind === "paste") {
     render(createVNode(Clipboard, { size: 12 }), icon);
     return;
@@ -155,15 +167,26 @@ function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionConte
   chip.contentEditable = "false";
   chip.dataset.contextId = item.id;
   const pasted = isPasteTextChip(item) ? item : null;
-  const feishu = pasted || !("feishu" in item) || item.feishu !== true ? null : item;
-  const reference = pasted || feishu || !("referenceKind" in item) ? null : item as ComposerReferenceChipNode;
-  const file = pasted || feishu || reference ? null : item as ComposerFileChipNode | EditorSelectionContext;
+  const plan = !pasted && isPlanChip(item) ? item : null;
+  const link = !pasted && !plan && isLinkChip(item) ? item : null;
+  const feishu = pasted || plan || link || !("feishu" in item) || item.feishu !== true ? null : item;
+  const reference = pasted || plan || link || feishu || !("referenceKind" in item) ? null : item as ComposerReferenceChipNode;
+  const file = pasted || plan || link || feishu || reference ? null : item as ComposerFileChipNode | EditorSelectionContext;
   if (pasted) {
     chipText.set(pasted.id, pasted.text);
     chip.dataset.chipKind = "paste";
     chip.dataset.pasteIndex = String(pasted.pasteIndex);
     chip.dataset.extraLines = String(pasted.extraLines);
     chip.title = pastedTextChipTitle(pasted.text);
+  } else if (plan) {
+    chip.dataset.chipKind = "plan";
+    chip.dataset.planAction = "approve";
+    chip.dataset.referenceLabel = plan.label;
+    chip.title = plan.label;
+  } else if (link) {
+    chip.dataset.chipKind = "link";
+    chip.dataset.linkUrl = link.url;
+    chip.title = link.url;
   } else if (feishu) {
     chip.dataset.feishu = "1";
     chip.dataset.installationId = feishu.installationId;
@@ -201,6 +224,10 @@ function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionConte
   label.className = "composer-chip-label";
   if (pasted) {
     label.textContent = chipLabel(pasted);
+  } else if (plan) {
+    label.textContent = plan.label;
+  } else if (link) {
+    label.textContent = link.url;
   } else {
     label.textContent = chipLabel(feishu ?? reference ?? {
       type: "chip",
@@ -229,6 +256,23 @@ function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionConte
 
 function contextFromChip(chip: HTMLElement): ComposerNode & { type: "chip" } {
   const id = chip.dataset.contextId ?? "";
+  if (chip.dataset.chipKind === "link" && chip.dataset.linkUrl) {
+    const linkChip: ComposerLinkChipNode = {
+      type: "chip",
+      id,
+      link: true,
+      url: chip.dataset.linkUrl,
+    };
+    return linkChip;
+  }
+  if (chip.dataset.chipKind === "plan" && chip.dataset.planAction === "approve") {
+    return {
+      type: "chip",
+      id,
+      planAction: "approve",
+      label: chip.dataset.referenceLabel || "批准计划：",
+    };
+  }
   if (chip.dataset.chipKind === "paste") {
     const pasteChip: ComposerPasteTextChipNode = {
       type: "chip",
@@ -721,6 +765,18 @@ function onPaste(event: ClipboardEvent) {
     return;
   }
   const text = event.clipboardData?.getData("text/plain") ?? "";
+  const webLink = text ? pastedWebLink(text) : null;
+  if (webLink) {
+    event.preventDefault();
+    const linkChip: ComposerLinkChipNode = {
+      type: "chip",
+      id: crypto.randomUUID(),
+      link: true,
+      url: webLink,
+    };
+    insertNodesAtCaret([linkChip]);
+    return;
+  }
   if (text && isMultilineClipboardText(text)) {
     event.preventDefault();
     const pasteIndex = nextPasteChipIndex(editor.value);

@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { describe, expect, test } from "vitest";
-import { chipLabel, formatAgentPrompt, parseUserPromptNodes, type ComposerNode } from "./composer-content";
+import { chipLabel, expandPastedTextNodes, formatAgentPrompt, parseUserPromptNodes, type ComposerNode } from "./composer-content";
 import {
   isMultilineClipboardText,
   pastedExtraLineCount,
   pastedTextChipTitle,
+  pastedWebLink,
 } from "./composer-paste-chip";
 
 describe("composer paste chip", () => {
@@ -37,6 +38,39 @@ describe("composer paste chip", () => {
       text: body,
     });
     expect(parsed[1]).toEqual({ type: "text", value: " 请看看" });
+  });
+
+  test("expands a sent paste chip back to the original text", () => {
+    const body = "line one\nline two";
+    const content = formatAgentPrompt([{
+      type: "chip",
+      id: "paste-1",
+      pastedText: true,
+      pasteIndex: 1,
+      extraLines: 1,
+      text: body,
+    }]);
+    expect(expandPastedTextNodes(parseUserPromptNodes(content))).toEqual([
+      { type: "text", value: body },
+    ]);
+  });
+
+  test("a pasted web link round-trips as a link chip", () => {
+    expect(pastedWebLink("https://example.com/docs")).toBe("https://example.com/docs");
+    expect(pastedWebLink("see https://example.com")).toBeNull();
+    expect(pastedWebLink("ftp://example.com")).toBeNull();
+    const chip: ComposerNode = {
+      type: "chip",
+      id: "link:https://example.com/docs",
+      link: true,
+      url: "https://example.com/docs",
+    };
+    const content = formatAgentPrompt([{ type: "text", value: "看 " }, chip]);
+    const parsed = parseUserPromptNodes(content);
+    expect(parsed).toEqual([
+      { type: "text", value: "看 " },
+      chip,
+    ]);
   });
 
   test("preview title shows only the first few lines", () => {

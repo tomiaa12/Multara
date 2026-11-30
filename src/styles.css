@@ -4538,6 +4538,16 @@ button.read-row-line.is-clickable:hover .read-row-text {
 .composer-field[contenteditable="false"] .composer-chip-remove {
   display: none;
 }
+.composer-chip[data-chip-kind="link"] {
+  background: color-mix(in srgb, var(--color-info) 18%, var(--color-field));
+  border-color: color-mix(in srgb, var(--color-info) 42%, transparent);
+  color: var(--color-info);
+}
+.composer-chip[data-chip-kind="plan"] {
+  background: color-mix(in srgb, var(--color-success) 18%, var(--color-field));
+  border-color: color-mix(in srgb, var(--color-success) 42%, transparent);
+  color: var(--color-success);
+}
 .composer-chip[data-chip-kind="file"],
 .composer-chip[data-chip-kind="line"] {
   background: color-mix(in srgb, var(--color-info) 22%, var(--color-field));

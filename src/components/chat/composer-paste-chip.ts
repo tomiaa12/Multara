@@ -10,6 +10,20 @@ export function isMultilineClipboardText(text: string): boolean {
   return clipboardLineCount(text) >= 2;
 }
 
+/** 整段粘贴只有一个 http(s) 链接时，收成链接芯片。 */
+export function pastedWebLink(text: string): string | null {
+  const value = text.trim();
+  if (!value || /\s/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (!url.hostname) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
 /** 除第一行外的行数，对齐 Claude 的 +N lines。 */
 export function pastedExtraLineCount(text: string): number {
   return Math.max(0, clipboardLineCount(text) - 1);

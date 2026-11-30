@@ -16,7 +16,7 @@ import { useAppStore } from "../../stores/app";
 import { genUiReceipt } from "./genui/receipt";
 import { watchOffscreen } from "../../ui/offscreen-pause";
 import type { ComposerNode } from "./composer-content";
-import { formatAgentPrompt, isFileChip, isPastedImage, parseUserPromptNodes } from "./composer-content";
+import { expandPastedTextNodes, formatAgentPrompt, isFileChip, isPastedImage, nodesWithPlanApproveChip, parseUserPromptNodes } from "./composer-content";
 import { DEFAULT_RUN_MODE, modeLabel } from "./run-mode";
 import { t } from "../../i18n";
 
@@ -68,7 +68,12 @@ const singleLine = ref(true);
 const OVERFLOW_TOLERANCE_PX = 1;
 let clipObserver: ResizeObserver | undefined;
 
-const nodes = computed(() => parseUserPromptNodes(props.message.content));
+const nodes = computed(() => {
+  const parsed = props.message.sourceMeta?.planAction === "approve"
+    ? nodesWithPlanApproveChip(props.message.content, props.message.id, t("chat.plan.userApprove"))
+    : parseUserPromptNodes(props.message.content);
+  return expandPastedTextNodes(parsed);
+});
 const receipt = computed(() => {
   if (props.message.sourceType !== "genui") return null;
   const messageId = props.message.sourceMeta?.messageId;
@@ -95,10 +100,10 @@ const contexts = computed<EditorSelectionContext[]>(() =>
       isDirectory: node.isDirectory,
     })),
 );
-/** 计划操作产生的消息标「批准计划 / 完善计划」；其余只标非自动模式 */
+/** 完善计划仍标在输入框上方；批准计划收进输入框芯片。其余只标非自动模式 */
 const promptTag = computed(() => {
   const planAction = props.message.sourceMeta?.planAction;
-  if (planAction === "approve") return { kind: "approve", label: t("chat.plan.userApprove") };
+  if (planAction === "approve") return null;
   if (planAction === "refine") return { kind: "refine", label: t("chat.plan.userRefine") };
   const mode = props.message.requestedMode;
   if (!mode || mode === DEFAULT_RUN_MODE) return null;
