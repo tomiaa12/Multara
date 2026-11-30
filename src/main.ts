@@ -58,16 +58,12 @@ document.addEventListener(
 /**
  * 禁用系统默认右键菜单（含 macOS「查询 / 翻译」）。
  * 自定义 ContextMenu 仍走各处的 @contextmenu；输入框保留系统菜单以便复制粘贴。
+ * 开发时桌面端不拦右键，保留系统菜单（自定义菜单由各自的 @contextmenu 处理）。
  */
 document.addEventListener(
   "contextmenu",
   (event) => {
-    if (import.meta.env.DEV && !isWebClient()) {
-      void import("@tauri-apps/api/core")
-        .then(({ invoke }) => invoke("open_devtools"))
-        .catch(() => undefined);
-      return;
-    }
+    if (import.meta.env.DEV && !isWebClient()) return;
     if (isEditableTarget(event.target)) return;
     event.preventDefault();
   },
