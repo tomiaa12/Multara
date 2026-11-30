@@ -14,12 +14,15 @@ withDefaults(defineProps<{
   max?: number;
   /** 额外角标，例如「已归档」 */
   badge?: string;
+  /** 运行中时在头像左侧转圈 */
+  liveSpinner?: boolean;
 }>(), {
   workers: () => [],
   idleLabel: "",
   size: 16,
   max: 3,
   badge: "",
+  liveSpinner: false,
 });
 </script>
 
@@ -36,6 +39,7 @@ withDefaults(defineProps<{
         :idle-label="idleLabel"
         :max="max"
         :size="size"
+        :live-spinner="liveSpinner"
         :dialog-title="t('dashboard.col.workers')"
       />
     </span>

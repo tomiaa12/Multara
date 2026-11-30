@@ -2,6 +2,7 @@
 // 智能体状态格：有智能体在跑时显示「头像 + 轮播动作文案」，多个同时跑时显示堆叠头像 + 「N 个智能体处理中」；
 // 没在跑时：头像 +「名称 3 小时前」（单人+idleLabel），或多人头像 + 相对时间；仅 showName 时为头像+名称。
 import { computed, onUnmounted, ref, watch } from "vue";
+import { LoaderCircle } from "@lucide/vue";
 import { t } from "../i18n";
 import { useAppStore } from "../stores/app";
 import AgentAvatar from "./AgentAvatar.vue";
@@ -27,6 +28,8 @@ const props = withDefaults(defineProps<{
   max?: number;
   size?: number;
   dialogTitle?: string;
+  /** 运行中时在头像左侧转圈。工作台切换需求的下拉用。 */
+  liveSpinner?: boolean;
 }>(), {
   fallback: () => [],
   idleLabel: "",
@@ -34,6 +37,7 @@ const props = withDefaults(defineProps<{
   max: 3,
   size: 18,
   dialogTitle: "",
+  liveSpinner: false,
 });
 
 const store = useAppStore();
@@ -100,6 +104,7 @@ const single = computed(() => (
 
 <template>
   <span v-if="liveRuns.length" class="agent-live-status is-live" aria-live="polite">
+    <LoaderCircle v-if="liveSpinner" class="agent-live-spinner" :size="12" />
     <AvatarStack :items="liveItems" :max="max" :size="size" :dialog-title="dialogTitle" />
     <UiShimmerText class="agent-live-label" :text="liveLabel" rotate />
   </span>

@@ -1493,6 +1493,11 @@
 .agent-live-status.is-live .ds-text-shimmer {
   --ds-shimmer-base: var(--color-text-secondary);
 }
+.agent-live-spinner {
+  flex: none;
+  color: var(--color-text-tertiary);
+  animation: ds-spin var(--motion-spin-duration, 0.9s) linear infinite;
+}
 /* 发送失败的那条：贴在输入区上方 */
 .chat-send-failure {
   position: relative;

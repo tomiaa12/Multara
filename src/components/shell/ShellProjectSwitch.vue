@@ -79,6 +79,7 @@ function switchWorkbenchProject(projectId: string) {
         :session-ids="row.sessionIds"
         :workers="homeWorkerItems(row)"
         :idle-label="row.activityLabel"
+        live-spinner
         :badge="row.archived ? t('dashboard.archivedBadge') : ''"
       />
     </template>
