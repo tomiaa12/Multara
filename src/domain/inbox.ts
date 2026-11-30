@@ -1,3 +1,5 @@
+import type { InboxItem } from "./types";
+import { isWorkflowNodeSession } from "./workflow";
 import { COUNT_BADGE_LIMIT, formatCountBadge } from "../ui/count-badge";
 
 export type InboxNoticeInput = {
@@ -60,6 +62,20 @@ export function unreadBadgeLabel(count: number): string {
 
 export function unreadTotal(items: Array<{ unreadCount?: number }>): number {
   return items.reduce((sum, item) => sum + (item.unreadCount ?? 0), 0);
+}
+
+/** 挂在这个需求上的未读收件箱条目：会话属于该需求，或条目自己写了需求 id。 */
+export function projectUnreadInboxItems(
+  projectId: string,
+  sessionIds: ReadonlySet<string>,
+  inbox: readonly InboxItem[],
+): InboxItem[] {
+  return inbox.filter((item) =>
+    !item.archivedAt
+    && item.unreadCount > 0
+    && !isWorkflowNodeSession(item.sessionId)
+    && (sessionIds.has(item.sessionId) || item.projectId === projectId),
+  );
 }
 
 /**

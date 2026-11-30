@@ -10,6 +10,7 @@ import type {
 import { isQueuedForCapacity, liveCapacity } from "../../components/agent-live-status";
 import { formatRelativeTime } from "../../components/ui/relative-time";
 import { t } from "../../i18n";
+import { projectUnreadInboxItems } from "../../domain/inbox";
 import { isWorkflowNodeSession } from "../../domain/workflow";
 
 export type HomeFilter = "all" | "running" | "archived";
@@ -207,13 +208,8 @@ export function projectUnreadCount(
   sessionIds: ReadonlySet<string>,
   inbox: BootstrapData["inbox"],
 ): number {
-  let total = 0;
-  for (const item of inbox) {
-    if (item.archivedAt || item.unreadCount <= 0) continue;
-    if (isWorkflowNodeSession(item.sessionId)) continue;
-    if (sessionIds.has(item.sessionId) || item.projectId === projectId) total += item.unreadCount;
-  }
-  return total;
+  return projectUnreadInboxItems(projectId, sessionIds, inbox)
+    .reduce((sum, item) => sum + item.unreadCount, 0);
 }
 
 function workingMetaOf(working: string[]): string {

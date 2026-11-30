@@ -1,10 +1,7 @@
 import type * as Monaco from "monaco-editor";
 
 const FIND_WIDGET_SELECTOR = ".find-widget";
-const TOP_BAND_PX = 48;
-const OVERLAY_RIGHT_PX = 18;
 const FIND_GAP_PX = 8;
-const MIN_OVERLAY_PX = 160;
 
 function isVisibleChrome(el: HTMLElement): boolean {
   if (!el.isConnected) return false;
@@ -22,35 +19,21 @@ function findWidget(editor: Monaco.editor.IStandaloneCodeEditor): HTMLElement | 
 }
 
 /**
- * 查找条停在 VS Code 的右上角。打开时把「保留全部」那一排让到它左侧，
- * 不改查找条自己的 top/right，避免和 Monaco 每帧布局抢位置、把横向滚动条顶出来。
+ * 查找条占住编辑器右上角。打开时按它的高度把预览开关、保留 / 撤销整排往下推，
+ * 不改查找条自己的位置。
  */
-function layoutFindReserve(editor: Monaco.editor.IStandaloneCodeEditor) {
+function layoutFindOffset(editor: Monaco.editor.IStandaloneCodeEditor) {
   const container = editor.getContainerDomNode();
   const chromeHost = container?.closest<HTMLElement>(".editor-main") ?? container;
   if (!chromeHost) return;
   const widget = findWidget(editor);
   const visible = !!widget && widget.classList.contains("visible") && isVisibleChrome(widget);
-  if (!visible || !widget) {
-    if (chromeHost.style.getPropertyValue("--editor-find-reserve")) {
-      chromeHost.style.removeProperty("--editor-find-reserve");
-    }
-    return;
-  }
-  const hostRect = chromeHost.getBoundingClientRect();
-  const findRect = widget.getBoundingClientRect();
-  const sameBand = findRect.bottom > hostRect.top && findRect.top < hostRect.top + TOP_BAND_PX;
-  const overlapsRight = findRect.left < hostRect.right - OVERLAY_RIGHT_PX && findRect.right > hostRect.left;
-  let reserve = 0;
-  if (sameBand && overlapsRight) {
-    reserve = Math.max(0, hostRect.right - findRect.left + FIND_GAP_PX - OVERLAY_RIGHT_PX);
-    reserve = Math.min(reserve, Math.max(0, hostRect.width - MIN_OVERLAY_PX));
-  }
-  const next = reserve > 0 ? `${Math.ceil(reserve)}px` : "";
-  const current = chromeHost.style.getPropertyValue("--editor-find-reserve");
+  const height = visible && widget ? Math.ceil(widget.getBoundingClientRect().height) : 0;
+  const next = height > 0 ? `${height + FIND_GAP_PX}px` : "";
+  const current = chromeHost.style.getPropertyValue("--editor-find-offset");
   if (current === next) return;
-  if (next) chromeHost.style.setProperty("--editor-find-reserve", next);
-  else chromeHost.style.removeProperty("--editor-find-reserve");
+  if (next) chromeHost.style.setProperty("--editor-find-offset", next);
+  else chromeHost.style.removeProperty("--editor-find-offset");
 }
 
 export function bindMonacoEditorChrome(editor: Monaco.editor.IStandaloneCodeEditor): { dispose: () => void } {
@@ -60,7 +43,7 @@ export function bindMonacoEditorChrome(editor: Monaco.editor.IStandaloneCodeEdit
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      layoutFindReserve(editor);
+      layoutFindOffset(editor);
     });
   };
   let observer: MutationObserver | null = null;
@@ -82,7 +65,18 @@ export function bindMonacoEditorChrome(editor: Monaco.editor.IStandaloneCodeEdit
     resize = new ResizeObserver(schedule);
     resize.observe(chromeHost);
   }
-  const layoutSub = editor.onDidLayoutChange(schedule);
+  let widgetResize: ResizeObserver | null = null;
+  const watchWidget = () => {
+    const widget = findWidget(editor);
+    if (!widgetResize) widgetResize = new ResizeObserver(schedule);
+    widgetResize.disconnect();
+    if (widget) widgetResize.observe(widget);
+  };
+  const layoutSub = editor.onDidLayoutChange(() => {
+    watchWidget();
+    schedule();
+  });
+  watchWidget();
   schedule();
   return {
     dispose: () => {
@@ -90,6 +84,8 @@ export function bindMonacoEditorChrome(editor: Monaco.editor.IStandaloneCodeEdit
       layoutSub.dispose();
       observer?.disconnect();
       resize?.disconnect();
+      widgetResize?.disconnect();
+      chromeHost?.style.removeProperty("--editor-find-offset");
       chromeHost?.style.removeProperty("--editor-find-reserve");
     },
   };

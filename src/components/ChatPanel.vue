@@ -203,6 +203,14 @@ const previewActiveId = ref("preview");
 const chatRoot = ref<HTMLElement | null>(null);
 const sessionTabs = ref<HTMLElement | null>(null);
 const tabMenu = ref<{ x: number; y: number; sessionId: string } | null>(null);
+const unreadBySession = computed(() => {
+  const counts = new Map<string, number>();
+  for (const item of store.data?.inbox ?? []) {
+    if (item.archivedAt || item.unreadCount <= 0) continue;
+    counts.set(item.sessionId, (counts.get(item.sessionId) ?? 0) + item.unreadCount);
+  }
+  return counts;
+});
 const displaySessions = computed(() => {
   if (props.preview) return previewTabs.value;
   const list = [...sessions.value].reverse();
@@ -2074,6 +2082,12 @@ defineExpose({
                   />
                   <MessageSquare v-else class="chat-session-tab-icon" :size="15" />
                   <span class="chat-session-tab-title">{{ item.title }}</span>
+                  <UiCountBadge
+                    v-if="!preview && unreadBySession.get(item.id)"
+                    class="chat-session-tab-unread"
+                    tone="primary"
+                    :count="unreadBySession.get(item.id)"
+                  />
                   <UiTooltip :content="t('chat.closeTab')">
                     <span class="tab-close" @click="closeSessionTab(item.id, $event)">
                       <X :size="12" />

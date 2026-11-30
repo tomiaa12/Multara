@@ -681,6 +681,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.chat-session-tab-unread {
+  flex: 0 0 auto;
+}
 .chat-session-tab > .ds-tooltip-trigger {
   display: inline-flex;
   flex: 0 0 auto;
@@ -2809,10 +2812,10 @@ button.chat-editing-overview-open:hover {
 }
 .chat-editor-overlay-widget {
   position: absolute;
-  top: 8px;
-  /* 查找条打开时由编辑器写成 --editor-find-reserve，这一排跟到查找条左侧 */
-  right: calc(18px + var(--editor-find-reserve, 0px));
-  max-width: calc(100% - 36px - var(--editor-find-reserve, 0px));
+  /* 查找打开时按查找条高度下移，避免和右上角查找框重叠 */
+  top: calc(8px + var(--editor-find-offset, 0px));
+  right: 18px;
+  max-width: calc(100% - 36px);
   z-index: 30;
   display: flex;
   align-items: center;
@@ -7847,7 +7850,7 @@ body.is-dragging-workspace-file * {
 }
 .md-editor-switch {
   position: absolute;
-  top: 8px;
+  top: calc(8px + var(--editor-find-offset, 0px));
   right: 18px;
   z-index: 31;
   display: flex;
@@ -7861,7 +7864,7 @@ body.is-dragging-workspace-file * {
   box-shadow: var(--shadow-md);
 }
 .editor-main:has(> .chat-editor-overlay-widget) > .md-editor-switch {
-  top: 40px;
+  top: calc(40px + var(--editor-find-offset, 0px));
 }
 .md-editor-switch button {
   height: 22px;
@@ -8034,7 +8037,7 @@ body.is-dragging-workspace-file * {
 }
 .editor-zoom-hud {
   position: absolute;
-  top: 44px;
+  top: calc(44px + var(--editor-find-offset, 0px));
   right: 12px;
   z-index: 20;
   pointer-events: auto;
