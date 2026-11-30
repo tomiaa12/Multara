@@ -12,7 +12,9 @@ export function isMultilineClipboardText(text: string): boolean {
 
 /** 整段粘贴只有一个 http(s) 链接时，收成链接芯片。 */
 export function pastedWebLink(text: string): string | null {
-  const value = text.trim();
+  let value = text.trim();
+  const wrapped = value.match(/^<([^>\s]+)>$/) ?? value.match(/^["']([^"'\s]+)["']$/);
+  if (wrapped?.[1]) value = wrapped[1].trim();
   if (!value || /\s/.test(value)) return null;
   try {
     const url = new URL(value);

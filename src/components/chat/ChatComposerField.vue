@@ -177,6 +177,7 @@ function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionConte
     chip.dataset.chipKind = "paste";
     chip.dataset.pasteIndex = String(pasted.pasteIndex);
     chip.dataset.extraLines = String(pasted.extraLines);
+    chip.dataset.pasteText = pasted.text;
     chip.title = pastedTextChipTitle(pasted.text);
   } else if (plan) {
     chip.dataset.chipKind = "plan";
@@ -280,7 +281,7 @@ function contextFromChip(chip: HTMLElement): ComposerNode & { type: "chip" } {
       pastedText: true,
       pasteIndex: Number(chip.dataset.pasteIndex || "1"),
       extraLines: Number(chip.dataset.extraLines || "0"),
-      text: chipText.get(id) ?? "",
+      text: chipText.get(id) || chip.dataset.pasteText || "",
     };
     return pasteChip;
   }

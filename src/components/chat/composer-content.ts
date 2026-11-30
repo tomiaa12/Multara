@@ -274,10 +274,6 @@ export function formatAgentPrompt(
     if (isReferenceChip(node)) {
       return [`[实体引用] ${node.referenceKind} ${encodeURIComponent(node.referenceId)} ${encodeURIComponent(node.label)}`];
     }
-    if (isPasteTextChip(node)) {
-      if (!node.text.trim()) return [];
-      return [`[粘贴文本] ${node.pasteIndex}\n${fencedBlock(node.text)}`];
-    }
     if (isLinkChip(node)) {
       return [`[网页链接] ${node.url}`];
     }
@@ -308,11 +304,18 @@ export function formatAgentPrompt(
     if (!inline) return [`[代码引用] ${location}`];
     return [`[代码引用] ${location}\n${fencedBlock(node.text)}`];
   });
-  const visible = nodes
-    .map((node) => (node.type === "chip" ? (isPlanChip(node) ? node.label : markedChipLabel(node)) : node.value))
+  const hasPaste = nodes.some(isPasteTextChip);
+  const visibleRaw = nodes
+    .map((node) => {
+      if (node.type !== "chip") return node.value;
+      if (isPasteTextChip(node)) return node.text;
+      if (isPlanChip(node)) return node.label;
+      return markedChipLabel(node);
+    })
     .join("")
-    .replace(/\u00a0/g, " ")
-    .trim();
+    .replace(/\u00a0/g, " ");
+  // 粘贴正文要保留行首缩进，只去掉整段首尾空行。
+  const visible = hasPaste ? visibleRaw.replace(/^\n+|\n+$/g, "") : visibleRaw.trim();
   const assignment = !options.directMentions && assignees.length
     ? `[指派要求] 以下仅是用户点名的候选人，尚未派发，不改变本轮角色。负责人可按工作需要选择一个或多个，通过 @ 指令或可追踪任务实际指派；被指派的执行者仍遵守原有分工，不因这份候选名单获得转派权限。不要只在正文中口头声称已分配：\n${assignees.map((item) => `- ${item}`).join("\n")}`
     : "";

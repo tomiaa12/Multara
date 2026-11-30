@@ -15,8 +15,8 @@ describe("composer paste chip", () => {
     expect(pastedExtraLineCount("a\nb\nc\nd")).toBe(3);
   });
 
-  test("sends fenced full body while the chip label stays short", () => {
-    const body = "line one\nline two\nline three";
+  test("sends the original pasted text instead of the short chip label", () => {
+    const body = "  line one\nline two\nline three";
     const chip: ComposerNode = {
       type: "chip",
       id: "paste-1",
@@ -26,30 +26,16 @@ describe("composer paste chip", () => {
       text: body,
     };
     const content = formatAgentPrompt([chip, { type: "text", value: " 请看看" }]);
-    expect(content).toContain("[粘贴文本] 1");
-    expect(content).toContain("line three");
-    expect(chipLabel(chip)).toContain("1");
-    const parsed = parseUserPromptNodes(content);
-    expect(parsed[0]).toMatchObject({
-      type: "chip",
-      pastedText: true,
-      pasteIndex: 1,
-      extraLines: 2,
-      text: body,
-    });
-    expect(parsed[1]).toEqual({ type: "text", value: " 请看看" });
+    expect(content).not.toContain("[粘贴文本]");
+    expect(content).not.toContain(chipLabel(chip));
+    expect(parseUserPromptNodes(content)).toEqual([
+      { type: "text", value: `${body} 请看看` },
+    ]);
   });
 
-  test("expands a sent paste chip back to the original text", () => {
+  test("expands a previously sent paste chip back to the original text", () => {
     const body = "line one\nline two";
-    const content = formatAgentPrompt([{
-      type: "chip",
-      id: "paste-1",
-      pastedText: true,
-      pasteIndex: 1,
-      extraLines: 1,
-      text: body,
-    }]);
+    const content = `[粘贴文本] 1\n\`\`\`\n${body}\n\`\`\``;
     expect(expandPastedTextNodes(parseUserPromptNodes(content))).toEqual([
       { type: "text", value: body },
     ]);
@@ -57,6 +43,7 @@ describe("composer paste chip", () => {
 
   test("a pasted web link round-trips as a link chip", () => {
     expect(pastedWebLink("https://example.com/docs")).toBe("https://example.com/docs");
+    expect(pastedWebLink("<https://example.com/docs>")).toBe("https://example.com/docs");
     expect(pastedWebLink("see https://example.com")).toBeNull();
     expect(pastedWebLink("ftp://example.com")).toBeNull();
     const chip: ComposerNode = {
