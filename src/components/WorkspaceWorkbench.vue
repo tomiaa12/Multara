@@ -339,6 +339,7 @@ const editorShortcutHints = computed(() => {
     { label: t("workbench.shortcut.newTerminal"), keys: [[ mod, "`" ]] },
     { label: t("workbench.shortcut.zoomIn"), keys: [[ mod, "=" ]] },
     { label: t("workbench.shortcut.zoomOut"), keys: [[ mod, "-" ]] },
+    { label: t("workbench.shortcut.zoomReset"), keys: [[ mod, "0" ]] },
   ];
 });
 const activeEditorKey = ref("");

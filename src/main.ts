@@ -88,6 +88,7 @@ import UiSwitch from "./components/ui/UiSwitch.vue";
 import UiCollapse from "./components/ui/UiCollapse.vue";
 import { overlayScrollPlugin } from "./ui/overlay-scroll";
 import { applyThemeSetting, THEME_STORAGE_KEY } from "./theme";
+import { installWindowZoom } from "./ui/window-zoom";
 import "./design/tokens.css";
 import "./design/base.css";
 import "./design/components.css";
@@ -104,6 +105,7 @@ try {
 }
 
 installViewport();
+installWindowZoom();
 
 if (import.meta.env.DEV && !isWebClient()) {
   void import("./e2e/devBridge");

@@ -81,41 +81,7 @@ export function bindEditorZoom(editor: Monaco.editor.IStandaloneCodeEditor, api:
   persistLevel(zoom().getZoomLevel());
   restoring = false;
   editor.updateOptions({ mouseWheelZoom: true });
-  const disposables = [
-    editor.addAction({
-      id: "multara-font-zoom-in",
-      label: "放大编辑器",
-      keybindings: [
-        api.KeyMod.CtrlCmd | api.KeyCode.Equal,
-        api.KeyMod.CtrlCmd | api.KeyMod.Shift | api.KeyCode.Equal,
-        api.KeyMod.CtrlCmd | api.KeyCode.NumpadAdd,
-      ],
-      run: () => zoomEditorIn(),
-    }),
-    editor.addAction({
-      id: "multara-font-zoom-out",
-      label: "缩小编辑器",
-      keybindings: [
-        api.KeyMod.CtrlCmd | api.KeyCode.Minus,
-        api.KeyMod.CtrlCmd | api.KeyCode.NumpadSubtract,
-      ],
-      run: () => zoomEditorOut(),
-    }),
-    editor.addAction({
-      id: "multara-font-zoom-reset",
-      label: "复位编辑器缩放",
-      keybindings: [
-        api.KeyMod.CtrlCmd | api.KeyCode.Digit0,
-        api.KeyMod.CtrlCmd | api.KeyCode.Numpad0,
-      ],
-      run: () => resetEditorZoom(),
-    }),
-  ];
-  return {
-    dispose() {
-      disposables.forEach((item) => item.dispose());
-    },
-  };
+  return { dispose() {} };
 }
 
 function bindZoomSideEffects(api: typeof Monaco) {

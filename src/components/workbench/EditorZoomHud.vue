@@ -22,11 +22,11 @@ import { t } from "../../i18n";
     @pointerdown.stop
     @click.stop
   >
-    <UiTooltip :content="t('workbench.shortcut.zoomOut')"><button type="button" :disabled="!canZoomOut" @pointerdown.prevent.stop="zoomEditorOut">
+    <UiTooltip :content="t('workbench.editorZoomOut')"><button type="button" :disabled="!canZoomOut" @pointerdown.prevent.stop="zoomEditorOut">
       <Minus :size="13" />
     </button></UiTooltip>
     <strong>{{ editorZoomLabel }}</strong>
-    <UiTooltip :content="t('workbench.shortcut.zoomIn')"><button type="button" :disabled="!canZoomIn" @pointerdown.prevent.stop="zoomEditorIn">
+    <UiTooltip :content="t('workbench.editorZoomIn')"><button type="button" :disabled="!canZoomIn" @pointerdown.prevent.stop="zoomEditorIn">
       <Plus :size="13" />
     </button></UiTooltip>
     <UiTooltip :content="t('workbench.editorZoomReset')"><button type="button" class="is-reset" @pointerdown.prevent.stop="resetEditorZoom">{{ t('workbench.editorZoomResetShort') }}</button></UiTooltip>
