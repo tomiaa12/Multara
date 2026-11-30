@@ -1249,6 +1249,19 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                     })
                 })
                 .unwrap_or_default();
+            let memory_root = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::env::temp_dir())
+                .join("agent-memories");
+            let memory_dir = crate::agent_memory::ensure(&memory_root, &run.agent_id)
+                .map(|path| path.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let memory_excerpt = if memory_dir.is_empty() {
+                String::new()
+            } else {
+                crate::agent_memory::excerpt(std::path::Path::new(&memory_dir))
+            };
             let brief = runtime_brief::build(runtime_brief::RuntimeBrief {
                 agent_id: &run.agent_id,
                 agent_name: &run.agent_name,
@@ -1270,6 +1283,8 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 workflow_node: run.session_id.starts_with(crate::workflow::WF_NODE_PREFIX),
                 locale,
                 lead: Some(lead),
+                memory_dir: &memory_dir,
+                memory_excerpt: &memory_excerpt,
             });
             let assignment = {
                 let extra = app

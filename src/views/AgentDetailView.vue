@@ -15,14 +15,14 @@ import RuntimeModelSelect from "../components/RuntimeModelSelect.vue";
 import RuntimeSelect from "../components/RuntimeSelect.vue";
 import { confirmDialog } from "../components/ui/confirm-dialog";
 import { locale, t } from "../i18n";
-import { agentSystemContext, getRunStatistics, listAgentRuns, type AgentSystemContext } from "../services/backend";
+import { agentSystemContext, getRunStatistics, listAgentMemory, listAgentRuns, readAgentMemory, writeAgentMemory, type AgentMemoryFile, type AgentSystemContext } from "../services/backend";
 import { useAppStore } from "../stores/app";
 import { relativeTime, taskStatusLabel } from "./task-board";
 import { emptyUsageDay, formatDuration, formatTokens, formatUsd, totalTokens } from "./usage-format";
 import { syncDraft } from "./draft-sync";
 
 type DetailSection = "overview" | "tasks" | "stats" | "capabilities" | "settings";
-type CapabilityTab = "instructions" | "skills" | "mcp";
+type CapabilityTab = "instructions" | "skills" | "mcp" | "memory";
 
 const SECTION_NAV = computed(() => [
   { id: "overview" as const, label: t("agent.tab.overview"), icon: LayoutDashboard },
@@ -82,6 +82,12 @@ type ResourceFilter = "all" | "on" | "off";
 const resourceFilter = ref<ResourceFilter>("all");
 const resourceQuery = ref("");
 const systemContext = ref<AgentSystemContext | null>(null);
+const memoryFiles = ref<AgentMemoryFile[]>([]);
+const memoryName = ref("MEMORY.md");
+const memoryText = ref("");
+const memoryStatus = ref("");
+const memoryError = ref("");
+const memoryBusy = ref(false);
 /** 平台附加的运行说明只给开发排查用，正式包不展示。 */
 const showPlatformBrief = import.meta.env.DEV;
 const enabledIds = computed(() => (capabilityTab.value === "skills" ? draft.skillIds : draft.mcpIds));
@@ -111,10 +117,59 @@ function agentDescription(item: Agent) {
   return item.description || t("agent.noDescription");
 }
 
+async function loadMemory(name = memoryName.value) {
+  const id = agent.value?.id;
+  if (!id) return;
+  memoryError.value = "";
+  try {
+    const files = await listAgentMemory(id);
+    if (agent.value?.id !== id) return;
+    memoryFiles.value = files;
+    const next = files.some((file) => file.name === name) ? name : (files[0]?.name ?? "MEMORY.md");
+    memoryName.value = next;
+    memoryText.value = await readAgentMemory(id, next);
+  } catch (cause) {
+    if (agent.value?.id !== id) return;
+    memoryError.value = cause instanceof Error ? cause.message : String(cause);
+  }
+}
+
+async function openMemoryFile(name: string) {
+  memoryStatus.value = "";
+  memoryName.value = name;
+  const id = agent.value?.id;
+  if (!id) return;
+  try {
+    memoryText.value = await readAgentMemory(id, name);
+  } catch (cause) {
+    memoryError.value = cause instanceof Error ? cause.message : String(cause);
+  }
+}
+
+async function saveMemory() {
+  const id = agent.value?.id;
+  if (!id || memoryBusy.value) return;
+  memoryBusy.value = true;
+  memoryError.value = "";
+  memoryStatus.value = "";
+  const name = memoryName.value || "MEMORY.md";
+  try {
+    await writeAgentMemory(id, name, memoryText.value);
+    if (agent.value?.id !== id) return;
+    memoryStatus.value = t("agent.memory.saved");
+    await loadMemory(name);
+  } catch (cause) {
+    if (agent.value?.id === id) memoryError.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    memoryBusy.value = false;
+  }
+}
+
 const sectionHeading = computed(() => {
   if (section.value !== "capabilities") return t("agent.settings.general");
   if (capabilityTab.value === "instructions") return t("agent.cap.instructions");
   if (capabilityTab.value === "skills") return t("agent.cap.skills");
+  if (capabilityTab.value === "memory") return t("agent.cap.memory");
   return t("agent.cap.mcp");
 });
 
@@ -221,6 +276,19 @@ watch(agent, (value, previous) => {
     mcpIds: value.mcpIds,
   }, value.id !== previous?.id);
 }, { immediate: true });
+
+watch(() => agent.value?.id, () => {
+  memoryName.value = "MEMORY.md";
+  memoryText.value = "";
+  memoryFiles.value = [];
+  memoryStatus.value = "";
+  memoryError.value = "";
+});
+
+watch([() => agent.value?.id, capabilityTab], ([id, tab]) => {
+  if (tab !== "memory" || !id) return;
+  void loadMemory(memoryName.value);
+});
 
 watch(() => agent.value?.id, (id) => {
   runs.value = [];
@@ -515,6 +583,7 @@ function openRun(run: AgentActivityRecord) {
               <h2>{{ sectionHeading }}</h2>
               <p v-if="capabilityTab === 'instructions' && isChief">{{ t("agent.cap.instructionsReadonly") }}</p>
               <p v-else-if="capabilityTab === 'instructions'">{{ t("agent.cap.instructionsHint") }}</p>
+              <p v-else-if="capabilityTab === 'memory'">{{ t("agent.cap.memoryHint") }}</p>
               <p v-else>{{ t("agent.cap.resourceHint", { kind: capabilityTab === 'skills' ? t('agent.cap.skills') : t('agent.cap.mcp') }) }}</p>
             </div>
           </header>
@@ -522,6 +591,7 @@ function openRun(run: AgentActivityRecord) {
             <button type="button" role="tab" :aria-selected="capabilityTab === 'instructions'" :class="{ active: capabilityTab === 'instructions' }" @click="capabilityTab = 'instructions'">{{ t("agent.cap.instructions") }}</button>
             <button type="button" role="tab" :aria-selected="capabilityTab === 'skills'" :class="{ active: capabilityTab === 'skills' }" @click="capabilityTab = 'skills'">{{ t("agent.cap.skills") }}</button>
             <button type="button" role="tab" :aria-selected="capabilityTab === 'mcp'" :class="{ active: capabilityTab === 'mcp' }" @click="capabilityTab = 'mcp'">{{ t("agent.cap.mcp") }}</button>
+            <button type="button" role="tab" :aria-selected="capabilityTab === 'memory'" :class="{ active: capabilityTab === 'memory' }" @click="capabilityTab = 'memory'">{{ t("agent.cap.memory") }}</button>
           </nav>
           <section v-if="capabilityTab === 'instructions'" class="settings-card agent-detail-instructions">
             <div v-if="isChief" class="settings-row settings-row-stack">
@@ -548,6 +618,26 @@ function openRun(run: AgentActivityRecord) {
               <summary>{{ t("agent.platformBrief") }} <small>{{ t("agent.platformBriefHint") }}</small></summary>
               <UiTextarea :model-value="systemContext.runtimeBrief" rows="16" readonly />
             </details>
+          </section>
+          <section v-else-if="capabilityTab === 'memory'" class="settings-card agent-detail-memory">
+            <div class="agent-memory-files">
+              <button
+                v-for="file in memoryFiles"
+                :key="file.name"
+                type="button"
+                :class="{ active: file.name === memoryName }"
+                @click="openMemoryFile(file.name)"
+              >{{ file.name }}</button>
+              <p v-if="!memoryFiles.length">{{ t("agent.memory.empty") }}</p>
+            </div>
+            <div class="agent-memory-editor">
+              <UiTextarea v-model="memoryText" rows="16" :placeholder="t('agent.memory.placeholder')" />
+              <div class="agent-memory-actions">
+                <UiButton type="button" :disabled="memoryBusy" @click="saveMemory">{{ t("agent.memory.save") }}</UiButton>
+                <span v-if="memoryStatus">{{ memoryStatus }}</span>
+                <span v-if="memoryError">{{ memoryError }}</span>
+              </div>
+            </div>
           </section>
           <section v-else class="settings-card agent-detail-resources">
             <div class="resource-toolbar">

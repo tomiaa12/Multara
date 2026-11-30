@@ -3578,10 +3578,48 @@ pub async fn save_agent(input: AgentInput, app: AppHandle) -> Result<Vec<Agent>,
 }
 
 #[tauri::command]
-pub fn delete_agent(agent_id: String, state: State<'_, AppState>) -> Result<Vec<Agent>, String> {
+pub fn delete_agent(
+    agent_id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<Agent>, String> {
     let _span = crate::diag::span("delete_agent");
-    let mut db = state.lock_db()?;
-    ops::agent::delete(&mut db, &agent_id)
+    let agents = {
+        let mut db = state.lock_db()?;
+        ops::agent::delete(&mut db, &agent_id)?
+    };
+    let _ = crate::agent_memory::remove(&crate::agent_memory::root(&app), &agent_id);
+    Ok(agents)
+}
+
+#[tauri::command]
+pub fn list_agent_memory(
+    agent_id: String,
+    app: AppHandle,
+) -> Result<Vec<crate::agent_memory::MemoryFile>, String> {
+    let _span = crate::diag::span("list_agent_memory");
+    crate::agent_memory::list(&crate::agent_memory::root(&app), &agent_id)
+}
+
+#[tauri::command]
+pub fn read_agent_memory(
+    agent_id: String,
+    name: String,
+    app: AppHandle,
+) -> Result<String, String> {
+    let _span = crate::diag::span("read_agent_memory");
+    crate::agent_memory::read(&crate::agent_memory::root(&app), &agent_id, &name)
+}
+
+#[tauri::command]
+pub fn write_agent_memory(
+    agent_id: String,
+    name: String,
+    content: String,
+    app: AppHandle,
+) -> Result<(), String> {
+    let _span = crate::diag::span("write_agent_memory");
+    crate::agent_memory::write(&crate::agent_memory::root(&app), &agent_id, &name, &content)
 }
 
 #[tauri::command]
@@ -3917,13 +3955,19 @@ pub fn agent_system_context(
     } else {
         instructions
     };
-    let skill_root = app
+    let app_data = app
         .path()
         .app_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir())
-        .join("builtin-skills")
-        .to_string_lossy()
-        .to_string();
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let skill_root = app_data.join("builtin-skills").to_string_lossy().to_string();
+    let memory_dir = crate::agent_memory::ensure(&app_data.join("agent-memories"), &agent_id)
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let memory_excerpt = if memory_dir.is_empty() {
+        String::new()
+    } else {
+        crate::agent_memory::excerpt(std::path::Path::new(&memory_dir))
+    };
     let (genui_enabled, canvas_enabled) = {
         let db = state.lock_db()?;
         (
@@ -3948,6 +3992,8 @@ pub fn agent_system_context(
         workflow_node: false,
         locale,
         lead: None,
+        memory_dir: &memory_dir,
+        memory_excerpt: &memory_excerpt,
     });
     let builtin: Vec<serde_json::Value> = crate::builtin_skills::enabled(genui_enabled)
         .map(|skill| crate::ops::skill::builtin_row(skill, locale))

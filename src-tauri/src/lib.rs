@@ -1,5 +1,6 @@
 #[macro_use]
 pub mod i18n;
+pub mod agent_memory;
 pub mod app_locale;
 pub mod automation;
 pub mod builtin_agents;
@@ -99,7 +100,7 @@ use commands::{
     git_rename_workspace_branch, git_repair_worktree_runtime, git_revision_file,
     git_set_branch_upstream, git_stage_contents, git_stage_files, git_stage_repository,
     git_switch_workspace_branch, git_sync_workspace, import_skill_from_folder,
-    import_skill_from_url, install_mcp, list_active_runs, list_agent_runs, list_agents_and_squads,
+    import_skill_from_url, install_mcp, list_active_runs, list_agent_memory, list_agent_runs, list_agents_and_squads,
     list_automation_runs, list_chat_messages, list_external_directory, list_mcp_tool_cache,
     list_message_queue,
     list_project_git_status, list_projects_and_workspaces, list_prompt_files,
@@ -109,7 +110,7 @@ use commands::{
     list_workspace_directory, list_workspace_tree, load_active_diff_data, load_attachment_preview,
     load_session_diff_data, mark_inbox_all_read, mark_inbox_read, mark_inbox_unread,
     open_external_url, open_message_attachment, plan_action, probe_mcp, probe_runtime_command,
-    read_external_file, read_session_scratch_file, read_skill_file, read_workspace_file, receive_automation_webhook,
+    read_agent_memory, read_external_file, read_session_scratch_file, read_skill_file, read_workspace_file, receive_automation_webhook,
     rename_workspace_entry, resolve_permission, reveal_resource, reveal_workspace_path,
     run_automation, save_agent, save_automation, save_custom_runtime, save_file_baseline, save_mcp,
     save_message_queue,
@@ -123,7 +124,8 @@ use commands::{
     terminal_resolve_paths, terminal_services, terminal_write, test_runtime_connection,
     transfer_resource, trigger_automation_event, truncate_session_from_message,
     update_chat_session_target, update_chat_session_title, update_chunk_state, update_project,
-    acknowledge_task_review, update_task, update_task_meta, update_task_status, upsert_inbox_item, write_skill_file,
+    acknowledge_task_review, update_task, update_task_meta, update_task_status, upsert_inbox_item,
+    write_agent_memory, write_skill_file,
     write_workspace_file,
 };
 use std::sync::{
@@ -550,7 +552,9 @@ pub fn run() {
             schedule_mcp_tools_refresh,
             probe_mcp,
             list_skill_directory,
+            read_agent_memory,
             read_skill_file,
+            write_agent_memory,
             write_skill_file,
             skill_file_count,
             transfer_resource,
@@ -579,6 +583,7 @@ pub fn run() {
             acknowledge_task_review,
             update_task_status,
             list_active_runs,
+            list_agent_memory,
             list_agent_runs,
             agent_system_context,
             list_runtime_models,

@@ -22,6 +22,10 @@ pub struct RuntimeBrief<'a> {
     pub locale: &'a str,
     /// 这次是不是输入框左下角选中的负责人。`None` 是设置页预览，不指定角色。
     pub lead: Option<bool>,
+    /// 这个智能体跨任务保留的记忆目录。空则不写记忆段。
+    pub memory_dir: &'a str,
+    /// 已有的 MEMORY.md 正文，过长时已截断。
+    pub memory_excerpt: &'a str,
 }
 
 /// 花名册描述截断长度（字符），避免小队名单过长。
@@ -656,6 +660,36 @@ multara terminal focus [id]",
     format!("{terminals}\n{surface}")
 }
 
+fn memory_section(locale: &str, dir: &str, excerpt: &str) -> String {
+    let dir = dir.trim();
+    if dir.is_empty() {
+        return String::new();
+    }
+    let rules = match locale {
+        "en" => format!(
+            "This directory belongs only to you and survives across tasks: `{dir}`. Other agents cannot see it, and you must not read or write another agent's memory. At the start of a task, read `MEMORY.md` there when it exists. When you learn a durable fact, preference, or correction, rewrite that markdown file in this directory. Do not copy it into the project. Do not store secrets, credentials, or the conversation transcript. If two of your runs write at once, the later write wins."
+        ),
+        "zh-TW" => format!(
+            "這個目錄只屬於你，並跨任務保留：`{dir}`。其他智慧體看不到，也不要讀寫別人的記憶。開始任務時，若這裡有 `MEMORY.md` 就先讀。學到會反覆用到的事實、偏好或糾正時，把 markdown 整份寫回這個目錄。不要複製進專案。不要記金鑰、憑證或整段對話。同一個智慧體同時寫入時，後寫入的覆蓋先寫入的。"
+        ),
+        "ja" => format!(
+            "このディレクトリはあなた専用で、タスクをまたいで残ります：`{dir}`。他のエージェントからは見えません。他のエージェントの記憶を読んだり書いたりしないでください。タスク開始時、`MEMORY.md` があれば先に読んでください。繰り返し使う事実、好み、訂正を学んだら、このディレクトリの markdown を書き直してください。プロジェクトにはコピーしないでください。秘密、資格情報、会話全文は書かないでください。同時に書いた場合は後の書き込みが優先されます。"
+        ),
+        "ko" => format!(
+            "이 디렉터리는 이 에이전트만의 것이며 작업이 바뀌어도 남습니다: `{dir}`. 다른 에이전트는 볼 수 없고, 다른 에이전트의 기억도 읽거나 쓰지 마세요. 작업을 시작할 때 `MEMORY.md`가 있으면 먼저 읽으세요. 반복해서 쓸 사실, 선호, 정정을 알게 되면 이 디렉터리의 markdown을 다시 쓰세요. 프로젝트로 복사하지 마세요. 비밀, 자격 증명, 대화 전문은 적지 마세요. 동시에 쓰면 나중에 쓴 내용이 남습니다."
+        ),
+        _ => format!(
+            "这个目录只属于你，并跨任务保留：`{dir}`。其他智能体看不到，也不要读写别人的记忆。开始任务时，若这里有 `MEMORY.md` 就先读。学到会反复用到的事实、偏好或纠正时，把 markdown 整份写回这个目录。不要复制进项目。不要记密钥、凭据或整段对话。同一个智能体同时写入时，后写入的覆盖先写入的。"
+        ),
+    };
+    let body = excerpt.trim();
+    if body.is_empty() {
+        format!("\n\n## Memory\n{rules}")
+    } else {
+        format!("\n\n## Memory\n{rules}\n\n### MEMORY.md\n{body}")
+    }
+}
+
 pub fn build(brief: RuntimeBrief<'_>) -> String {
     let text = brief_text(brief.locale);
     let skills = if brief.skill_names.is_empty() {
@@ -691,6 +725,7 @@ pub fn build(brief: RuntimeBrief<'_>) -> String {
     } else {
         roster
     };
+    let memory = memory_section(brief.locale, brief.memory_dir, brief.memory_excerpt);
 
     format!(
         "\
@@ -701,6 +736,7 @@ pub fn build(brief: RuntimeBrief<'_>) -> String {
 **You are: {name}** (ID: `{id}`)
 
 {identity}
+{memory}
 
 ## Workspace
 {workspace}
@@ -769,6 +805,7 @@ multara runtime list
         workflow = workflow,
         reply_style = reply_style(brief.locale),
         user_skills = user_skills_section,
+        memory = memory,
     )
 }
 
@@ -798,8 +835,12 @@ mod tests {
             workflow_node: false,
             locale: "zh-CN",
             lead: Some(true),
+            memory_dir: "/tmp/multara-agent-memories/docs",
+            memory_excerpt: "prefers tabs",
         });
         assert!(owner.contains("你是负责人"));
+        assert!(owner.contains("/tmp/multara-agent-memories/docs"));
+        assert!(owner.contains("prefers tabs"));
         assert!(owner.contains("优先指派"));
         assert!(!owner.contains("你是被指派的人"));
         let follow_up = resume_role_reminder("zh-CN", true);
@@ -828,6 +869,8 @@ mod tests {
             workflow_node: false,
             locale: "zh-CN",
             lead: Some(false),
+            memory_dir: "",
+            memory_excerpt: "",
         });
         assert!(assignee.contains("你是被指派的人"));
         assert!(!assignee.contains("你是负责人"));
@@ -928,6 +971,8 @@ mod tests {
             workflow_node: false,
             locale: "zh-CN",
             lead: None,
+            memory_dir: "",
+            memory_excerpt: "",
         });
         assert!(brief.contains("**multara-working-on-tasks**"));
         assert!(brief.contains("/tmp/multara-builtin-skills"));
@@ -961,6 +1006,8 @@ mod tests {
             workflow_node: false,
             locale: "zh-CN",
             lead: None,
+            memory_dir: "",
+            memory_excerpt: "",
         });
         assert!(brief.contains("人在工作台里"));
         assert!(brief.contains("直接改"));
@@ -996,6 +1043,8 @@ mod tests {
             workflow_node: false,
                     locale,
                     lead: None,
+            memory_dir: "",
+            memory_excerpt: "",
                 });
                 assert!(brief.contains("```multara-questions"), "{locale}");
                 assert!(brief.contains("```multara-ui"), "{locale}");
@@ -1035,7 +1084,9 @@ mod tests {
                 terminal_enabled: true,
                 workflow_node: false,
                 locale: "zh-CN",
-            lead: None,
+                lead: None,
+                memory_dir: "",
+                memory_excerpt: "",
             })
         };
         assert!(!make(false, false).contains("multara-ui"));

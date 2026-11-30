@@ -890,6 +890,27 @@ export interface AgentSystemContext {
   builtinSkills: Array<{ name: string; title?: string; description: string }>;
 }
 
+export interface AgentMemoryFile {
+  name: string;
+  updatedAt: string;
+  bytes: number;
+}
+
+export async function listAgentMemory(agentId: string): Promise<AgentMemoryFile[]> {
+  if (!hasBackend()) return [];
+  return invoke<AgentMemoryFile[]>("list_agent_memory", { agentId });
+}
+
+export async function readAgentMemory(agentId: string, name: string): Promise<string> {
+  if (!hasBackend()) return "";
+  return invoke<string>("read_agent_memory", { agentId, name });
+}
+
+export async function writeAgentMemory(agentId: string, name: string, content: string): Promise<void> {
+  if (!hasBackend()) return;
+  await invoke("write_agent_memory", { agentId, name, content });
+}
+
 export async function agentSystemContext(agentId: string): Promise<AgentSystemContext> {
   if (!hasBackend()) {
     return {

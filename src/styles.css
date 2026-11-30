@@ -8931,8 +8931,51 @@ body.is-dragging-workspace-file * {
   width: auto;
 }
 .agent-detail-instructions,
-.agent-detail-resources {
+.agent-detail-resources,
+.agent-detail-memory {
   padding: var(--spacing-4);
+}
+.agent-detail-memory {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: var(--spacing-4);
+}
+.agent-memory-files {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.agent-memory-files button {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  text-align: left;
+}
+.agent-memory-files button.active,
+.agent-memory-files button:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+.agent-memory-files p,
+.agent-memory-actions span {
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+}
+.agent-memory-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  min-width: 0;
+}
+.agent-memory-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
 }
 .agent-detail-instructions .agent-system-brief {
   padding: var(--spacing-3) var(--spacing-4) var(--spacing-4);
