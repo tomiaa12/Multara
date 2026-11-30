@@ -61,6 +61,8 @@ const contextById = computed(() => new Map(props.contexts.map((item) => [item.id
 const ime = createComposerIme();
 let trackedContextIds = new Set<string>();
 
+const boundChipRemoves = new WeakSet<HTMLElement>();
+
 function unmountChip(chip: HTMLElement) {
   const id = chip.dataset.contextId;
   if (id) chipText.delete(id);
@@ -68,6 +70,83 @@ function unmountChip(chip: HTMLElement) {
   if (icon) render(null, icon);
   const remove = chip.querySelector<HTMLElement>(".composer-chip-remove");
   if (remove) render(null, remove);
+}
+
+function renderChipIcon(chip: HTMLElement, icon: HTMLElement) {
+  const kind = chip.dataset.chipKind ?? "";
+  if (kind === "paste") {
+    render(createVNode(Clipboard, { size: 12 }), icon);
+    return;
+  }
+  if (kind === "feishu") {
+    render(createVNode(MessageSquare, { size: 12 }), icon);
+    return;
+  }
+  if (kind === "terminal") {
+    render(createVNode(Codicon, { name: "terminal", size: 12 }), icon);
+    return;
+  }
+  if (kind === "file" || kind === "line" || kind === "folder") {
+    render(createVNode(FileTypeIcon, {
+      name: fileName(chip.dataset.path ?? ""),
+      directory: kind === "folder" || chip.dataset.directory === "1",
+      size: 12,
+    }), icon);
+    return;
+  }
+  let component = Bot;
+  if (kind === "skill") component = Sparkles;
+  if (kind === "mcp") component = Network;
+  if (kind === "task") component = Hash;
+  if (kind === "requirement") component = FolderKanban;
+  if (kind === "workflow") component = GitBranch;
+  if (kind === "automation") component = Workflow;
+  render(createVNode(component, { size: 12 }), icon);
+}
+
+function bindChipRemove(chip: HTMLElement, remove: HTMLButtonElement) {
+  if (boundChipRemoves.has(remove)) return;
+  boundChipRemoves.add(remove);
+  remove.addEventListener("mousedown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  remove.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (locked.value) return;
+    removeChipNode(chip);
+    emitChange();
+  });
+}
+
+/** 删除前会卸掉 Vue 图标，撤回只恢复空壳。把类型图标和移除按钮补回去。 */
+function hydrateChip(chip: HTMLElement) {
+  let icon = chip.querySelector<HTMLElement>(":scope > .composer-chip-icon");
+  if (!icon) {
+    icon = document.createElement("span");
+    icon.className = "composer-chip-icon";
+    chip.prepend(icon);
+  }
+  if (!icon.querySelector("svg, img, .codicon, .file-type-icon")) renderChipIcon(chip, icon);
+
+  let remove = chip.querySelector<HTMLButtonElement>(":scope > .composer-chip-remove");
+  if (!remove) {
+    remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "composer-chip-remove";
+    remove.tabIndex = -1;
+    remove.contentEditable = "false";
+    const name = chip.querySelector(".composer-chip-label")?.textContent ?? chip.dataset.referenceLabel ?? "";
+    remove.setAttribute("aria-label", t("tags.remove", { name }));
+    chip.append(remove);
+  }
+  if (!remove.querySelector("svg")) render(createVNode(X, { size: 10 }), remove);
+  bindChipRemove(chip, remove);
+}
+
+function hydrateChips(root: HTMLElement) {
+  for (const chip of root.querySelectorAll<HTMLElement>(".composer-chip")) hydrateChip(chip);
 }
 
 function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionContext) {
@@ -116,28 +195,7 @@ function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionConte
 
   const icon = document.createElement("span");
   icon.className = "composer-chip-icon";
-  if (pasted) {
-    render(createVNode(Clipboard, { size: 12 }), icon);
-  } else if (feishu) {
-    render(createVNode(MessageSquare, { size: 12 }), icon);
-  } else if (reference) {
-    let component = Bot;
-    if (reference.referenceKind === "skill") component = Sparkles;
-    if (reference.referenceKind === "mcp") component = Network;
-    if (reference.referenceKind === "task") component = Hash;
-    if (reference.referenceKind === "requirement") component = FolderKanban;
-    if (reference.referenceKind === "workflow") component = GitBranch;
-    if (reference.referenceKind === "automation") component = Workflow;
-    render(createVNode(component, { size: 12 }), icon);
-  } else {
-    if (!file) return chip;
-    render(
-      file.source === "terminal"
-        ? createVNode(Codicon, { name: "terminal", size: 12 })
-        : createVNode(FileTypeIcon, { name: fileName(file.path), directory: Boolean(file.isDirectory), size: 12 }),
-      icon,
-    );
-  }
+  renderChipIcon(chip, icon);
 
   const label = document.createElement("span");
   label.className = "composer-chip-label";
@@ -163,17 +221,7 @@ function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionConte
   remove.contentEditable = "false";
   remove.setAttribute("aria-label", t("tags.remove", { name: label.textContent ?? "" }));
   render(createVNode(X, { size: 10 }), remove);
-  remove.addEventListener("mousedown", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-  });
-  remove.addEventListener("click", (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (locked.value) return;
-    removeChipNode(chip);
-    emitChange();
-  });
+  bindChipRemove(chip, remove);
 
   chip.append(icon, label, remove);
   return chip;
@@ -711,6 +759,7 @@ function restoreExternalDrop() {
   for (const chip of root.querySelectorAll<HTMLElement>(".composer-chip")) unmountChip(chip);
   root.innerHTML = html;
   for (const [id, text] of savedText) chipText.set(id, text);
+  hydrateChips(root);
   emitChange();
 }
 
@@ -738,6 +787,8 @@ function onInput() {
     restoreExternalDrop();
     return;
   }
+  // 撤回会把卸掉图标的芯片原样放回来，这里补上类型图标和移除按钮。
+  if (editor.value) hydrateChips(editor.value);
   emitChange();
 }
 
