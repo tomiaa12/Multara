@@ -2805,7 +2805,9 @@ button.chat-editing-overview-open:hover {
 .chat-editor-overlay-widget {
   position: absolute;
   top: 8px;
-  right: 18px;
+  /* 查找条打开时由编辑器写成 --editor-find-reserve，这一排跟到查找条左侧 */
+  right: calc(18px + var(--editor-find-reserve, 0px));
+  max-width: calc(100% - 36px - var(--editor-find-reserve, 0px));
   z-index: 30;
   display: flex;
   align-items: center;
@@ -8142,8 +8144,15 @@ body.is-dragging-workspace-file * {
 .monaco-menu-container {
   z-index: var(--z-floating);
 }
-.monaco-overflow-widgets-root .find-widget {
-  position: fixed;
+.monaco-editor .find-widget .monaco-inputbox > .ibwrapper > textarea.input,
+.monaco-editor .find-widget .monaco-inputbox > .ibwrapper > textarea.input::placeholder {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+/* 输入区比可见宽度略宽时，悬停关闭会把横向滚动条闪出来 */
+.monaco-editor .find-widget .monaco-scrollable-element > .scrollbar.horizontal {
+  display: none;
 }
 .merge-conflict-lens {
   display: inline-flex !important;

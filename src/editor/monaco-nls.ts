@@ -25,6 +25,11 @@ const MONACO_NLS: Record<number, string> = {
   134: "monaco.diff.revertThisChange",
   151: "monaco.diff.revertSelectedChanges",
   152: "monaco.diff.revertChange",
+  // find input toggles（模块加载时就读这些下标，必须在 import monaco 之前写好）
+  2: "monaco.find.matchCase",
+  3: "monaco.find.matchWholeWord",
+  4: "monaco.find.useRegex",
+  6: "monaco.find.preserveCase",
   // find
   1003: "monaco.find.dialogLabel",
   1004: "monaco.find.find",
@@ -38,6 +43,7 @@ const MONACO_NLS: Record<number, string> = {
   1012: "monaco.find.replace",
   1013: "monaco.find.replaceAll",
   1014: "monaco.find.toggleReplace",
+  1015: "monaco.find.matchesLimit",
   1016: "monaco.find.matchesLocation",
   1017: "monaco.find.noResults",
   // clipboard / edit
