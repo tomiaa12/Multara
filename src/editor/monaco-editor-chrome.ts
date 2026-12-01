@@ -10,10 +10,17 @@ function isVisibleChrome(el: HTMLElement): boolean {
   return el.getClientRects().length > 0;
 }
 
+function overflowWidgetsRoot(editor: Monaco.editor.IStandaloneCodeEditor): ParentNode | null {
+  const withOverflow = editor as Monaco.editor.IStandaloneCodeEditor & {
+    getOverflowWidgetsDomNode?: () => HTMLElement | null;
+  };
+  return withOverflow.getOverflowWidgetsDomNode?.()
+    ?? document.querySelector(".monaco-overflow-widgets-root");
+}
+
 function findWidget(editor: Monaco.editor.IStandaloneCodeEditor): HTMLElement | null {
   const host = editor.getDomNode();
-  const root = editor.getOverflowWidgetsDomNode?.()
-    ?? document.querySelector(".monaco-overflow-widgets-root");
+  const root = overflowWidgetsRoot(editor);
   const widgets = [
     ...(host?.querySelectorAll<HTMLElement>(FIND_WIDGET_SELECTOR) ?? []),
     ...(root?.querySelectorAll<HTMLElement>(FIND_WIDGET_SELECTOR) ?? []),
@@ -98,8 +105,7 @@ export function bindMonacoEditorChrome(editor: Monaco.editor.IStandaloneCodeEdit
   if (domNode) {
     observer = new MutationObserver(schedule);
     observer.observe(domNode, watch);
-    const overflowRoot = editor.getOverflowWidgetsDomNode?.()
-      ?? document.querySelector(".monaco-overflow-widgets-root");
+    const overflowRoot = overflowWidgetsRoot(editor);
     if (overflowRoot) observer.observe(overflowRoot, watch);
   }
   const chromeHost = domNode?.closest<HTMLElement>(".editor-main") ?? domNode;

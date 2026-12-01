@@ -166,9 +166,10 @@ function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionConte
   chip.className = "composer-chip";
   chip.contentEditable = "false";
   chip.dataset.contextId = item.id;
-  const pasted = isPasteTextChip(item) ? item : null;
-  const plan = !pasted && isPlanChip(item) ? item : null;
-  const link = !pasted && !plan && isLinkChip(item) ? item : null;
+  const chipNode = "type" in item && item.type === "chip" ? item : null;
+  const pasted = chipNode && isPasteTextChip(chipNode) ? chipNode : null;
+  const plan = chipNode && !pasted && isPlanChip(chipNode) ? chipNode : null;
+  const link = chipNode && !pasted && !plan && isLinkChip(chipNode) ? chipNode : null;
   const feishu = pasted || plan || link || !("feishu" in item) || item.feishu !== true ? null : item;
   const reference = pasted || plan || link || feishu || !("referenceKind" in item) ? null : item as ComposerReferenceChipNode;
   const file = pasted || plan || link || feishu || reference ? null : item as ComposerFileChipNode | EditorSelectionContext;
