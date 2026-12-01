@@ -762,7 +762,12 @@
   flex: 1;
   overflow-x: clip;
   overflow-y: auto;
+  /* 贴底由脚本负责。流式增高时浏览器锚点会把最新一行钉在视口底，上面先空出一大块。 */
+  overflow-anchor: none;
   padding: 16px clamp(16px, 5vw, 72px);
+}
+.message-list * {
+  overflow-anchor: none;
 }
 
 .chat-welcome {
@@ -924,6 +929,11 @@
   /* 屏外回答不参与折行。拖侧栏只排视口里的几条，避免整段历史把主线程占满。 */
   content-visibility: auto;
   contain-intrinsic-size: auto 8rem;
+}
+/* 末两轮就在视口里，高度还跟着每个片段变。content-visibility 会让这段滚动里整块不画，上面先空白，停一下才出现。 */
+.message-list > .message-exchange:nth-last-of-type(-n + 2) .assistant-turn,
+.task-activity-log > .message-exchange:nth-last-of-type(-n + 2) .assistant-turn {
+  content-visibility: visible;
 }
 /* 一次 @ 派活 = 一张卡片：派活 + 对方的回复在同一个框里 */
 .assistant-turn.internal {
@@ -10649,6 +10659,10 @@ body.is-dragging-task .task-board {
   padding: var(--spacing-1) clamp(var(--spacing-4), 4vw, var(--spacing-10)) var(--spacing-8);
   overflow-x: hidden;
   overflow-y: auto;
+  overflow-anchor: none;
+}
+.task-issue-scroll * {
+  overflow-anchor: none;
 }
 .task-issue-content {
   width: min(720px, 100%);
@@ -11903,7 +11917,11 @@ body.is-dragging-inbox-float * {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  overflow-anchor: none;
   padding: 16px clamp(16px, 5vw, 72px);
+}
+.task-activity.is-thread .task-activity-log * {
+  overflow-anchor: none;
 }
 .task-activity.is-docked .task-activity-log {
   flex: 1 0 auto;
