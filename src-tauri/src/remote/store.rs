@@ -226,6 +226,9 @@ pub struct Device {
     /// `DEVICE_KIND_APP`（Multara 控制端）或 `DEVICE_KIND_WEB`（浏览器）。
     pub kind: String,
     pub user_agent: String,
+    /// 设备自己设置的头像（emoji、图片 data URI 或生成图）。空则界面用默认图标。
+    #[serde(default)]
+    pub avatar: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -449,11 +452,12 @@ fn read_device(row: &rusqlite::Row<'_>) -> rusqlite::Result<Device> {
         last_address: row.get(7)?,
         kind: row.get(8)?,
         user_agent: row.get(9)?,
+        avatar: row.get(10)?,
     })
 }
 
 const DEVICE_COLUMNS: &str =
-    "id, name, owner_note, fingerprint, group_id, paired_at, last_seen_at, last_address, kind, user_agent";
+    "id, name, owner_note, fingerprint, group_id, paired_at, last_seen_at, last_address, kind, user_agent, avatar";
 
 pub fn list_devices(db: &Connection) -> Result<Vec<Device>, String> {
     let mut statement = db
@@ -540,6 +544,27 @@ pub fn update_device(
         params![id, name.trim(), owner_note.trim(), group_id],
     )
     .map_err(err)?;
+    Ok(())
+}
+
+/// 设备自己更新名称和头像。不改角色。
+pub fn set_device_profile(db: &Connection, id: &str, name: &str, avatar: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(tr!("设备名不能为空"));
+    }
+    if avatar.len() > 2 * 1024 * 1024 {
+        return Err(tr!("头像太大"));
+    }
+    let changed = db
+        .execute(
+            "UPDATE remote_devices SET name=?2, avatar=?3 WHERE id=?1",
+            params![id, name, avatar],
+        )
+        .map_err(err)?;
+    if changed == 0 {
+        return Err(tr!("设备不存在"));
+    }
     Ok(())
 }
 
@@ -1022,19 +1047,46 @@ pub struct AuditQuery {
     pub outcome: Option<String>,
     pub before_id: Option<i64>,
     pub limit: Option<u32>,
+    pub offset: Option<u32>,
 }
 
-pub fn query_audit(db: &Connection, query: &AuditQuery) -> Result<Vec<AuditEntry>, String> {
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditPage {
+    pub entries: Vec<AuditEntry>,
+    pub total: i64,
+}
+
+fn audit_filter_sql() -> &'static str {
+    "FROM remote_audit_log
+     WHERE (?1 IS NULL OR device_id=?1) AND (?2 IS NULL OR group_id=?2)
+       AND (?3 IS NULL OR action=?3) AND (?4 IS NULL OR outcome=?4)
+       AND (?5 IS NULL OR id < ?5)"
+}
+
+pub fn query_audit(db: &Connection, query: &AuditQuery) -> Result<AuditPage, String> {
     let limit = query.limit.unwrap_or(100).clamp(1, 500) as i64;
-    let mut statement = db
-        .prepare(
-            "SELECT id, at, device_id, device_name, group_id, action, cmd, resource_kind, resource_id, outcome, detail_json
-             FROM remote_audit_log
-             WHERE (?1 IS NULL OR device_id=?1) AND (?2 IS NULL OR group_id=?2)
-               AND (?3 IS NULL OR action=?3) AND (?4 IS NULL OR outcome=?4)
-               AND (?5 IS NULL OR id < ?5)
-             ORDER BY id DESC LIMIT ?6",
+    let offset = query.offset.unwrap_or(0) as i64;
+    let filter = audit_filter_sql();
+    let total: i64 = db
+        .query_row(
+            &format!("SELECT COUNT(*) {filter}"),
+            params![
+                query.device_id,
+                query.group_id,
+                query.action,
+                query.outcome,
+                query.before_id,
+            ],
+            |row| row.get(0),
         )
+        .map_err(err)?;
+    let mut statement = db
+        .prepare(&format!(
+            "SELECT id, at, device_id, device_name, group_id, action, cmd, resource_kind, resource_id, outcome, detail_json
+             {filter}
+             ORDER BY id DESC LIMIT ?6 OFFSET ?7"
+        ))
         .map_err(err)?;
     let rows = statement
         .query_map(
@@ -1044,7 +1096,8 @@ pub fn query_audit(db: &Connection, query: &AuditQuery) -> Result<Vec<AuditEntry
                 query.action,
                 query.outcome,
                 query.before_id,
-                limit
+                limit,
+                offset,
             ],
             |row| {
                 let detail: String = row.get(10)?;
@@ -1066,7 +1119,7 @@ pub fn query_audit(db: &Connection, query: &AuditQuery) -> Result<Vec<AuditEntry
         .map_err(err)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(err)?;
-    Ok(rows)
+    Ok(AuditPage { entries: rows, total })
 }
 
 pub fn prune_audit(db: &Connection) {

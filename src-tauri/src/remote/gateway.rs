@@ -364,6 +364,13 @@ fn remote_command(
     let db = state.lock_db().map_err(internal)?;
     match command {
         "hello" => Ok(hello(ctx)),
+        "set_profile" => {
+            let name = arg(args, "name").unwrap_or_default();
+            let avatar = arg(args, "avatar").unwrap_or_default();
+            store::set_device_profile(&db, &ctx.device.id, name, avatar).map_err(internal)?;
+            let _ = app.emit(server::DEVICES_CHANGED_EVENT, ());
+            Ok(Value::Null)
+        }
         "request_approval" => {
             let cmd = arg(args, "cmd")
                 .ok_or_else(|| RemoteError::new("bad_args", tr!("缺少参数：cmd")))?;

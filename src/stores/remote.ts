@@ -9,6 +9,7 @@ import { onAppEvent, onLocalEvent } from "../dev/dev-events";
 import { t } from "../i18n";
 import { notifyDesktop } from "../utils/desktop-notify";
 import * as remote from "../services/remote-backend";
+import { pushLocalProfile } from "../services/remote-profile";
 import { remoteHostId, switchHost } from "../services/remote-target";
 import { inTauri, isWebClient } from "../services/runtime-env";
 import { RECONNECTED_EVENT, webTransport, type WebTransportState } from "../services/web-transport";
@@ -114,6 +115,7 @@ export const useRemoteStore = defineStore("remote", () => {
     const host = hosts.value.find((item) => item.id === status?.hostId);
     if (!host || !status) return;
     host.status = status;
+    if (status.state === ONLINE) void pushLocalProfile(status.hostId).catch(() => undefined);
     if (status.hostId !== hostId || status.state !== ONLINE) return;
     void loadMe().then(loadPending);
   }

@@ -2,7 +2,7 @@ import { invoke } from "./dev-backend";
 import { remoteInvoke } from "./remote-invoke";
 import type {
   RemoteApproval,
-  RemoteAuditEntry,
+  RemoteAuditPage,
   RemoteAuditQuery,
   RemoteConnectionAttempt,
   RemoteDevice,
@@ -45,7 +45,7 @@ export const deleteGroup = (id: string) => invoke<void>("remote_group_delete", {
 export const listApprovals = (pendingOnly: boolean) => invoke<RemoteApproval[]>("remote_approvals_list", { pendingOnly });
 export const decideApproval = (id: string, approve: boolean) => invoke<void>("remote_approval_decide", { id, approve });
 
-export const queryAudit = (query: RemoteAuditQuery) => invoke<RemoteAuditEntry[]>("remote_audit_query", { query });
+export const queryAudit = (query: RemoteAuditQuery) => invoke<RemoteAuditPage>("remote_audit_query", { query });
 
 export const webStatus = () => invoke<RemoteWebStatus>("remote_web_get_status");
 export const setWebEnabled = (enabled: boolean) => invoke<RemoteWebStatus>("remote_web_set_enabled", { enabled });

@@ -229,6 +229,7 @@ mod tests {
                 last_address: None,
                 kind: store::DEVICE_KIND_WEB.into(),
                 user_agent: String::new(),
+                avatar: String::new(),
             },
             group: store::Group {
                 id: "g".into(),

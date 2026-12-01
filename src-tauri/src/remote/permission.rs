@@ -227,6 +227,7 @@ fn revoked_device(device_id: &str) -> DeviceCtx {
             last_address: None,
             kind: store::DEVICE_KIND_APP.to_string(),
             user_agent: String::new(),
+            avatar: String::new(),
         },
         group: Group {
             id: String::new(),

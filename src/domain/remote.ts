@@ -147,6 +147,7 @@ export type RemoteDevice = {
   lastAddress?: string | null;
   kind: RemoteDeviceKind;
   userAgent: string;
+  avatar?: string;
   online: boolean;
   /** 仅在线时有值 */
   transport?: RemoteTransportKind | null;
@@ -193,6 +194,12 @@ export type RemoteAuditQuery = {
   outcome?: string | null;
   beforeId?: number | null;
   limit?: number;
+  offset?: number;
+};
+
+export type RemoteAuditPage = {
+  entries: RemoteAuditEntry[];
+  total: number;
 };
 
 export type RemoteConnState = "connecting" | "online" | "offline" | "error";

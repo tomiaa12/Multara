@@ -362,7 +362,7 @@ pub async fn remote_web_set_https(https: bool, app: AppHandle) -> Result<WebStat
 pub async fn remote_audit_query(
     query: store::AuditQuery,
     app: AppHandle,
-) -> Result<Vec<store::AuditEntry>, String> {
+) -> Result<store::AuditPage, String> {
     off_main(app, move |app| {
         let state = app.state::<AppState>();
         let db = state.lock_db()?;

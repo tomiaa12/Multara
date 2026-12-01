@@ -852,6 +852,7 @@ mod tests {
                 last_seen_at: None,
                 last_address: None,
                 kind: store::DEVICE_KIND_APP.into(),
+                avatar: String::new(),
                 user_agent: String::new(),
             },
             group: store::Group {

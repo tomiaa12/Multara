@@ -9,14 +9,15 @@ import UiSelect from "../../components/ui/UiSelect.vue";
 import { t } from "../../i18n";
 import * as remoteApi from "../../services/remote-backend";
 
-const PAGE_SIZE = 100;
+const PAGE_SIZE = 20;
 const OUTCOMES = ["ok", "denied", "pending", "error"];
 
 const entries = ref<RemoteAuditEntry[]>([]);
 const devices = ref<RemoteDevice[]>([]);
 const groups = ref<RemoteGroup[]>([]);
 const filters = reactive({ deviceId: "", groupId: "", outcome: "" });
-const hasMore = ref(false);
+const page = ref(1);
+const total = ref(0);
 const loading = ref(false);
 const error = ref("");
 
@@ -24,19 +25,22 @@ const deviceOptions = computed(() => devices.value.map((device) => ({ value: dev
 const groupOptions = computed(() => groups.value.map((group) => ({ value: group.id, label: group.name })));
 const outcomeOptions = OUTCOMES.map((outcome) => ({ value: outcome, label: auditOutcomeLabel(outcome) }));
 
-async function load(append: boolean) {
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)));
+
+async function load() {
   loading.value = true;
   error.value = "";
   try {
-    const page = await remoteApi.queryAudit({
+    const result = await remoteApi.queryAudit({
       deviceId: filters.deviceId || null,
       groupId: filters.groupId || null,
       outcome: filters.outcome || null,
-      beforeId: append ? entries.value.at(-1)?.id : null,
       limit: PAGE_SIZE,
+      offset: (page.value - 1) * PAGE_SIZE,
     });
-    entries.value = append ? [...entries.value, ...page] : page;
-    hasMore.value = page.length === PAGE_SIZE;
+    entries.value = result.entries;
+    total.value = result.total;
+    if (page.value > pageCount.value) page.value = pageCount.value;
   } catch (cause) {
     error.value = String(cause).replace(/^Error:\s*/, "");
   } finally {
@@ -44,14 +48,22 @@ async function load(append: boolean) {
   }
 }
 
+function go(next: number) {
+  page.value = Math.min(pageCount.value, Math.max(1, next));
+  void load();
+}
+
 function resource(entry: RemoteAuditEntry) {
   return [entry.resourceKind, entry.resourceId].filter(Boolean).join(":");
 }
 
-watch(filters, () => void load(false));
+watch(filters, () => {
+  page.value = 1;
+  void load();
+});
 onMounted(async () => {
   [devices.value, groups.value] = await Promise.all([remoteApi.listDevices(), remoteApi.listGroups()]).catch(() => [[], []]);
-  await load(false);
+  await load();
 });
 </script>
 
@@ -90,7 +102,11 @@ onMounted(async () => {
         </tr>
       </tbody>
     </table>
-    <UiButton v-if="hasMore" size="small" class="remote-more" :disabled="loading" @click="load(true)">{{ t("remote.audit.more") }}</UiButton>
+    <div v-if="total > PAGE_SIZE" class="remote-pager">
+      <UiButton size="small" :disabled="loading || page <= 1" @click="go(page - 1)">{{ t("remote.audit.prev") }}</UiButton>
+      <span>{{ t("remote.audit.page", { page, pages: pageCount }) }}</span>
+      <UiButton size="small" :disabled="loading || page >= pageCount" @click="go(page + 1)">{{ t("remote.audit.next") }}</UiButton>
+    </div>
   </div>
 </template>
 
@@ -102,6 +118,6 @@ onMounted(async () => {
 .remote-mono { font-family: var(--font-family-mono); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .is-denied, .is-error { color: var(--color-error); }
 .is-pending { color: var(--color-warning); }
-.remote-more { margin-top: 8px; }
+.remote-pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .form-error { margin: 0; color: var(--color-error); font-size: var(--font-size-sm); }
 </style>

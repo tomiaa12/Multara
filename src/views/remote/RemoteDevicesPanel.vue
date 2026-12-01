@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { MonitorSmartphone, Unplug, X } from "@lucide/vue";
+import AgentAvatar from "../../components/AgentAvatar.vue";
 import { browserLabel } from "../../components/remote/device-browser";
 import { deviceKindLabel } from "../../components/remote/remote-labels";
 import { confirmDialog } from "../../components/ui/confirm-dialog";
@@ -35,7 +36,12 @@ async function update(device: RemoteDevice, patch: Partial<Pick<RemoteDevice, "n
   if (!next.name.trim()) return;
   error.value = "";
   try {
-    await remoteApi.updateDevice({ id: device.id, name: next.name.trim(), ownerNote: next.ownerNote.trim(), groupId: next.groupId });
+    await remoteApi.updateDevice({
+      id: device.id,
+      name: device.name,
+      ownerNote: next.ownerNote.trim(),
+      groupId: next.groupId,
+    });
   } catch (cause) {
     error.value = String(cause).replace(/^Error:\s*/, "");
   }
@@ -71,7 +77,8 @@ onBeforeUnmount(() => stop?.());
     <table class="ds-table">
       <thead>
         <tr>
-          <th>{{ t("remote.device.name") }}</th>
+          <th>{{ t("remote.device.identity") }}</th>
+          <th>{{ t("remote.device.note") }}</th>
           <th>{{ t("remote.device.kind") }}</th>
           <th>{{ t("remote.device.group") }}</th>
           <th>{{ t("remote.device.state") }}</th>
@@ -83,7 +90,11 @@ onBeforeUnmount(() => stop?.());
       </thead>
       <tbody>
         <tr v-for="device in devices" :key="device.id">
-          <td><UiInput :model-value="device.name" maxlength="64" :aria-label="t('remote.device.name')" @change="update(device, { name: inputValue($event) })" /></td>
+          <td class="remote-identity">
+            <AgentAvatar :value="device.avatar" :name="device.name" :size="22" />
+            <span>{{ device.name }}</span>
+          </td>
+          <td><UiInput :model-value="device.ownerNote" maxlength="200" :aria-label="t('remote.device.note')" @change="update(device, { ownerNote: inputValue($event) })" /></td>
           <td class="remote-nowrap">
             {{ deviceKindLabel(device.kind) }}
             <small v-if="browserLabel(device.userAgent)" class="remote-muted">{{ browserLabel(device.userAgent) }}</small>
@@ -121,6 +132,7 @@ onBeforeUnmount(() => stop?.());
 
 <style scoped>
 .remote-table { overflow: auto; }
+.remote-identity { display: flex; align-items: center; gap: 8px; min-width: 140px; }
 .remote-group-cell { min-width: 200px; }
 .remote-nowrap { white-space: nowrap; }
 .remote-muted { display: block; color: var(--color-text-tertiary); font-family: var(--font-family-mono); }
