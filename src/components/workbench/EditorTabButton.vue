@@ -3,6 +3,7 @@ import { X } from "@lucide/vue";
 import { vMotion } from "../../ui/motion";
 import { t } from "../../i18n";
 import UiTooltip from "../ui/UiTooltip.vue";
+import GitStatusBadge from "./GitStatusBadge.vue";
 
 withDefaults(defineProps<{
   tip: string;
@@ -10,13 +11,17 @@ withDefaults(defineProps<{
   active?: boolean;
   preview?: boolean;
   dirty?: boolean;
-  diffShort?: string;
+  /** Git 状态字母，对齐 VS Code 标签装饰 */
+  diffBadge?: string;
+  /** 比较、本地历史等没有状态字母时的图标 */
+  diffIcon?: string;
   closeTip?: string;
 }>(), {
   active: false,
   preview: false,
   dirty: false,
-  diffShort: "",
+  diffBadge: "",
+  diffIcon: "",
   closeTip: "",
 });
 
@@ -58,7 +63,8 @@ function onMiddle(event: MouseEvent) {
     >
       <slot />
       <span class="editor-tab-name">{{ name }}</span>
-      <span v-if="diffShort" class="editor-tab-diff">{{ diffShort }}</span>
+      <GitStatusBadge v-if="diffBadge" :letter="diffBadge" />
+      <Codicon v-else-if="diffIcon" class="editor-tab-diff-icon" :name="diffIcon" :size="14" />
       <UiTooltip :content="closeTip || t('common.close')">
         <span class="tab-close" :class="{ 'is-dirty': dirty }" @click="onClose">
           <X :size="12" />

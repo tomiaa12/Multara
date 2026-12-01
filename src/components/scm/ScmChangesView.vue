@@ -74,7 +74,7 @@ const emit = defineEmits<{
   switchBranch: [branch: string, create: boolean, from: string, detach: boolean];
   renameBranch: [branch: string, renameRemote: boolean];
   setUpstream: [upstream: string];
-  open: [payload: { group: ScmGroupId; path: string }];
+  open: [payload: { group: ScmGroupId; path: string; status?: string }];
   openFile: [path: string];
   stage: [payload: { paths: string[]; staged: boolean; all?: boolean }];
   discard: [files: Array<{ path: string; worktreeStatus: string }>];

@@ -91,7 +91,7 @@ import {
 import GitStatusBadge from "./workbench/GitStatusBadge.vue";
 import { gitWorkspacesForProject } from "./scm/merge-targets";
 import { gitStatusForWorkspaces } from "./workbench/git-status-scope";
-import { gitStatusClass, gitStatusTitle } from "./workbench/tree-git-status";
+import { gitStatusClass, gitStatusLetter, gitStatusTitle } from "./workbench/tree-git-status";
 import { buildTreeGitIndex } from "./workbench/tree-git-index";
 import {
   filePathMatchesReference,
@@ -293,6 +293,8 @@ type EditorTab = {
     binary: boolean;
     label: string;
     short: string;
+    badge?: string;
+    icon?: string;
     tabName?: string;
     /** MultiDiff：一次打开整个提交 */
     commitFiles?: CommitDiffFile[];
@@ -1537,6 +1539,7 @@ async function compareWithSaved(item: ExplorerItem) {
       binary: false,
       label,
       short: t("workbench.compareShort"),
+      icon: "diff",
     };
     const existing = editorTabs.value.find((editor) => editor.gitDiff?.id === id);
     if (existing) {
@@ -2490,7 +2493,14 @@ function onTreeMenuSelect(id: string) {
   }
   if (id === "git-open-changes" && menu.entry) {
     const change = entryGitChange(workspace.id, menu.entry.path);
-    if (change) void openSourceControlChange({ workspaceId: workspace.id, path: change.path, group: gitChangeGroup(change) });
+    if (change) {
+      void openSourceControlChange({
+        workspaceId: workspace.id,
+        path: change.path,
+        group: gitChangeGroup(change),
+        status: gitStatusLetter(change),
+      });
+    }
     return;
   }
   if (id === "git-stage" || id === "git-unstage" || id === "git-discard") {
@@ -2682,7 +2692,7 @@ async function compareTreeFiles(left: ExplorerItem, right: ExplorerItem) {
       readOnly: true,
     };
     const existing = editorTabs.value.find((tab) => tab.gitDiff?.id === id);
-    const gitDiff = { id, original: original.content, modified: modified.content, binary: false, label, short: t("workbench.compareShort") };
+    const gitDiff = { id, original: original.content, modified: modified.content, binary: false, label, short: t("workbench.compareShort"), icon: "diff" };
     if (existing) {
       existing.gitDiff = gitDiff;
       existing.file = file;
@@ -3606,6 +3616,7 @@ async function compareTabWithSaved(tab: EditorTab) {
     binary: false,
     label: t("workbench.savedCompareLabel", { name: fileNameOf(tab.path) }),
     short: t("workbench.savedShort"),
+    icon: "diff",
   };
   const existing = editorTabs.value.find((item) => item.gitDiff?.id === id);
   if (existing) {
@@ -4614,6 +4625,7 @@ async function loadLocalHistoryDiff(workspaceId: string, path: string, localId: 
     language: current?.language || "plaintext",
     label: t("workbench.compareLocalHistory"),
     short: t("workbench.localHistoryShort"),
+    icon: "history",
   };
 }
 
@@ -6949,7 +6961,8 @@ defineExpose({
             :active="activeEditorKey === tabKey(tab)"
             :preview="!tab.pinned"
             :dirty="isEditorTabDirty(tab)"
-            :diff-short="tab.gitDiff?.short || ''"
+            :diff-badge="tab.gitDiff?.badge || ''"
+            :diff-icon="tab.gitDiff?.icon || ''"
             @select="activateEditorTab(tab)"
             @pin="pinEditorTab(tab)"
             @close="closeEditorTab(tab, $event)"

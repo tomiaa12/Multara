@@ -28,7 +28,7 @@ const props = defineProps<{
   readonly?: boolean;
 }>();
 const emit = defineEmits<{
-  open: [payload: { group: ScmGroupId; path: string }];
+  open: [payload: { group: ScmGroupId; path: string; status?: string }];
   openFile: [path: string];
   stage: [payload: { paths: string[]; staged: boolean; all?: boolean }];
   discard: [files: Array<{ path: string; worktreeStatus: string }>];
@@ -151,7 +151,11 @@ function onFileClick(group: ScmGroupId, file: GitFileStatus, event: MouseEvent) 
   }
   selected.value = new Set([id]);
   anchor.value = id;
-  emit("open", { group: openGroup(group, file), path: file.path });
+  emit("open", {
+    group: openGroup(group, file),
+    path: file.path,
+    status: scmResourceLetter(file, openGroup(group, file)),
+  });
 }
 
 function openGroup(group: ScmGroupId, file: GitFileStatus): ScmGroupId {
@@ -183,7 +187,11 @@ function onMenuSelect(id: string) {
   if (!current) return;
   if (id === "open" && current.paths.length === 1) {
     const file = filesByGroup.value.get(current.group)?.get(current.paths[0]);
-    emit("open", { group: file ? openGroup(current.group, file) : current.group, path: current.paths[0] });
+    emit("open", {
+      group: file ? openGroup(current.group, file) : current.group,
+      path: current.paths[0],
+      status: file ? scmResourceLetter(file, openGroup(current.group, file)) : undefined,
+    });
   }
   if (id === "openFile" && current.paths.length === 1) {
     emit("openFile", current.paths[0]);
@@ -276,7 +284,11 @@ function onRowEnter(group: ScmGroupId, row: Row) {
     toggleDir(group, row.path);
     return;
   }
-  emit("open", { group: openGroup(group, row.file), path: row.file.path });
+  emit("open", {
+    group: openGroup(group, row.file),
+    path: row.file.path,
+    status: scmResourceLetter(row.file, openGroup(group, row.file)),
+  });
 }
 
 function onRowMenu(group: ScmGroupId, row: Row, event: MouseEvent) {

@@ -2,6 +2,7 @@ import { t } from "../../i18n";
 import { languageFromFilePath } from "../../monaco-language";
 import type { ScmGroupId, ScmOpenTarget } from "./scm-groups";
 import { scmGroupLabel } from "./scm-groups";
+import { gitStatusLetter } from "./tree-git-status";
 import { fileNameOf } from "./workspace-mode";
 
 export type ScmDiffPlan = {
@@ -9,6 +10,8 @@ export type ScmDiffPlan = {
   modified: "empty" | "worktree" | "index" | { rev: string };
   label: string;
   short: string;
+  /** 编辑器 tab 上的 Git 状态字母，对齐 VS Code 的文件装饰，不用「更改」这类词。 */
+  badge: string;
   /** 有值时编辑器 tab 主文案用它 */
   tabName?: string;
 };
@@ -20,6 +23,7 @@ export type ScmDiffContent = {
   language: string;
   label: string;
   short: string;
+  badge: string;
   tabName?: string;
 };
 
@@ -54,6 +58,20 @@ const MEDIA_PATH_RE =
 
 export function isMediaPath(path: string) {
   return MEDIA_PATH_RE.test(path);
+}
+
+/** 工作区更改用状态字母（M/A/D/U/C），和 VS Code 标签上的 Git 装饰一致。 */
+export function scmDiffBadge(group: ScmOpenTarget["group"], status?: string): string {
+  if (group === "untracked") return "U";
+  if (group === "merge") return "C";
+  if (group === "commit" || group === "local") return "";
+  const letter = status
+    ? gitStatusLetter({
+      indexStatus: group === "staged" ? status : " ",
+      worktreeStatus: group === "staged" ? " " : status,
+    })
+    : "";
+  return letter || "M";
 }
 
 function shortRev(rev: string) {
@@ -103,6 +121,7 @@ export function scmDiffPlan(
       modified: deleted ? "empty" : { rev: target.commit },
       label: tabName,
       short: "",
+      badge: "",
       tabName,
     };
   }
@@ -112,6 +131,7 @@ export function scmDiffPlan(
       modified: "index",
       label: scmGroupLabel("staged"),
       short: t("scm.diff.short.staged"),
+      badge: scmDiffBadge("staged", target.status),
     };
   }
   if (target.group === "untracked") {
@@ -121,6 +141,7 @@ export function scmDiffPlan(
       modified: "worktree",
       label: t("scm.diff.untracked"),
       short: t("scm.diff.short.untracked"),
+      badge: "U",
     };
   }
   const merge = target.group === "merge";
@@ -130,6 +151,7 @@ export function scmDiffPlan(
       modified: "worktree",
       label: scmGroupLabel("merge"),
       short: t("scm.diff.short.merge"),
+      badge: "C",
     };
   }
   return {
@@ -137,6 +159,7 @@ export function scmDiffPlan(
     modified: "worktree",
     label: scmGroupLabel("changes"),
     short: t("scm.diff.short.changes"),
+    badge: scmDiffBadge("changes", target.status),
   };
 }
 
@@ -187,6 +210,7 @@ export async function loadScmDiff(
     language: modified.language || original.language || languageFromFilePath(target.path),
     label: plan.label,
     short: plan.short,
+    badge: plan.badge,
     tabName: plan.tabName,
   };
 }

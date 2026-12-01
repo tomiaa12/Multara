@@ -7019,9 +7019,13 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
   line-height: 16px;
   text-align: center;
 }
-.editor-tab-diff {
+.editor-tab > .tree-git-badge,
+.editor-tab > .ds-tooltip-trigger:has(> .tree-git-badge) {
+  margin-right: 0;
+}
+.editor-tab-diff-icon {
+  flex: 0 0 auto;
   color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
 }
 .git-diff-binary {
   margin: var(--spacing-2);

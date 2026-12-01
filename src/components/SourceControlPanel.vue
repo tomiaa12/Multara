@@ -589,8 +589,8 @@ function setExpanded(workspaceId: string, open: boolean) {
   collapsedRepos.value = next;
 }
 
-function openChange(workspaceId: string, payload: { group: ScmGroupId; path: string }) {
-  emit("openChange", { workspaceId, path: payload.path, group: payload.group });
+function openChange(workspaceId: string, payload: { group: ScmGroupId; path: string; status?: string }) {
+  emit("openChange", { workspaceId, path: payload.path, group: payload.group, status: payload.status });
 }
 
 function openFile(workspaceId: string, path: string) {

@@ -6,6 +6,7 @@ import {
   isMediaPath,
   loadScmDiff,
   scmCommitDiffTabName,
+  scmDiffBadge,
   scmDiffPlan,
   scmOpensAsFile,
 } from "./scm-diff";
@@ -27,7 +28,11 @@ describe("scmDiffPlan", () => {
     expect(scmDiffPlan({ group: "changes" })).toMatchObject({
       original: "index",
       modified: "worktree",
+      badge: "M",
     });
+    expect(scmDiffBadge("changes", "D")).toBe("D");
+    expect(scmDiffBadge("staged", "A")).toBe("A");
+    expect(scmDiffBadge("untracked")).toBe("U");
     expect(scmDiffPlan({ group: "merge" })).toMatchObject({
       original: "head",
       modified: "worktree",
