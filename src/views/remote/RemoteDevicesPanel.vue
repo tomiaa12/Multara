@@ -73,7 +73,6 @@ onBeforeUnmount(() => stop?.());
         <tr>
           <th>{{ t("remote.device.name") }}</th>
           <th>{{ t("remote.device.kind") }}</th>
-          <th>{{ t("remote.device.ownerNote") }}</th>
           <th>{{ t("remote.device.group") }}</th>
           <th>{{ t("remote.device.state") }}</th>
           <th>{{ t("remote.device.running") }}</th>
@@ -89,7 +88,6 @@ onBeforeUnmount(() => stop?.());
             {{ deviceKindLabel(device.kind) }}
             <small v-if="browserLabel(device.userAgent)" class="remote-muted">{{ browserLabel(device.userAgent) }}</small>
           </td>
-          <td><UiInput :model-value="device.ownerNote" maxlength="200" :placeholder="t('remote.device.ownerNotePlaceholder')" :aria-label="t('remote.device.ownerNote')" @change="update(device, { ownerNote: inputValue($event) })" /></td>
           <td class="remote-group-cell">
             <UiSelect size="sm" :model-value="device.groupId" :options="groupOptions" :aria-label="t('remote.device.group')" @update:model-value="update(device, { groupId: String($event) })" />
           </td>

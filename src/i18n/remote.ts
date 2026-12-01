@@ -103,8 +103,6 @@ const parts: Record<Locale, MessageCatalog> = {
     "remote.pairing.copyLink": "复制配对链接",
 
     "remote.device.name": "设备名",
-    "remote.device.ownerNote": "使用者",
-    "remote.device.ownerNotePlaceholder": "例如：张三的笔记本",
     "remote.device.group": "角色",
     "remote.device.state": "状态",
     "remote.device.running": "运行中",
@@ -320,8 +318,6 @@ const parts: Record<Locale, MessageCatalog> = {
     "remote.pairing.copyLink": "複製配對連結",
 
     "remote.device.name": "裝置名稱",
-    "remote.device.ownerNote": "使用者",
-    "remote.device.ownerNotePlaceholder": "例如：小明的筆電",
     "remote.device.group": "角色",
     "remote.device.state": "狀態",
     "remote.device.running": "執行中",
@@ -537,8 +533,6 @@ const parts: Record<Locale, MessageCatalog> = {
     "remote.pairing.copyLink": "Copy pairing link",
 
     "remote.device.name": "Name",
-    "remote.device.ownerNote": "Used by",
-    "remote.device.ownerNotePlaceholder": "e.g. Alex's laptop",
     "remote.device.group": "Role",
     "remote.device.state": "Status",
     "remote.device.running": "Running",
@@ -754,8 +748,6 @@ const parts: Record<Locale, MessageCatalog> = {
     "remote.pairing.copyLink": "ペアリングリンクをコピー",
 
     "remote.device.name": "デバイス名",
-    "remote.device.ownerNote": "利用者",
-    "remote.device.ownerNotePlaceholder": "例：田中さんのノート PC",
     "remote.device.group": "ロール",
     "remote.device.state": "状態",
     "remote.device.running": "実行中",
@@ -971,8 +963,6 @@ const parts: Record<Locale, MessageCatalog> = {
     "remote.pairing.copyLink": "페어링 링크 복사",
 
     "remote.device.name": "기기 이름",
-    "remote.device.ownerNote": "사용자",
-    "remote.device.ownerNotePlaceholder": "예: 민수의 노트북",
     "remote.device.group": "역할",
     "remote.device.state": "상태",
     "remote.device.running": "실행 중",

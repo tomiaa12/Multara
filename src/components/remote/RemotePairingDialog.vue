@@ -23,7 +23,7 @@ const pending = ref<RemotePendingPairing[]>([]);
 const groups = ref<RemotePairingGroup[]>([]);
 const busy = ref(false);
 const error = ref("");
-const form = reactive({ name: "", ownerNote: "", groupId: "" });
+const form = reactive({ name: "", groupId: "" });
 const current = computed(() => pending.value[0] ?? null);
 const groupOptions = computed(() =>
   groups.value.map((group) => ({ value: group.id, label: group.name, disabled: !isGroupSelectable(group, source.remote) })),
@@ -38,7 +38,6 @@ async function reload() {
   groups.value = list;
   if (current.value && current.value.id !== previous) {
     form.name = current.value.deviceName;
-    form.ownerNote = "";
     form.groupId = defaultGroupId(list, source.remote);
     error.value = "";
   }
@@ -50,7 +49,7 @@ async function decide(accept: boolean) {
   busy.value = true;
   error.value = "";
   try {
-    await source.confirmPairing({ id: item.id, accept, name: form.name.trim() || item.deviceName, ownerNote: form.ownerNote.trim(), groupId: form.groupId });
+    await source.confirmPairing({ id: item.id, accept, name: form.name.trim() || item.deviceName, ownerNote: "", groupId: form.groupId });
     await reload();
   } catch (cause) {
     error.value = String(cause).replace(/^Error:\s*/, "");
@@ -93,7 +92,6 @@ onBeforeUnmount(() => stops.forEach((stop) => stop()));
           {{ t("remote.pairing.fingerprint") }} <code>{{ current.fingerprintShort }}</code>
         </p>
         <label>{{ t("remote.device.name") }}<UiInput v-model="form.name" maxlength="64" /></label>
-        <label>{{ t("remote.device.ownerNote") }}<UiInput v-model="form.ownerNote" :placeholder="t('remote.device.ownerNotePlaceholder')" maxlength="200" /></label>
         <label>
           {{ t("remote.device.group") }}
           <UiSelect v-model="form.groupId" :options="groupOptions" />

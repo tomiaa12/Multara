@@ -239,12 +239,17 @@ pub async fn remote_device_update(
     app: AppHandle,
 ) -> Result<(), String> {
     off_main(app, move |app| {
-        {
+        let group_changed = {
             let state = app.state::<AppState>();
             let db = state.lock_db()?;
+            let previous = store::get_device(&db, &id)?.map(|device| device.group_id);
             store::update_device(&db, &id, &name, &owner_note, &group_id)?;
+            previous.as_deref() != Some(group_id.trim())
+        };
+        // 只改设备名不改角色，对端权限没变，不要让对方整页重载。
+        if group_changed {
+            gateway::notify_permissions_changed(&[id]);
         }
-        gateway::notify_permissions_changed(&[id]);
         let _ = app.emit(server::DEVICES_CHANGED_EVENT, ());
         Ok(())
     })
