@@ -52,6 +52,7 @@ import AddWorkspaceModal from "./dashboard/AddWorkspaceModal.vue";
 import ExplorerTreeList from "./workbench/ExplorerTreeList.vue";
 import FileTypeIcon from "./FileTypeIcon.vue";
 import EditorTabButton from "./workbench/EditorTabButton.vue";
+import { keepUnloadedCanvasTab, requirementSessionIds, visibleCanvasInstances } from "./workbench/canvas-tabs";
 import SourceControlPanel from "./SourceControlPanel.vue";
 import CommitMultiDiffEditor, { type CommitDiffFile } from "./scm/CommitMultiDiffEditor.vue";
 import GitDiffEditor from "./scm/GitDiffEditor.vue";
@@ -299,7 +300,7 @@ type EditorTab = {
     /** MultiDiff：一次打开整个提交 */
     commitFiles?: CommitDiffFile[];
   };
-  /** Canvas 标签（生成式界面 L2）：归属会话，切会话时整组换出换进；关标签只改可见性 */
+  /** Canvas 标签（生成式界面 L2）：归属需求。切对话不拿掉；关标签只改可见性 */
   canvas?: { sessionId: string; instanceId: string; title: string };
   /** 编辑器里的浏览器页，和文件标签并列 */
   browser?: { id: string; url: string };
@@ -3211,7 +3212,7 @@ async function confirmDirtyEditorTabs() {
 
 function removeEditorTab(tab: EditorTab, options: { hideCanvas?: boolean } = {}) {
   // 只有用户亲手关 Canvas 标签（×、右键「关闭」）才记成隐藏；
-  // 切会话换出、移除工作区、批量清理等只从界面上拿掉，不改数据库，重启后还会回来
+  // 实例被关掉、离开这个需求时只从界面上拿掉，不改数据库
   if (tab.canvas && options.hideCanvas) {
     void canvas.setVisible(tab.canvas.sessionId, tab.canvas.instanceId, false).catch(() => undefined);
   }
@@ -3231,8 +3232,8 @@ function removeEditorTab(tab: EditorTab, options: { hideCanvas?: boolean } = {})
 }
 
 // ---------- Canvas 标签（方案 §5.7）----------
-// Canvas 归属会话：切换会话时，该会话 visible 的实例整组换进来，上一个会话的整组换出（不改 visible），
-// 照 VS Code 的 ICanvasWorkingSets。
+// Canvas 标签跟需求走：这个需求下各对话里可见的实例都留在「打开的页面」那一排，
+// 切对话不换出。关标签才改 visible。
 const canvasOn = computed(() => isCanvasEnabled(store.data?.settings));
 const canvasViewId = `workbench-${crypto.randomUUID()}`;
 const activeCanvas = computed(
@@ -3305,14 +3306,23 @@ function makeCanvasTab(instance: CanvasInstance): EditorTab {
   };
 }
 
+function requirementCanvasSessionIds() {
+  if (!canvasOn.value || props.preview) return [];
+  return requirementSessionIds(store.data?.sessions ?? [], projectId.value);
+}
+
 function syncCanvasTabs(focus?: { sessionId: string; instanceId: string }) {
-  const sessionId = canvasOn.value && !props.preview ? store.activeSessionId : null;
-  // 懒加载：这个会话的列表还没拉回来时什么都不动（重启后会话、设置都可能晚到），拉回来再同步
-  if (sessionId && !canvas.isLoaded(sessionId)) return;
-  const wanted = sessionId ? canvas.listFor(sessionId).filter((item) => item.visible) : [];
+  const sessionIds = requirementCanvasSessionIds();
+  if (!sessionIds.length) {
+    for (const tab of editorTabs.value.filter((item) => item.canvas)) removeEditorTab(tab);
+    return;
+  }
+  const wanted = visibleCanvasInstances(sessionIds, canvas.isLoaded, canvas.listFor);
   const wantedPaths = new Set(wanted.map((item) => canvasTabPath(item.sessionId, item.instanceId)));
-  for (const tab of editorTabs.value.filter((item) => item.canvas && !wantedPaths.has(item.path))) {
-    removeEditorTab(tab);
+  for (const tab of editorTabs.value.filter((item) => item.canvas)) {
+    const owner = tab.canvas?.sessionId ?? "";
+    if (keepUnloadedCanvasTab(owner, sessionIds, canvas.isLoaded)) continue;
+    if (!wantedPaths.has(tab.path)) removeEditorTab(tab);
   }
   for (const instance of wanted) {
     const path = canvasTabPath(instance.sessionId, instance.instanceId);
@@ -3336,16 +3346,30 @@ function syncCanvasTabs(focus?: { sessionId: string; instanceId: string }) {
 watch(
   () => [canvasOn.value, store.activeSessionId] as const,
   async ([on, sessionId]) => {
-    if (on && sessionId && !props.preview) await canvas.refresh(sessionId);
+    if (on && sessionId && !props.preview && requirementCanvasSessionIds().includes(sessionId)) {
+      await canvas.refresh(sessionId);
+    }
     syncCanvasTabs();
   },
   { immediate: true },
 );
-// 列表晚到（重启后）或有变化（智能体 open / close）：有了就展示
+// 需求里其它对话的列表还没拉过时补一次，这样切走之前打开的 Canvas 不用先点回那个对话
 watch(
-  () => [canvas.isLoaded(store.activeSessionId), canvas.listFor(store.activeSessionId)] as const,
+  () => requirementCanvasSessionIds().join("\0"),
+  async (key) => {
+    if (!canvasOn.value || props.preview || !key) return;
+    const pending = key.split("\0").filter((id) => id && !canvas.isLoaded(id));
+    if (pending.length) await Promise.all(pending.map((id) => canvas.refresh(id)));
+    syncCanvasTabs();
+  },
+  { immediate: true },
+);
+// 任一对话的可见 Canvas 变了（打开、关闭、改标题）都刷新这一排标签
+watch(
+  () => requirementCanvasSessionIds().map((id) =>
+    `${id}:${canvas.isLoaded(id)}:${canvas.listFor(id).map((item) => `${item.sessionId}/${item.instanceId}:${item.visible}:${item.title}`).join(",")}`,
+  ).join(";"),
   () => syncCanvasTabs(),
-  { deep: true },
 );
 watch(
   () => canvas.showRequest?.nonce,

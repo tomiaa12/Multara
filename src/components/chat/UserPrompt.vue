@@ -172,10 +172,27 @@ function openComposer() {
   void nextTick(() => composer.value?.focusEnd());
 }
 
+/** 输入框、底栏，以及挂到 body 上的智能体菜单 / 引用菜单，都算还在这块输入里。 */
+function focusStaysInPrompt(target: EventTarget | null) {
+  if (!(target instanceof Element)) return false;
+  if (root.value?.contains(target)) return true;
+  return Boolean(target.closest(".composer-suggest-menu, .ds-select-popover"));
+}
+
+function collapseIfBlurred() {
+  if (!expanded.value) return;
+  if (focusStaysInPrompt(document.activeElement)) return;
+  expanded.value = false;
+}
+
 function onFieldFocus(event: FocusEvent) {
   const target = event.target as HTMLElement | null;
   if (!target?.closest(".composer-field")) return;
   openComposer();
+}
+
+function onComposerBlur() {
+  queueMicrotask(collapseIfBlurred);
 }
 
 function onComposerClick(event: MouseEvent) {
@@ -235,6 +252,13 @@ watch([expanded, () => props.message.content, pastedImages, files], () => {
   void nextTick(measureClip);
 });
 
+watch(expanded, (open, _, onCleanup) => {
+  if (!open) return;
+  const onFocusOut = () => queueMicrotask(collapseIfBlurred);
+  document.addEventListener("focusout", onFocusOut);
+  onCleanup(() => document.removeEventListener("focusout", onFocusOut));
+});
+
 onBeforeUnmount(() => {
   disposed = true;
   clipObserver?.disconnect();
@@ -287,6 +311,7 @@ watch(
         'is-running': running && !viewOnly,
       }"
       @focusin="onFieldFocus"
+      @focusout="onComposerBlur"
       placeholder=""
       :initial-nodes="nodes"
       :contexts="contexts"

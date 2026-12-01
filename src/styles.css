@@ -9670,7 +9670,7 @@ body.is-dragging-workspace-file * {
 .shared-chat-panel.compact .chat-composer .composer-field {
   max-height: calc(var(--composer-line-height, 20px) * 11);
 }
-/* 已发送的输入框先显示 1–3 行。点开后保持展开，最多 11 行。 */
+/* 已发送的输入框先显示 1–3 行。点进输入后最多 11 行，失焦收回。 */
 .chat-composer.user-prompt:not(.is-expanded) .composer-field,
 .shared-chat-panel.compact .chat-composer.user-prompt:not(.is-expanded) .composer-field {
   max-height: calc(var(--composer-line-height, 20px) * 3);
