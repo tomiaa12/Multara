@@ -194,9 +194,8 @@ fn check_approval(
 }
 
 fn pair(app: &AppHandle, conn: &Arc<Conn>, args: &Value) -> Result<Value, RemoteError> {
-    if conn.device_id().is_some() {
-        return Err(RemoteError::new("paired", tr!("设备已经配对过")));
-    }
+    // 连接建立时已按客户端证书指纹绑过 device_id。控制端删掉本地主机后，对方设备列表里往往还留着这条记录，
+    // 这里再拒绝的话，新的配对码永远走不到确认。确认时按指纹覆盖原设备，不新开一条。
     let identity =
         identity::load_or_create(&server::app_data(app).map_err(internal)?).map_err(internal)?;
     let device_name = arg(args, "deviceName")
