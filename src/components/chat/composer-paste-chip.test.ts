@@ -4,6 +4,7 @@ import { chipLabel, expandPastedTextNodes, formatAgentPrompt, parseUserPromptNod
 import {
   isMultilineClipboardText,
   pastedExtraLineCount,
+  linkChipEnds,
   pastedTextChipTitle,
   pastedWebLink,
 } from "./composer-paste-chip";
@@ -58,6 +59,21 @@ describe("composer paste chip", () => {
       { type: "text", value: "看 " },
       chip,
     ]);
+  });
+
+  test("keeps the end of a long pasted link for a middle ellipsis", () => {
+    expect(linkChipEnds("https://example.com/docs")).toEqual({
+      head: "https://example.com",
+      tail: "/docs",
+    });
+    expect(linkChipEnds("https://example.com")).toEqual({
+      head: "https://example.com",
+      tail: "",
+    });
+    const url = "https://example.com/a/very-long-directory-name/file.ts";
+    const parts = linkChipEnds(url);
+    expect(`${parts.head}${parts.tail}`).toBe(url);
+    expect(parts.tail).toBe("/file.ts");
   });
 
   test("preview title shows only the first few lines", () => {

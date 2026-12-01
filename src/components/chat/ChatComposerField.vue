@@ -26,6 +26,7 @@ import {
   isMultilineClipboardText,
   nextPasteChipIndex,
   pastedExtraLineCount,
+  linkChipEnds,
   pastedTextChipTitle,
   pastedWebLink,
 } from "./composer-paste-chip";
@@ -229,7 +230,17 @@ function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionConte
   } else if (plan) {
     label.textContent = plan.label;
   } else if (link) {
-    label.textContent = link.url;
+    const parts = linkChipEnds(link.url);
+    const head = document.createElement("span");
+    head.className = "composer-chip-label-head";
+    head.textContent = parts.head;
+    label.append(head);
+    if (parts.tail) {
+      const tail = document.createElement("span");
+      tail.className = "composer-chip-label-tail";
+      tail.textContent = parts.tail;
+      label.append(tail);
+    }
   } else {
     label.textContent = chipLabel(feishu ?? reference ?? {
       type: "chip",

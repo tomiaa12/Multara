@@ -760,14 +760,9 @@
   flex-direction: column;
   min-height: 0;
   flex: 1;
-  overflow-x: clip;
+  overflow-x: hidden;
   overflow-y: auto;
-  /* 贴底由脚本负责。流式增高时浏览器锚点会把最新一行钉在视口底，上面先空出一大块。 */
-  overflow-anchor: none;
   padding: 16px clamp(16px, 5vw, 72px);
-}
-.message-list * {
-  overflow-anchor: none;
 }
 
 .chat-welcome {
@@ -776,19 +771,6 @@
   gap: 11px;
   padding-top: 15vh;
   text-align: center;
-}
-/* 末轮至少一屏。basis 用滚动容器的确定高度，flex:1 把剩下的空白留在回答下面，提问停在这一屏顶。 */
-.message-exchange:last-child {
-  box-sizing: border-box;
-}
-.shared-chat-panel.is-sticky-user-turn .message-exchange:last-child {
-  display: flex;
-  flex-direction: column;
-  flex: 1 0 100%;
-}
-.shared-chat-panel.is-sticky-user-turn .message-exchange:last-child::after {
-  content: "";
-  flex: 1 0 auto;
 }
 .message-exchange + .message-exchange {
   margin-top: var(--spacing-8);
@@ -926,14 +908,6 @@
   color: inherit;
   word-break: break-all;
   overflow-wrap: anywhere;
-  /* 屏外回答不参与折行。拖侧栏只排视口里的几条，避免整段历史把主线程占满。 */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 8rem;
-}
-/* 末两轮就在视口里，高度还跟着每个片段变。content-visibility 会让这段滚动里整块不画，上面先空白，停一下才出现。 */
-.message-list > .message-exchange:nth-last-of-type(-n + 2) .assistant-turn,
-.task-activity-log > .message-exchange:nth-last-of-type(-n + 2) .assistant-turn {
-  content-visibility: visible;
 }
 /* 一次 @ 派活 = 一张卡片：派活 + 对方的回复在同一个框里 */
 .assistant-turn.internal {
@@ -4547,9 +4521,27 @@ button.read-row-line.is-clickable:hover .read-row-text {
   display: none;
 }
 .composer-chip[data-chip-kind="link"] {
+  width: 168px;
+  max-width: 168px;
   background: color-mix(in srgb, var(--color-info) 18%, var(--color-field));
   border-color: color-mix(in srgb, var(--color-info) 42%, transparent);
   color: var(--color-info);
+}
+.composer-chip[data-chip-kind="link"] .composer-chip-label {
+  display: flex;
+  flex: 1 1 auto;
+  text-overflow: clip;
+}
+.composer-chip-label-head {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-chip-label-tail {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .composer-chip[data-chip-kind="plan"] {
   background: color-mix(in srgb, var(--color-success) 18%, var(--color-field));
@@ -10659,10 +10651,6 @@ body.is-dragging-task .task-board {
   padding: var(--spacing-1) clamp(var(--spacing-4), 4vw, var(--spacing-10)) var(--spacing-8);
   overflow-x: hidden;
   overflow-y: auto;
-  overflow-anchor: none;
-}
-.task-issue-scroll * {
-  overflow-anchor: none;
 }
 .task-issue-content {
   width: min(720px, 100%);
@@ -11917,27 +11905,12 @@ body.is-dragging-inbox-float * {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  overflow-anchor: none;
   padding: 16px clamp(16px, 5vw, 72px);
-}
-.task-activity.is-thread .task-activity-log * {
-  overflow-anchor: none;
 }
 .task-activity.is-docked .task-activity-log {
   flex: 1 0 auto;
   overflow: visible;
   padding: 0 0 16px;
-}
-/* 收件箱 thread：末轮撑满一屏，空白留在回答下面。任务详情整栏滚动，不撑这一屏。 */
-.task-activity.is-thread .message-exchange:last-child {
-  display: flex;
-  flex-direction: column;
-  flex: 1 0 100%;
-  box-sizing: border-box;
-}
-.task-activity.is-thread .message-exchange:last-child::after {
-  content: "";
-  flex: 1 0 auto;
 }
 .task-activity.is-thread > .task-activity-dock,
 .task-activity.is-docked > .task-activity-dock {
@@ -17288,15 +17261,6 @@ vite-error-overlay {
   color: var(--color-text);
   background: var(--color-surface-hover, transparent);
 }
-/* 仅 ChatPanel：更早的轮次跳过布局/绘制。任务详情 / 收件箱 thread 会挂全部历史，
- * 在 WKWebView 里 content-visibility 常把屏外高度算成 0，滚动条消失只剩末轮。
- * 列表末尾还有悬浮滚动条，不能用 :last-child。末轮和刚结束的上一轮必须真布局，
- * 否则上一轮会停在末轮那一屏 min-height 上，新提问就落在这块空白下面。 */
-.shared-chat-panel .message-list > .message-exchange:nth-last-of-type(n + 3) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 480px;
-}
-
 .html-file-preview {
   width: 100%;
   height: 100%;
