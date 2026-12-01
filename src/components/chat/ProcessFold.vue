@@ -13,7 +13,7 @@ import ModeTransitionRow from "./ModeTransitionRow.vue";
 import ThinkingLine from "./ThinkingLine.vue";
 import TodoProgressCard from "./TodoProgressCard.vue";
 import ToolCallRow from "./ToolCallRow.vue";
-import { groupTimeline, processFoldCollapsed, workFoldLabel, type TimelineBlock } from "./timeline-display";
+import { groupTimeline, processFoldCollapsed, timelineElapsedMs, workFoldLabel, type TimelineBlock } from "./timeline-display";
 import { subAgentTallyLabel } from "./subagent-display";
 
 const props = defineProps<{
@@ -41,9 +41,13 @@ const collapsed = computed(() => processFoldCollapsed({
   blockCount: blocks.value.length,
   runStatus: runStatus.value,
 }));
+const foldElapsedMs = computed(() => {
+  if (props.elapsedMs != null) return props.elapsedMs;
+  return timelineElapsedMs(props.items ?? []);
+});
 const foldLabel = computed(() =>
   [
-    workFoldLabel(props.elapsedMs, store.data?.settings.language),
+    workFoldLabel(foldElapsedMs.value, store.data?.settings.language),
     subAgentTallyLabel(blocks.value, props.running, store.data?.settings.language),
   ].filter(Boolean).join(" · "),
 );

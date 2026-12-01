@@ -495,7 +495,8 @@ describe("work duration", () => {
     expect(formatLiveElapsed(3605, "zh-CN")).toBe("1 小时 5 秒");
     expect(workFoldLabel(45_400, "zh-CN")).toBe("工作了 45 秒");
     expect(workFoldLabel(125_000, "zh-CN")).toBe("工作了 2 分 5 秒");
-    expect(workFoldLabel(3_665_000, "zh-CN")).toBe("工作了 1 小时 1 分 5 秒");
+    expect(workFoldLabel(3_605_000, "zh-CN")).toBe("工作了 1 时 5 秒");
+    expect(workFoldLabel(3_665_000, "zh-CN")).toBe("工作了 1 时 1 分 5 秒");
     expect(workFoldLabel(null, "zh-CN")).toBe("查看工作过程");
   });
 });

@@ -462,7 +462,21 @@ export function thinkingSummary(item: TimelineItem, running?: boolean, language?
 export function workFoldLabel(elapsedMs?: number | null, language?: string): string {
   if (elapsedMs == null) return translate("chat.worked", language);
   const seconds = Math.max(1, Math.round(elapsedMs / 1000));
-  return translate("chat.workedFor", language, { time: formatLiveElapsed(seconds, language) });
+  return translate("chat.workedFor", language, { time: formatLiveElapsed(seconds, language, "chat.foldHour") });
+}
+
+/** 过程事件首尾时间差。消息没记下 elapsedMs 时，折叠摘要仍显示「工作了 …」。 */
+export function timelineElapsedMs(items: TimelineItem[]): number | null {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const item of items) {
+    const at = Date.parse(item.createdAt);
+    if (!Number.isFinite(at)) continue;
+    if (at < min) min = at;
+    if (at > max) max = at;
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+  return Math.max(0, max - min);
 }
 
 /** 根级过程区：自然结束后收成「工作了 N」，用户主动停止则保持与运行中相同的展开流。 */
@@ -478,13 +492,13 @@ export function processFoldCollapsed(input: {
   return true;
 }
 
-export function formatLiveElapsed(seconds: number, language?: string): string {
+export function formatLiveElapsed(seconds: number, language?: string, hourKey: MessageKey = "chat.elapsedHour"): string {
   const elapsed = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(elapsed / 3600);
   const minutes = Math.floor((elapsed % 3600) / 60);
   const rest = elapsed % 60;
   const parts: string[] = [];
-  if (hours) parts.push(translate("chat.elapsedHour", language, { n: hours }));
+  if (hours) parts.push(translate(hourKey, language, { n: hours }));
   if (minutes) parts.push(translate("chat.elapsedMin", language, { n: minutes }));
   if (rest || parts.length === 0) parts.push(translate("chat.elapsedSec", language, { n: rest }));
   return parts.join(" ");

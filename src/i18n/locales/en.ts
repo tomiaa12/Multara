@@ -1666,6 +1666,7 @@ Who is this for? Any constraints?
   "chat.elapsedMin": "{n}m",
   "chat.elapsedMinSec": "{m}m {s}s",
   "chat.elapsedHour": "{n}h",
+  "chat.foldHour": "{n}h",
   "workbench.gitStage": "Stage Changes",
   "workbench.gitUnstage": "Unstage Changes",
   "workbench.gitDiscard": "Discard Changes",

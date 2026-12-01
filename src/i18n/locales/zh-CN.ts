@@ -1666,6 +1666,7 @@ const catalog: MessageCatalog = {
   "chat.elapsedMin": "{n} 分",
   "chat.elapsedMinSec": "{m} 分 {s} 秒",
   "chat.elapsedHour": "{n} 小时",
+  "chat.foldHour": "{n} 时",
   "workbench.gitStage": "暂存更改",
   "workbench.gitUnstage": "取消暂存更改",
   "workbench.gitDiscard": "放弃更改",
