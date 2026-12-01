@@ -1075,7 +1075,8 @@ export const useAppStore = defineStore("app", () => {
         patchById(data.value.tasks, next.tasks);
         patchById(data.value.inbox, next.inbox);
         patchById(data.value.automations, next.automations);
-        patchById(data.value.mergeSessions, next.mergeSessions);
+        data.value.mergeSessions ??= [];
+        patchById(data.value.mergeSessions, next.mergeSessions ?? []);
         Object.assign(data.value.stats, next.stats);
       } while (hostSyncAgain);
     })().finally(() => {

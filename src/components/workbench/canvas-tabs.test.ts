@@ -56,7 +56,7 @@ describe("requirement canvas tabs", () => {
   });
 
   test("drops a canvas once its session list says it is hidden", () => {
-    const lists = { a: [canvas("a", "board", false)] };
+    const lists: Record<string, CanvasInstance[]> = { a: [canvas("a", "board", false)] };
     expect(visibleCanvasInstances(["a"], () => true, (id) => lists[id] ?? [])).toEqual([]);
   });
 
