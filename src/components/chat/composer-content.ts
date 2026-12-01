@@ -359,81 +359,100 @@ export function nodesWithPlanApproveChip(content: string, messageId: string, act
   return rest ? [chip, { type: "text", value: rest }, ...parsed.slice(1)] : [chip, ...parsed.slice(1)];
 }
 
-export function parseUserPromptNodes(content: string): ComposerNode[] {
-  const citations: ComposerChipNode[] = [];
-  const visible = content
+/** 按在原文里出现的先后收集引用。按类型分别 replace 会把文件夹整组排到文件前面。 */
+function collectCitations(content: string): { citations: ComposerChipNode[]; visible: string } {
+  const matches: { index: number; length: number; citation: ComposerChipNode }[] = [];
+  const collect = (pattern: RegExp, build: (match: RegExpExecArray) => ComposerChipNode) => {
+    pattern.lastIndex = 0;
+    for (let match = pattern.exec(content); match; match = pattern.exec(content)) {
+      matches.push({ index: match.index, length: match[0].length, citation: build(match) });
+    }
+  };
+  collect(REFERENCE_PATTERN, (match) => {
+    const decodedId = decodeReferencePart(match[2] ?? "");
+    const referenceKind = match[1] as ComposerEntityKind;
+    return {
+      type: "chip",
+      id: `${referenceKind}:${decodedId}`,
+      referenceId: decodedId,
+      referenceKind,
+      label: decodeReferencePart(match[3] ?? ""),
+    };
+  });
+  collect(CITATION_PATTERN, (match) => {
+    const path = match[1] ?? "";
+    const start = match[2] ?? "0";
+    const end = match[3] ?? start;
+    return {
+      type: "chip",
+      id: `${path}:${start}-${end}`,
+      path,
+      startLine: Number(start),
+      endLine: Number(end),
+      text: match[5]?.replace(/\n$/, "") ?? "",
+    };
+  });
+  collect(FOLDER_PATTERN, (match) => {
+    const path = match[1] ?? "";
+    return {
+      type: "chip",
+      id: `${path}:folder`,
+      path,
+      startLine: 0,
+      endLine: 0,
+      text: match[3]?.replace(/\n$/, "") ?? "",
+      isDirectory: true,
+    };
+  });
+  collect(FILE_PATTERN, (match) => {
+    const path = match[1] ?? "";
+    return {
+      type: "chip",
+      id: `${path}:file`,
+      path,
+      startLine: 0,
+      endLine: 0,
+      text: match[3]?.replace(/\n$/, "") ?? "",
+    };
+  });
+  collect(LINK_PATTERN, (match) => {
+    const url = match[1] ?? "";
+    return { type: "chip", id: `link:${url}`, link: true, url };
+  });
+  collect(PASTE_PATTERN, (match) => {
+    const pasteIndex = Number(match[1]) || 1;
+    const text = match[3]?.replace(/\n$/, "") ?? "";
+    return {
+      type: "chip",
+      id: `paste:${pasteIndex}:${text.length}`,
+      pastedText: true,
+      pasteIndex,
+      extraLines: Math.max(0, text.split(/\r\n|\r|\n/).length - 1),
+      text,
+    };
+  });
+  const ordered = matches.sort((a, b) => a.index - b.index || b.length - a.length);
+  const kept: typeof ordered = [];
+  let cursor = -1;
+  for (const match of ordered) {
+    if (match.index < cursor) continue;
+    kept.push(match);
+    cursor = match.index + match.length;
+  }
+  let visible = content;
+  for (const match of [...kept].reverse()) {
+    visible = `${visible.slice(0, match.index)}${visible.slice(match.index + match.length)}`;
+  }
+  visible = visible
     .replace(ASSIGNMENT_PATTERN, "")
-    .replace(REFERENCE_PATTERN, (_raw, referenceKind: ComposerEntityKind, referenceId: string, label: string) => {
-      const decodedId = decodeReferencePart(referenceId);
-      citations.push({
-        type: "chip",
-        id: `${referenceKind}:${decodedId}`,
-        referenceId: decodedId,
-        referenceKind,
-        label: decodeReferencePart(label),
-      });
-      return "";
-    })
-    .replace(CITATION_PATTERN, (_raw, path: string, start: string, end: string | undefined, _fence: string | undefined, code: string | undefined) => {
-      citations.push({
-        type: "chip",
-        id: `${path}:${start}-${end ?? start}`,
-        path,
-        startLine: Number(start),
-        endLine: Number(end ?? start),
-        text: code?.replace(/\n$/, "") ?? "",
-      });
-      return "";
-    })
-    .replace(FOLDER_PATTERN, (_raw, path: string, _fence: string | undefined, listing: string | undefined) => {
-      citations.push({
-        type: "chip",
-        id: `${path}:folder`,
-        path,
-        startLine: 0,
-        endLine: 0,
-        text: listing?.replace(/\n$/, "") ?? "",
-        isDirectory: true,
-      });
-      return "";
-    })
-    .replace(FILE_PATTERN, (_raw, path: string, _fence: string | undefined, content: string | undefined) => {
-      citations.push({
-        type: "chip",
-        id: `${path}:file`,
-        path,
-        startLine: 0,
-        endLine: 0,
-        text: content?.replace(/\n$/, "") ?? "",
-      });
-      return "";
-    })
-    .replace(LINK_PATTERN, (_raw, url: string) => {
-      citations.push({
-        type: "chip",
-        id: `link:${url}`,
-        link: true,
-        url,
-      });
-      return "";
-    })
-    .replace(PASTE_PATTERN, (_raw, index: string, _fence: string | undefined, body: string | undefined) => {
-      const pasteIndex = Number(index) || 1;
-      const text = body?.replace(/\n$/, "") ?? "";
-      const extraLines = Math.max(0, text.split(/\r\n|\r|\n/).length - 1);
-      citations.push({
-        type: "chip",
-        id: `paste:${pasteIndex}:${text.length}`,
-        pastedText: true,
-        pasteIndex,
-        extraLines,
-        text,
-      });
-      return "";
-    })
     .replace(/^\n+/, "")
     .replace(/\n{3,}/g, "\n\n")
     .replace(/\u00a0/g, " ");
+  return { citations: kept.map((match) => match.citation), visible };
+}
+
+export function parseUserPromptNodes(content: string): ComposerNode[] {
+  const { citations, visible } = collectCitations(content);
 
   if (!citations.length) {
     const text = visible.trim();

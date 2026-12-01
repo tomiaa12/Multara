@@ -94,6 +94,33 @@ describe("parseUserPromptNodes", () => {
     expect(parsed).toEqual([{ ...chip, text }, { type: "text", value: " 看看" }]);
   });
 
+  test("keeps a file chip ahead of a folder whose name sits inside the filename", () => {
+    const file: ComposerNode = {
+      type: "chip",
+      id: "sql/20261201_backfill_proof_of_address.sql:file",
+      path: "sql/20261201_backfill_proof_of_address.sql",
+      startLine: 0,
+      endLine: 0,
+      text: "",
+    };
+    const folder: ComposerNode = {
+      type: "chip",
+      id: "sql:folder",
+      path: "sql",
+      startLine: 0,
+      endLine: 0,
+      text: "",
+      isDirectory: true,
+    };
+    const text = "参考其他sql,只给修复数据的sql";
+    const content = formatAgentPrompt([file, folder, { type: "text", value: text }]);
+    expect(parseUserPromptNodes(content)).toEqual([
+      file,
+      folder,
+      { type: "text", value: text },
+    ]);
+  });
+
   test("emits path-only refs for folder and whole-file chips", () => {
     const folder: ComposerNode = { type: "chip", id: "docs:folder", path: "docs", startLine: 0, endLine: 0, text: "a.md\n```", isDirectory: true };
     const file: ComposerNode = { type: "chip", id: "README.md:file", path: "README.md", startLine: 0, endLine: 0, text: "# t\n```sh\nls\n```" };

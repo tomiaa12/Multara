@@ -7,6 +7,7 @@ import { onAppEvent } from "./dev/dev-events";
 import { inTauri } from "./services/runtime-env";
 import { isDesktopMac, isDesktopWindows } from "./utils/platform";
 import { createDragFrame } from "./ui/drag-frame";
+import { isEditCommand, runEditCommand } from "./ui/menu-edit";
 import { SIZE_CLASS, useViewport, type SizeClass } from "./ui/viewport";
 import { bindDismissableLayer } from "./components/ui/dismissable-layer";
 import ShellAppBar from "./components/shell/ShellAppBar.vue";
@@ -298,6 +299,7 @@ let stopConfirmDialog: (() => void) | undefined;
 let stopMenuWordWrap: (() => void) | undefined;
 let stopMenuAutoSaveOnFocusLoss: (() => void) | undefined;
 let stopMenuClose: (() => void) | undefined;
+let stopMenuEdit: (() => void) | undefined;
 
 function onPageUnload(event: BeforeUnloadEvent) {
   if (!hasUnsavedEditors()) return;
@@ -568,6 +570,9 @@ onMounted(async () => {
     stopMenuClose = await onAppEvent("menu-close", () => {
       void handleCloseShortcut();
     });
+    stopMenuEdit = await onAppEvent<string>("menu-edit", ({ payload }) => {
+      if (isEditCommand(payload)) runEditCommand(payload);
+    });
     stopMenuWordWrap = await onAppEvent<boolean>("menu-word-wrap", async ({ payload }) => {
       try {
         await store.saveSettings({ wordWrap: String(payload) });
@@ -624,6 +629,7 @@ onBeforeUnmount(() => {
   stopUnsavedPrompt?.();
   stopConfirmDialog?.();
   stopMenuClose?.();
+  stopMenuEdit?.();
   stopMenuWordWrap?.();
   stopMenuAutoSaveOnFocusLoss?.();
   stopWindowClose?.();

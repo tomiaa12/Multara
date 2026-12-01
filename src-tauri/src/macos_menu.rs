@@ -17,6 +17,10 @@ pub const TOGGLE_WORD_WRAP_ID: &str = "toggle-word-wrap";
 pub const TOGGLE_AUTO_SAVE_ON_FOCUS_LOSS_ID: &str = "toggle-auto-save-on-focus-loss";
 /// 文件 → 关闭。不走系统关窗口，交给界面按焦点关聊天或编辑器标签。
 pub const CLOSE_SURFACE_ID: &str = "close-surface";
+/// 编辑菜单。不用系统预置项：那些项会吃掉 ⌘Z / ⌘A，Monaco 和终端收不到按键。
+pub const EDIT_UNDO_ID: &str = "edit-undo";
+pub const EDIT_REDO_ID: &str = "edit-redo";
+pub const EDIT_SELECT_ALL_ID: &str = "edit-select-all";
 
 static WORD_WRAP: AtomicBool = AtomicBool::new(false);
 static AUTO_SAVE_ON_FOCUS_LOSS: AtomicBool = AtomicBool::new(false);
@@ -95,6 +99,15 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
         CLOSE_SURFACE_ID => {
             let _ = app.emit("menu-close", ());
         }
+        EDIT_UNDO_ID => {
+            let _ = app.emit("menu-edit", "undo");
+        }
+        EDIT_REDO_ID => {
+            let _ = app.emit("menu-edit", "redo");
+        }
+        EDIT_SELECT_ALL_ID => {
+            let _ = app.emit("menu-edit", "selectAll");
+        }
         _ => {}
     }
 }
@@ -154,18 +167,33 @@ pub fn app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         auto_save_on_focus_loss,
         None::<&str>,
     )?;
+    let undo = MenuItem::with_id(app, EDIT_UNDO_ID, &tr!("撤销"), true, Some("CmdOrCtrl+Z"))?;
+    let redo = MenuItem::with_id(
+        app,
+        EDIT_REDO_ID,
+        &tr!("重做"),
+        true,
+        Some("CmdOrCtrl+Shift+Z"),
+    )?;
+    let select_all = MenuItem::with_id(
+        app,
+        EDIT_SELECT_ALL_ID,
+        &tr!("全选"),
+        true,
+        Some("CmdOrCtrl+A"),
+    )?;
     let edit_menu = Submenu::with_items(
         app,
         &tr!("编辑"),
         true,
         &[
-            &PredefinedMenuItem::undo(app, Some(&tr!("撤销")))?,
-            &PredefinedMenuItem::redo(app, Some(&tr!("重做")))?,
+            &undo,
+            &redo,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::cut(app, Some(&tr!("剪切")))?,
             &PredefinedMenuItem::copy(app, Some(&tr!("拷贝")))?,
             &PredefinedMenuItem::paste(app, Some(&tr!("粘贴")))?,
-            &PredefinedMenuItem::select_all(app, Some(&tr!("全选")))?,
+            &select_all,
             &PredefinedMenuItem::separator(app)?,
             &toggle_auto_save_on_focus_loss,
         ],
