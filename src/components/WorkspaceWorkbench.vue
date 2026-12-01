@@ -4632,7 +4632,7 @@ async function loadLocalHistoryDiff(workspaceId: string, path: string, localId: 
 async function openSourceControlChange(target: ScmOpenTarget, opts?: { activate?: boolean }) {
   error.value = "";
   const activate = opts?.activate !== false;
-  if (scmOpensAsFile(target.group)) {
+  if (scmOpensAsFile(target.group, target.status)) {
     await openEditorFile(target.workspaceId, target.path, { pin: true, force: true });
     return;
   }

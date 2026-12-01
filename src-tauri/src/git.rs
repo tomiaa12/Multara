@@ -1454,6 +1454,8 @@ fn missing_from_head(message: &str) -> bool {
         || message.contains("不在索引")
         // 冲突中的文件（只有 stage 1/2/3）：「路径 'x' 在索引中，但不在暂存区 0 中」
         || message.contains("不在暂存区")
+        // 中文 Git：「路径 'x' 在磁盘上，但是不在 'HEAD' 中」
+        || message.contains("在磁盘上")
 }
 
 fn ensure_clean(root: &str, git_command: &str) -> Result<(), String> {
@@ -1691,9 +1693,16 @@ mod tests {
     use super::{
         blame_line, commit, commit_files, current_upstream, discard, graph_commit_action, history,
         index_file, parse_blame_porcelain, parse_branch_header, parse_status_records, pull, push,
-        revision_file, stage, stage_all, stage_contents, status, strip_commit_message_comments,
+        missing_from_head, revision_file, stage, stage_all, stage_contents, status,
+        strip_commit_message_comments,
         switch_branch,
     };
+
+    #[test]
+    fn chinese_git_reports_a_path_missing_from_head() {
+        let message = "致命错误：路径 'doc/sql/20261201_backfill_proof_of_address.sql' 在磁盘上，但是不在 'HEAD' 中";
+        assert!(missing_from_head(message));
+    }
 
     #[test]
     fn strips_merge_message_comments() {

@@ -997,7 +997,7 @@ async function openChangeInGit(target: ScmOpenTarget) {
     await showGitCommit(target);
     return;
   }
-  if (scmOpensAsFile(target.group)) {
+  if (scmOpensAsFile(target.group, target.status)) {
     await openFile(target.workspaceId, target.path, true);
     return;
   }

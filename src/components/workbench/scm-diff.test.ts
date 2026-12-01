@@ -45,6 +45,8 @@ describe("scmDiffPlan", () => {
     expect(scmOpensAsFile("merge")).toBe(true);
     expect(scmOpensAsFile("changes")).toBe(false);
     expect(scmOpensAsFile("staged")).toBe(false);
+    expect(scmOpensAsFile("staged", "A")).toBe(true);
+    expect(scmOpensAsFile("staged", "M")).toBe(false);
     expect(scmOpensAsFile("commit")).toBe(false);
   });
 

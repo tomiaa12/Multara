@@ -100,8 +100,10 @@ export function scmCommitDiffTabName(input: {
  * 未跟踪没有 HEAD/index；合并冲突打开带冲突标记的工作区文件。
  * 修改（changes）是 index ↔ 工作区，暂存（staged）是 HEAD ↔ index。
  */
-export function scmOpensAsFile(group: ScmOpenTarget["group"]): boolean {
-  return group === "untracked" || group === "merge";
+export function scmOpensAsFile(group: ScmOpenTarget["group"], status?: string): boolean {
+  if (group === "untracked" || group === "merge") return true;
+  // 暂存的新增文件在 HEAD 里没有旧内容。VS Code 的 leftUri 为空，直接打开文件本身。
+  return group === "staged" && (status === "A" || status === "C");
 }
 
 export function scmDiffPlan(
