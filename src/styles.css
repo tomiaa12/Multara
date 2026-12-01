@@ -14722,6 +14722,144 @@ label.settings-row:hover {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
+.page-toolbar-group:has(.req-status-line) {
+  flex: 1 1 auto;
+}
+.req-status-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-3);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.req-status-line > .req-mode-label,
+.req-status-line > .req-status-edit {
+  /* 和分段标签第一行同高：边框 + 内边距 + 24px 按钮 */
+  box-sizing: border-box;
+  height: calc(24px + (var(--spacing-0-5) + 1px) * 2);
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  line-height: 1;
+}
+.req-status-line > .ds-segmented {
+  display: flex;
+  flex-wrap: wrap;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+}
+.req-status-edit {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.req-status-edit:hover:not(:disabled),
+.req-status-edit:active:not(:disabled) {
+  background: transparent;
+  color: var(--color-text);
+}
+.req-status-edit:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.req-status-value {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: inherit;
+}
+button.req-status-value {
+  cursor: pointer;
+}
+button.req-status-value:hover {
+  background: transparent;
+  color: var(--color-accent, var(--color-text));
+}
+.req-col-status {
+  width: 1%;
+  white-space: nowrap;
+}
+.status-manage-modal {
+  width: min(440px, calc(100vw - 48px));
+}
+.status-manage-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.status-manage-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  transition: transform var(--motion-duration-normal) var(--motion-ease);
+}
+.status-manage-row > .ui-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.status-manage-row.is-dragging {
+  position: relative;
+  z-index: 1;
+}
+.status-manage-grip {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+.status-manage-grip::before {
+  content: "";
+  width: 6px;
+  height: 18px;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--color-text-tertiary) 0 3px,
+    transparent 3px 6px
+  );
+}
+.status-manage-grip.is-spacer {
+  cursor: default;
+}
+.status-manage-grip.is-spacer::before {
+  display: none;
+}
+.status-manage-grip:hover,
+.status-manage-grip:active:not(.is-spacer) {
+  background: transparent;
+  cursor: grab;
+}
+.status-manage-grip:active:not(.is-spacer) {
+  cursor: grabbing;
+}
+.status-manage-create {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: var(--spacing-3);
+}
+.status-manage-create > .ui-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 
 /* 列表：单一容器 + 分隔行，展开内容内嵌在行内 */
 .req-table-wrap {

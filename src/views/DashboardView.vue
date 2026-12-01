@@ -16,6 +16,8 @@ import { useRouter } from "vue-router";
 import { t } from "../i18n";
 import AddWorkspaceModal from "../components/dashboard/AddWorkspaceModal.vue";
 import FolderCleanupDialog from "../components/dashboard/FolderCleanupDialog.vue";
+import StatusManageDialog from "../components/dashboard/StatusManageDialog.vue";
+import ContextMenu, { type ContextMenuItem } from "../components/ui/ContextMenu.vue";
 import DeleteProjectDialog, {
   type DeleteWorkspaceChoice,
 } from "../components/dashboard/DeleteProjectDialog.vue";
@@ -42,9 +44,21 @@ import {
   buildHomeProject,
   homeWorkerItems,
   matchesHomeFilter,
-  type HomeFilter,
+  orderHomeProjects,
   type HomeProject,
 } from "./dashboard/project-home";
+import {
+  addRequirementStatus,
+  assignRequirementStatus,
+  removeRequirementStatus,
+  renameRequirementStatus,
+  reorderRequirementStatuses,
+  saveRequirementStatuses,
+  sharedRequirementStatuses,
+  statusIsLocked,
+  type RequirementStatus,
+  type RequirementStatusState,
+} from "./dashboard/requirement-statuses";
 import {
   addRequirementCategory,
   assignRequirementTags,
@@ -85,7 +99,10 @@ const error = ref("");
 const workspaceProjectId = ref("");
 const showWorkspacePicker = ref(false);
 const showCleanup = ref(false);
-const filter = ref<HomeFilter>("all");
+const filter = ref("all");
+const statuses = sharedRequirementStatuses();
+const showStatuses = ref(false);
+const statusMenu = ref<{ x: number; y: number; projectId: string; statusId: string | null } | null>(null);
 const query = ref("");
 const categories = sharedRequirementCategories();
 const categoryFilter = ref<string[]>([]);
@@ -105,16 +122,21 @@ const rows = computed(() => {
   const data = store.data;
   if (!data) return [];
   const index = buildHomeIndex(data, store.runStates);
-  return data.projects.map((project) =>
-    buildHomeProject(project, data, store.runStates, Date.now(), index),
-  );
+  const assignments = statuses.value.assignments;
+  return data.projects.map((project) => ({
+    ...buildHomeProject(project, data, store.runStates, Date.now(), index),
+    statusId: assignments[project.id] ?? null,
+  }));
 });
 
 const visibleRows = computed(() =>
-  rows.value.filter((row) => {
-    if (!matchesHomeFilter(row, filter.value, query.value)) return false;
-    return projectMatchesTags(categories.value.assignments[row.id], categoryFilter.value);
-  }),
+  orderHomeProjects(
+    rows.value.filter((row) => {
+      if (!matchesHomeFilter(row, filter.value, query.value)) return false;
+      return projectMatchesTags(categories.value.assignments[row.id], categoryFilter.value);
+    }),
+    filter.value,
+  ),
 );
 const categoryTabs = computed(() => categories.value.categories);
 const saveLabel = computed(() => {
@@ -133,14 +155,94 @@ const showAppBarActions = useAppBarActions();
 const activeRows = computed(() => rows.value.filter((row) => !row.archived));
 const archivedCount = computed(() => rows.value.length - activeRows.value.length);
 const runningCount = computed(() => activeRows.value.filter((row) => row.filters.includes("running")).length);
-const homeTabs = computed(() => [
-  { id: "all", label: t("dashboard.tab.all"), count: activeRows.value.length },
-  { id: "running", label: t("dashboard.tab.running"), count: runningCount.value },
-  { id: "archived", label: t("dashboard.tab.archived"), count: archivedCount.value },
-]);
 
-function setFilter(next: HomeFilter) {
+function statusName(item: RequirementStatus): string {
+  if (item.kind === "all") return t("dashboard.tab.all");
+  if (item.kind === "running") return t("dashboard.tab.running");
+  if (item.kind === "archived") return t("dashboard.tab.archived");
+  return item.name || t(`dashboard.status.${item.id}`);
+}
+
+function statusCount(id: string): number {
+  if (id === "all") return activeRows.value.length;
+  if (id === "running") return runningCount.value;
+  if (id === "archived") return archivedCount.value;
+  return activeRows.value.filter((row) => row.statusId === id).length;
+}
+
+const homeTabs = computed(() =>
+  statuses.value.items.map((item) => ({
+    id: item.id,
+    label: statusName(item),
+    count: statusCount(item.id),
+  })),
+);
+const statusEditorItems = computed(() =>
+  statuses.value.items.map((item) => ({
+    id: item.id,
+    name: statusName(item),
+    locked: statusIsLocked(item),
+    fixed: item.kind === "all",
+  })),
+);
+const statusMenuItems = computed<ContextMenuItem[]>(() => {
+  const current = statusMenu.value?.statusId ?? null;
+  return [
+    { id: "none", label: t("dashboard.status.none"), checked: !current },
+    ...statuses.value.items
+      .filter((item) => !statusIsLocked(item))
+      .map((item) => ({ id: item.id, label: statusName(item), checked: item.id === current })),
+  ];
+});
+
+watch(homeTabs, (tabs) => {
+  if (!tabs.some((tab) => tab.id === filter.value)) filter.value = "all";
+});
+
+function setFilter(next: string) {
   filter.value = next;
+}
+
+function persistStatuses(next: RequirementStatusState) {
+  statuses.value = next;
+  saveRequirementStatuses(localStorage, next);
+}
+
+function statusTaken(id: string, name: string): boolean {
+  const trimmed = name.trim();
+  return statuses.value.items.some((item) => item.id !== id && statusName(item) === trimmed);
+}
+
+function renameStatus(id: string, name: string) {
+  const trimmed = name.trim();
+  if (!trimmed || statusTaken(id, trimmed)) return;
+  persistStatuses(renameRequirementStatus(statuses.value, id, trimmed));
+}
+
+function createStatus(name: string) {
+  const trimmed = name.trim();
+  if (!trimmed || statusTaken("", trimmed)) return;
+  persistStatuses(addRequirementStatus(statuses.value, trimmed, crypto.randomUUID()));
+}
+
+function rowStatusLabel(row: HomeProject): string {
+  if (row.archived) return t("dashboard.tab.archived");
+  const assigned = statuses.value.items.find((item) => item.id === row.statusId);
+  if (assigned) return statusName(assigned);
+  if (row.filters.includes("running")) return t("dashboard.tab.running");
+  return "—";
+}
+
+function openStatusMenu(row: HomeProject, event: MouseEvent) {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  statusMenu.value = { x: rect.left, y: rect.bottom + 4, projectId: row.id, statusId: row.statusId };
+}
+
+function onStatusPick(id: string) {
+  const projectId = statusMenu.value?.projectId;
+  statusMenu.value = null;
+  if (!projectId) return;
+  persistStatuses(assignRequirementStatus(statuses.value, projectId, id === "none" ? null : id));
 }
 
 function persistCategories(next: RequirementCategoryState) {
@@ -425,6 +527,7 @@ const runShellStyle = computed(() => {
       @layout="onRunLayout"
       @rail="onRunRail"
       @pane="runPane = $event"
+      @edit-statuses="showStatuses = true"
     />
     <template v-else-if="!hasProjects">
       <div v-if="error" class="error-card">{{ error }}</div>
@@ -470,8 +573,11 @@ const runShellStyle = computed(() => {
           </div>
           <div class="page-toolbar">
             <div class="page-toolbar-group">
-              <span class="req-mode-label">{{ t("dashboard.statusLabel") }}</span>
-              <SegmentedTabs v-model="filter" :label="t('dashboard.filterLabel')" :items="homeTabs" />
+              <div class="req-status-line">
+                <span class="req-mode-label">{{ t("dashboard.statusLabel") }}</span>
+                <SegmentedTabs v-model="filter" :label="t('dashboard.filterLabel')" :items="homeTabs" />
+                <button type="button" class="req-status-edit" @click="showStatuses = true">{{ t("dashboard.status.edit") }}</button>
+              </div>
             </div>
             <label class="ds-search req-search">
               <Search :size="14" />
@@ -515,6 +621,7 @@ const runShellStyle = computed(() => {
           <thead>
             <tr>
               <th class="req-col-name">{{ t("dashboard.col.name") }}</th>
+              <th class="req-col-status">{{ t("dashboard.col.status") }}</th>
               <th class="req-col-fluid">{{ t("dashboard.col.tags") }}</th>
               <th class="req-col-fluid">{{ t("dashboard.col.projects") }}</th>
               <th class="req-col-agents">{{ t("dashboard.col.workers") }}</th>
@@ -551,6 +658,16 @@ const runShellStyle = computed(() => {
                   <span v-if="row.archived" class="ds-badge">{{ t("dashboard.archivedBadge") }}</span>
                 </div>
                 <p v-if="row.note.trim()" class="req-note">{{ row.note }}</p>
+              </td>
+              <td class="req-col-status" @click.stop>
+                <span v-if="row.archived" class="req-status-value">{{ rowStatusLabel(row) }}</span>
+                <button
+                  v-else
+                  type="button"
+                  class="req-status-value"
+                  :aria-label="t('dashboard.status.pick')"
+                  @click="openStatusMenu(row, $event)"
+                >{{ rowStatusLabel(row) }}</button>
               </td>
               <td class="req-col-fluid">
                 <OverflowSummary
@@ -738,6 +855,26 @@ const runShellStyle = computed(() => {
         </div>
       </form>
     </UiModal>
+
+    <StatusManageDialog
+      v-if="showStatuses"
+      :items="statusEditorItems"
+      @close="showStatuses = false"
+      @reorder="(ids) => persistStatuses(reorderRequirementStatuses(statuses, ids))"
+      @rename="renameStatus"
+      @remove="(id) => persistStatuses(removeRequirementStatus(statuses, id))"
+      @create="createStatus"
+    />
+
+    <ContextMenu
+      v-if="statusMenu"
+      :x="statusMenu.x"
+      :y="statusMenu.y"
+      :items="statusMenuItems"
+      fit
+      @select="onStatusPick"
+      @close="statusMenu = null"
+    />
 
     <TagManageDialog
       v-if="showManage"

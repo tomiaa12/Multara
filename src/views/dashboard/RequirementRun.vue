@@ -15,7 +15,7 @@ import InboxToolRail from "../inbox/InboxToolRail.vue";
 import {
   homeWorkerItems,
   matchesHomeFilter,
-  type HomeFilter,
+  orderHomeProjects,
   type HomeProject,
 } from "./project-home";
 import { RUN_RAIL_MAX, RUN_RAIL_MIN, readRunRail, writeRunRail } from "./requirement-home-mode";
@@ -40,6 +40,7 @@ const emit = defineEmits<{
   rail: [width: number];
   /** 列表 / 详情布局模式，外层容器据此只显示一栏 */
   pane: [mode: ListDetailMode];
+  "edit-statuses": [];
 }>();
 
 const store = useAppStore();
@@ -49,7 +50,7 @@ const rail = ref<{ openWorkspaceFile: (workspaceId: string, path: string, startL
 function onReviewFile(file: { workspaceId: string; filePath: string }) {
   rail.value?.openWorkspaceFile(file.workspaceId, file.filePath);
 }
-const filter = ref<HomeFilter>("all");
+const filter = ref("all");
 const query = ref("");
 const selectedId = ref<string | null>(null);
 const viewport = useViewport();
@@ -58,6 +59,7 @@ const railResizable = computed(() => paneMode.value === LIST_DETAIL_MODE.split &
 const chatPanel = ref<{ focus: () => void; insertChip: (context: EditorSelectionContext) => void } | null>(null);
 const pickedWorkspaceId = ref("");
 const menu = ref<{ x: number; y: number; row: HomeProject } | null>(null);
+const statusMenuAt = ref<{ x: number; y: number } | null>(null);
 const railWidth = ref(readRunRail());
 const headEl = ref<HTMLElement | null>(null);
 const createMeasure = ref<HTMLElement | null>(null);
@@ -71,7 +73,10 @@ const modeTabs = computed(() => [
 ]);
 
 const visible = computed(() =>
-  props.rows.filter((row) => matchesHomeFilter(row, filter.value, query.value)),
+  orderHomeProjects(
+    props.rows.filter((row) => matchesHomeFilter(row, filter.value, query.value)),
+    filter.value,
+  ),
 );
 
 const selected = computed(() => props.rows.find((row) => row.id === selectedId.value) ?? null);
@@ -121,6 +126,10 @@ const menuItems = computed<ContextMenuItem[]>(() => {
   ];
 });
 
+watch(() => props.tabs.map((tab) => tab.id).join("|"), () => {
+  if (!props.tabs.some((tab) => tab.id === filter.value)) filter.value = "all";
+});
+
 watch(paneMode, (mode) => emit("pane", mode), { immediate: true });
 // 单栏时不自动补选首项，否则一进页面就跳到详情
 watch([visible, paneMode], ([list, mode]) => {
@@ -140,8 +149,24 @@ async function selectRow(id: string) {
   if (!viewport.touch.value) chatPanel.value?.focus();
 }
 
+const statusMenuItems = computed<ContextMenuItem[]>(() => [
+  { id: "edit", label: t("dashboard.status.edit") },
+]);
+
+function onStatusContext(event: MouseEvent) {
+  event.preventDefault();
+  menu.value = null;
+  statusMenuAt.value = { x: event.clientX, y: event.clientY };
+}
+
+function onStatusMenu(id: string) {
+  statusMenuAt.value = null;
+  if (id === "edit") emit("edit-statuses");
+}
+
 function onRowContext(row: HomeProject, event: MouseEvent) {
   event.preventDefault();
+  statusMenuAt.value = null;
   selectedId.value = row.id;
   menu.value = { x: event.clientX, y: event.clientY, row };
 }
@@ -253,7 +278,9 @@ onBeforeUnmount(() => {
             @update:model-value="emit('switch-mode', $event)"
           />
         </div>
-        <SegmentedTabs v-model="filter" :label="t('dashboard.filterLabel')" :items="tabs" />
+        <div class="req-status-line" @contextmenu="onStatusContext">
+          <SegmentedTabs v-model="filter" :label="t('dashboard.filterLabel')" :items="tabs" />
+        </div>
         <label class="ds-search">
           <Search :size="14" />
           <UiInput v-model="query" type="search" :placeholder="t('dashboard.search')" />
@@ -335,6 +362,15 @@ onBeforeUnmount(() => {
     />
   </KeepAlive>
 
+  <ContextMenu
+    v-if="statusMenuAt"
+    :x="statusMenuAt.x"
+    :y="statusMenuAt.y"
+    :items="statusMenuItems"
+    fit
+    @select="onStatusMenu"
+    @close="statusMenuAt = null"
+  />
   <ContextMenu
     v-if="menu"
     :x="menu.x"

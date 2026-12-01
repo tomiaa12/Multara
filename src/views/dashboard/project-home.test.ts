@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BootstrapData, Project, RunEvent } from "../../domain/types";
-import { buildHomeProject } from "./project-home";
+import { buildHomeProject, matchesHomeFilter, orderHomeProjects, type HomeProject } from "./project-home";
 
 function baseData(overrides: Partial<BootstrapData> = {}): BootstrapData {
   return {
@@ -380,5 +380,61 @@ describe("buildHomeProject workers", () => {
       ],
     });
     expect(buildHomeProject(project, data, {}).unreadCount).toBe(8);
+  });
+});
+
+describe("orderHomeProjects", () => {
+  const rows = [
+    { id: "early", archivedAt: "2026-01-01T00:00:00Z" },
+    { id: "missing", archivedAt: null },
+    { id: "late", archivedAt: "2026-03-01T00:00:00Z" },
+  ];
+
+  it("已归档按归档时间倒序，没有时间的排在后面", () => {
+    expect(orderHomeProjects(rows, "archived").map((row) => row.id)).toEqual(["late", "early", "missing"]);
+  });
+
+  it("其他筛选保持原顺序", () => {
+    expect(orderHomeProjects(rows, "all")).toBe(rows);
+  });
+});
+
+function homeRow(patch: Partial<HomeProject>): HomeProject {
+  return {
+    id: "p",
+    name: "",
+    note: "",
+    workspaces: [],
+    pill: "ready",
+    pillText: "",
+    archived: false,
+    archivedAt: null,
+    statusId: null,
+    filters: [],
+    meta: "",
+    workingMeta: "",
+    workerSentence: "",
+    workerParts: [],
+    idleLine: "",
+    activityLabel: "",
+    workers: [],
+    sessionIds: [],
+    unreadCount: 0,
+    gitCount: 0,
+    folderCount: 0,
+    searchText: "",
+    ...patch,
+  };
+}
+
+describe("matchesHomeFilter", () => {
+  it("自定义阶段只留下指定了该状态、且未归档的需求", () => {
+    const developing = homeRow({ statusId: "developing" });
+    const other = homeRow({ statusId: "testing" });
+    const archived = homeRow({ statusId: "developing", archived: true });
+    expect(matchesHomeFilter(developing, "developing", "")).toBe(true);
+    expect(matchesHomeFilter(other, "developing", "")).toBe(false);
+    expect(matchesHomeFilter(archived, "developing", "")).toBe(false);
+    expect(matchesHomeFilter(archived, "archived", "")).toBe(true);
   });
 });

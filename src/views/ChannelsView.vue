@@ -202,24 +202,26 @@ function edit(item?: ChannelInstallation) {
   showForm.value = true;
 }
 
-function choosePlatform(type: ChannelType) {
-  if (form.channelType !== type) {
+function choosePlatform(entry: { type: ChannelType; personal: boolean }) {
+  const mode = entry.personal ? "personal" : "app";
+  if (form.channelType !== entry.type || form.feishuMode !== mode) {
     form.appId = "";
     form.appSecret = "";
     form.appToken = "";
-    form.name = channelSourceLabel(type);
+    form.name = pickerTitle(entry);
     weixin.sessionId = "";
     weixin.imageUrl = "";
     weixin.status = "";
     weixin.code = "";
     weixinPoll += 1;
-    form.feishuMode = "app";
+    form.feishuMode = mode;
     clearPersonal();
   } else if (!form.name.trim()) {
-    form.name = channelSourceLabel(type);
+    form.name = pickerTitle(entry);
   }
-  form.channelType = type;
-  if (!form.id) form.groupEnabled = type === "qq";
+  form.channelType = entry.type;
+  form.feishuMode = mode;
+  if (!form.id) form.groupEnabled = entry.type === "qq";
   error.value = "";
   step.value = "form";
 }
@@ -429,7 +431,23 @@ function wait(ms: number, token: number) {
   }).then(() => token === personalPoll);
 }
 
-const pickerPlatforms: ChannelType[] = ["feishu", "slack", "dingtalk", "wecom", "telegram", "weixin", "qq"];
+function pickerTitle(entry: { type: ChannelType; personal: boolean }) {
+  if (!entry.personal) return channelSourceLabel(entry.type);
+  return t(entry.type === "lark" ? "channels.larkPersonal" : "channels.feishuPersonal");
+}
+
+const pickerPlatforms: Array<{ key: string; type: ChannelType; personal: boolean }> = [
+  { key: "feishu", type: "feishu", personal: false },
+  { key: "feishu-personal", type: "feishu", personal: true },
+  { key: "lark", type: "lark", personal: false },
+  { key: "lark-personal", type: "lark", personal: true },
+  { key: "slack", type: "slack", personal: false },
+  { key: "dingtalk", type: "dingtalk", personal: false },
+  { key: "wecom", type: "wecom", personal: false },
+  { key: "telegram", type: "telegram", personal: false },
+  { key: "weixin", type: "weixin", personal: false },
+  { key: "qq", type: "qq", personal: false },
+];
 
 const credential = computed(() => {
   switch (form.channelType) {
@@ -511,6 +529,13 @@ const credential = computed(() => {
         hint: t("channels.setupHint"),
       };
   }
+});
+const setupHint = computed(() => {
+  if (personalFeishu.value) {
+    return t(form.channelType === "lark" ? "channels.setupHintPersonalLark" : "channels.setupHintPersonal");
+  }
+  if (form.channelType === "lark") return t("channels.setupHintLark");
+  return credential.value.hint;
 });
 
 async function startPersonal() {
@@ -774,39 +799,27 @@ function projectOptions() {
               @click="step = 'pick'"
             >{{ t("common.back") }}</UiButton>
             <ChannelMark v-else-if="step === 'form'" :type="form.channelType" />
-            {{ step === "pick" ? t("channels.add") : form.id ? t("channels.edit") : channelSourceLabel(form.channelType) }}
+            {{ step === "pick" ? t("channels.add") : form.id ? t("channels.edit") : pickerTitle({ type: form.channelType, personal: personalFeishu }) }}
           </h2>
           <UiButton variant="ghost" size="icon" :tip="t('common.close')" @click="showForm = false"><X :size="16" /></UiButton>
         </header>
         <div v-if="step === 'pick'" class="channel-picker" role="listbox" :aria-label="t('channels.platform')">
           <button
-            v-for="type in pickerPlatforms"
-            :key="type"
+            v-for="entry in pickerPlatforms"
+            :key="entry.key"
             type="button"
             class="channel-picker-row"
-            @click="choosePlatform(type)"
+            @click="choosePlatform(entry)"
           >
-            <span class="channel-picker-icon"><ChannelMark :type="type" /></span>
+            <span class="channel-picker-icon"><ChannelMark :type="entry.type" /></span>
             <span class="channel-picker-copy">
-              <span class="channel-picker-title">{{ channelSourceLabel(type) }}</span>
-              <span class="channel-picker-desc">{{ t(`channels.desc.${type}`) }}</span>
+              <span class="channel-picker-title">{{ pickerTitle(entry) }}</span>
+              <span class="channel-picker-desc">{{ t(entry.personal ? (entry.type === "lark" ? "channels.desc.larkPersonal" : "channels.desc.feishuPersonal") : `channels.desc.${entry.type}`) }}</span>
             </span>
           </button>
         </div>
         <div v-else class="channel-dialog-body">
           <label>{{ t("channels.name") }}<UiInput v-model="form.name" required :placeholder="t('channels.namePlaceholder')" /></label>
-          <label v-if="form.channelType === 'feishu' || form.channelType === 'lark'">
-            {{ t("channels.region") }}
-            <UiSelect v-model="form.channelType" :options="[{ value: 'feishu', label: t('channels.feishu') }, { value: 'lark', label: 'Lark' }]" @update:model-value="clearPersonal()" />
-          </label>
-          <label v-if="(form.channelType === 'feishu' || form.channelType === 'lark') && !form.id">
-            {{ t("channels.feishuMode") }}
-            <UiSelect
-              v-model="form.feishuMode"
-              :options="[{ value: 'app', label: t('channels.feishuApp') }, { value: 'personal', label: t('channels.feishuPersonal') }]"
-              @update:model-value="clearPersonal()"
-            />
-          </label>
           <p class="channel-hint">{{ t("channels.userTargetHint") }}</p>
           <label v-if="credential.showId && !personalFeishu">
             {{ credential.idLabel }}
@@ -816,11 +829,11 @@ function projectOptions() {
             {{ credential.secretLabel }}
             <UiInput v-model="form.appSecret" type="password" :placeholder="form.id && !form.appSecret ? t('channels.secretUnchanged') : credential.secretPlaceholder" />
           </label>
-          <p class="channel-hint">{{ personalFeishu ? t("channels.setupHintPersonal") : credential.hint }}</p>
+          <p class="channel-hint">{{ setupHint }}</p>
           <div v-if="personalFeishu" class="weixin-login">
             <UiButton type="button" :disabled="busy || !form.name.trim()" @click="startPersonal">{{ t("channels.personalScan") }}</UiButton>
             <div v-if="personal.qrSvg" class="personal-qr" v-html="personal.qrSvg" />
-            <p v-if="personal.status === 'pending'">{{ t("channels.personalWaiting") }}</p>
+            <p v-if="personal.status === 'pending'">{{ t(form.channelType === "lark" ? "channels.personalWaitingLark" : "channels.personalWaiting") }}</p>
             <p v-if="personal.status === 'expired'">{{ t("channels.personalExpired") }}</p>
             <p v-if="personal.status === 'denied'">{{ t("channels.personalDenied") }}</p>
           </div>

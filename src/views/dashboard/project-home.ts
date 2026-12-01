@@ -33,6 +33,10 @@ export interface HomeProject {
   pill: HomePill;
   pillText: string;
   archived: boolean;
+  /** 归档时间；未归档为空。已归档列表按它倒序。 */
+  archivedAt: string | null;
+  /** 用户指定的阶段；工作中、已归档不存在这里。 */
+  statusId: string | null;
   filters: Exclude<HomeFilter, "all" | "archived">[];
   meta: string;
   workingMeta: string;
@@ -340,6 +344,8 @@ export function buildHomeProject(
     pill,
     pillText: pill === "running" ? t("projectHome.pillRunning") : "",
     archived: Boolean(project.archivedAt),
+    archivedAt: project.archivedAt || null,
+    statusId: null,
     filters,
     meta: t("projectHome.metaProjects", {
       n: workspaces.length,
@@ -359,13 +365,30 @@ export function buildHomeProject(
   };
 }
 
-export function matchesHomeFilter(project: HomeProject, filter: HomeFilter, query: string): boolean {
-  // 已归档的需求只在「已归档」里出现，其他筛选（含「全部」）都排除。
+function archiveTime(value: string | null | undefined): number {
+  const time = Date.parse(value ?? "");
+  return Number.isFinite(time) ? time : 0;
+}
+
+/** 「已归档」按归档时间倒序；其他筛选保持后端的最近打开顺序。 */
+export function orderHomeProjects<T extends { archivedAt?: string | null }>(
+  rows: T[],
+  filter: string,
+): T[] {
+  if (filter !== "archived") return rows;
+  return [...rows].sort((a, b) => archiveTime(b.archivedAt) - archiveTime(a.archivedAt));
+}
+
+export function matchesHomeFilter(project: HomeProject, filter: string, query: string): boolean {
+  // 已归档的需求只在「已归档」里出现。自定义阶段按用户指定的状态筛。
   if (filter === "archived") {
     if (!project.archived) return false;
-  } else {
-    if (project.archived) return false;
-    if (filter !== "all" && !project.filters.includes(filter)) return false;
+  } else if (project.archived) {
+    return false;
+  } else if (filter === "running") {
+    if (!project.filters.includes("running")) return false;
+  } else if (filter !== "all" && project.statusId !== filter) {
+    return false;
   }
   const needle = query.trim().toLowerCase();
   return !needle || project.searchText.includes(needle);
