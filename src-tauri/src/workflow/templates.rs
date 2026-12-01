@@ -60,7 +60,9 @@ fn localize_opt(text: &Option<String>) -> Option<String> {
 }
 
 fn localize_config_string(config: &mut Value, key: &str) {
-    let Some(Value::String(text)) = config.get(key).cloned() else { return };
+    let Some(Value::String(text)) = config.get(key).cloned() else {
+        return;
+    };
     if text.trim().is_empty() {
         return;
     }
@@ -119,12 +121,19 @@ pub fn node_templates(db: &Connection) -> Result<Vec<NodeTemplate>, String> {
         .map_err(|error| error.to_string())?;
     let rows = statement
         .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
         })
         .map_err(|error| error.to_string())?;
     for row in rows {
         let (id, name, description, raw) = row.map_err(|error| error.to_string())?;
-        let Ok(body) = serde_json::from_str::<Value>(&raw) else { continue };
+        let Ok(body) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
         let nodes: Vec<NodeDef> = serde_json::from_value(body["nodes"].clone()).unwrap_or_default();
         let edges: Vec<EdgeDef> = serde_json::from_value(body["edges"].clone()).unwrap_or_default();
         if nodes.is_empty() {
@@ -144,7 +153,13 @@ pub fn node_templates(db: &Connection) -> Result<Vec<NodeTemplate>, String> {
     Ok(items)
 }
 
-pub fn save_user_template(db: &Connection, name: &str, description: &str, template: &Value, now: &str) -> Result<(), String> {
+pub fn save_user_template(
+    db: &Connection,
+    name: &str,
+    description: &str,
+    template: &Value,
+    now: &str,
+) -> Result<(), String> {
     if name.trim().is_empty() {
         return Err(tr!("模板名称不能为空"));
     }
@@ -183,7 +198,10 @@ pub fn workflow_templates(_db: &Connection) -> Vec<WorkflowTemplateMeta> {
 }
 
 fn find_flow(id: &str) -> Option<FlowTemplate> {
-    flows().into_iter().chain(examples()).find(|flow| flow.id == id)
+    flows()
+        .into_iter()
+        .chain(examples())
+        .find(|flow| flow.id == id)
 }
 
 pub fn workflow_template(id: &str, db: &Connection) -> Result<WorkflowTemplate, String> {
@@ -194,7 +212,11 @@ pub fn workflow_template(id: &str, db: &Connection) -> Result<WorkflowTemplate, 
     fill_agents(&mut definition.nodes, default_agent.as_deref());
     if let Some(agent) = &default_agent {
         let exists: bool = db
-            .query_row("SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)", [&definition.settings.owner_agent_id], |row| row.get(0))
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)",
+                [&definition.settings.owner_agent_id],
+                |row| row.get(0),
+            )
             .unwrap_or(false);
         if !exists {
             definition.settings.owner_agent_id = agent.clone();
@@ -250,9 +272,15 @@ pub fn reset_example_workflows(db: &Connection, now: &str) -> Result<(), String>
         let workflow_id = example_workflow_id(&example.id);
         store::delete_workflow(db, &workflow_id)?;
     }
-    db.execute("DELETE FROM app_settings WHERE key=?1", [INSTALLED_EXAMPLES_KEY])
-        .map_err(|error| error.to_string())?;
-    let _ = db.execute("DELETE FROM app_settings WHERE key='workflowExamplesSeeded'", []);
+    db.execute(
+        "DELETE FROM app_settings WHERE key=?1",
+        [INSTALLED_EXAMPLES_KEY],
+    )
+    .map_err(|error| error.to_string())?;
+    let _ = db.execute(
+        "DELETE FROM app_settings WHERE key='workflowExamplesSeeded'",
+        [],
+    );
     seed_example_workflows(db, now)
 }
 
@@ -321,7 +349,11 @@ fn default_agent(db: &Connection) -> Option<String> {
 fn fill_agents(nodes: &mut [NodeDef], agent: Option<&str>) {
     let Some(agent) = agent else { return };
     for node in nodes.iter_mut().filter(|node| node.kind == NodeKind::Agent) {
-        if node.config["target"]["id"].as_str().unwrap_or("").is_empty() {
+        if node.config["target"]["id"]
+            .as_str()
+            .unwrap_or("")
+            .is_empty()
+        {
             node.config["target"] = json!({ "type": "agent", "id": agent });
         }
     }
@@ -334,10 +366,22 @@ mod tests {
 
     struct FakeLookup;
     impl Lookup for FakeLookup {
-        fn agent_exists(&self, id: &str) -> bool { id == "coder" || id == "miku" }
-        fn squad_exists(&self, _id: &str) -> bool { false }
-        fn published(&self, _workflow_id: &str, _version: Option<u32>) -> Option<crate::workflow::model::WorkflowDef> { None }
-        fn secret_exists(&self, _name: &str) -> bool { false }
+        fn agent_exists(&self, id: &str) -> bool {
+            id == "coder" || id == "miku"
+        }
+        fn squad_exists(&self, _id: &str) -> bool {
+            false
+        }
+        fn published(
+            &self,
+            _workflow_id: &str,
+            _version: Option<u32>,
+        ) -> Option<crate::workflow::model::WorkflowDef> {
+            None
+        }
+        fn secret_exists(&self, _name: &str) -> bool {
+            false
+        }
     }
 
     #[test]
@@ -396,7 +440,9 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert!(names.iter().any(|name| name.contains("简单") || name.contains("Simple")));
+        assert!(names
+            .iter()
+            .any(|name| name.contains("简单") || name.contains("Simple")));
     }
 
     #[test]
@@ -406,8 +452,11 @@ mod tests {
         crate::database::seed(&db).unwrap();
         // 模拟旧逻辑：只打了标记、库里已有别的工作流、示例没写上
         db.execute("DELETE FROM workflows", []).unwrap();
-        db.execute("DELETE FROM app_settings WHERE key=?1", [INSTALLED_EXAMPLES_KEY])
-            .unwrap();
+        db.execute(
+            "DELETE FROM app_settings WHERE key=?1",
+            [INSTALLED_EXAMPLES_KEY],
+        )
+        .unwrap();
         db.execute(
             "INSERT INTO app_settings (key, value) VALUES ('workflowExamplesSeeded', '1')
              ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -415,25 +464,23 @@ mod tests {
         )
         .unwrap();
         let now = chrono::Utc::now().to_rfc3339();
-        store::create_workflow(
-            &db,
-            "我的流程",
-            "",
-            &WorkflowDef::default(),
-            &now,
-        )
-        .unwrap();
+        store::create_workflow(&db, "我的流程", "", &WorkflowDef::default(), &now).unwrap();
         seed_example_workflows(&db, &now).unwrap();
         let count: u32 = db
             .query_row("SELECT COUNT(*) FROM workflows", [], |row| row.get(0))
             .unwrap();
         assert_eq!(count, 3);
         let exists: bool = db
-            .query_row("SELECT EXISTS(SELECT 1 FROM workflows WHERE id='example.simple')", [], |row| row.get(0))
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM workflows WHERE id='example.simple')",
+                [],
+                |row| row.get(0),
+            )
             .unwrap();
         assert!(exists);
         // 用户删掉示例后不再塞回
-        db.execute("DELETE FROM workflows WHERE id LIKE 'example.%'", []).unwrap();
+        db.execute("DELETE FROM workflows WHERE id LIKE 'example.%'", [])
+            .unwrap();
         seed_example_workflows(&db, &now).unwrap();
         let examples: u32 = db
             .query_row(
@@ -458,7 +505,11 @@ mod tests {
         .unwrap();
         reset_example_workflows(&db, &now).unwrap();
         let name: String = db
-            .query_row("SELECT name FROM workflows WHERE id='example.simple'", [], |row| row.get(0))
+            .query_row(
+                "SELECT name FROM workflows WHERE id='example.simple'",
+                [],
+                |row| row.get(0),
+            )
             .unwrap();
         assert!(name.contains("简单") || name.contains("Simple"), "{name}");
         let count: u32 = db

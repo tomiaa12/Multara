@@ -75,15 +75,22 @@ pub fn list_workflows(db: &Connection) -> Result<Vec<Workflow>, String> {
 
 pub fn linked_task_ids(db: &Connection, id: &str) -> Result<Vec<String>, String> {
     let raw: String = db
-        .query_row("SELECT COALESCE(linked_task_ids, '[]') FROM workflows WHERE id=?1", [id], |row| row.get(0))
+        .query_row(
+            "SELECT COALESCE(linked_task_ids, '[]') FROM workflows WHERE id=?1",
+            [id],
+            |row| row.get(0),
+        )
         .map_err(err)?;
     Ok(serde_json::from_str(&raw).unwrap_or_default())
 }
 
 pub fn set_linked_task_ids(db: &Connection, id: &str, ids: &[String]) -> Result<(), String> {
     let raw = serde_json::to_string(ids).map_err(|error| error.to_string())?;
-    db.execute("UPDATE workflows SET linked_task_ids=?1 WHERE id=?2", params![raw, id])
-        .map_err(err)?;
+    db.execute(
+        "UPDATE workflows SET linked_task_ids=?1 WHERE id=?2",
+        params![raw, id],
+    )
+    .map_err(err)?;
     Ok(())
 }
 
@@ -100,9 +107,11 @@ pub fn workflow(db: &Connection, id: &str) -> Result<Workflow, String> {
 
 pub fn draft(db: &Connection, id: &str) -> Result<WorkflowDef, String> {
     let raw: String = db
-        .query_row("SELECT draft_json FROM workflows WHERE id=?1", [id], |row| {
-            row.get(0)
-        })
+        .query_row(
+            "SELECT draft_json FROM workflows WHERE id=?1",
+            [id],
+            |row| row.get(0),
+        )
         .optional()
         .map_err(err)?
         .ok_or_else(|| tr!("工作流不存在"))?;
@@ -125,9 +134,11 @@ pub fn create_workflow(
     let mut slug = base.clone();
     let mut n = 2;
     while db
-        .query_row("SELECT EXISTS(SELECT 1 FROM workflows WHERE slug=?1)", [&slug], |row| {
-            row.get::<_, bool>(0)
-        })
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM workflows WHERE slug=?1)",
+            [&slug],
+            |row| row.get::<_, bool>(0),
+        )
         .map_err(err)?
     {
         slug = format!("{base}-{n}");
@@ -191,7 +202,10 @@ pub fn save_draft(
         .ok_or_else(|| tr!("工作流不存在"))?;
     if let Some(expected) = expected_updated_at {
         if expected != current {
-            return Err(format!("[conflict] {}", tr!("工作流已在别处修改，请刷新后再保存")));
+            return Err(format!(
+                "[conflict] {}",
+                tr!("工作流已在别处修改，请刷新后再保存")
+            ));
         }
     }
     let raw = serde_json::to_string(def).map_err(|error| error.to_string())?;
@@ -355,7 +369,11 @@ impl Run {
     }
 
     pub fn short_id(&self) -> String {
-        self.id.chars().filter(|c| c.is_ascii_alphanumeric()).take(6).collect()
+        self.id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(6)
+            .collect()
     }
 }
 
@@ -683,12 +701,17 @@ pub fn node_runs(db: &Connection, run_id: &str) -> Result<Vec<NodeRun>, String> 
 }
 
 /// 每个节点的当前节点运行（iteration 最大，其次 attempt 最大）
-pub fn current_node_runs(db: &Connection, run_id: &str) -> Result<HashMap<String, NodeRun>, String> {
+pub fn current_node_runs(
+    db: &Connection,
+    run_id: &str,
+) -> Result<HashMap<String, NodeRun>, String> {
     let mut map: HashMap<String, NodeRun> = HashMap::new();
     for item in node_runs(db, run_id)? {
         let replace = match map.get(&item.node_id) {
             None => true,
-            Some(existing) => (item.iteration, item.attempt) > (existing.iteration, existing.attempt),
+            Some(existing) => {
+                (item.iteration, item.attempt) > (existing.iteration, existing.attempt)
+            }
         };
         if replace {
             map.insert(item.node_id.clone(), item);
@@ -746,7 +769,10 @@ pub fn insert_node_run(db: &Connection, item: NewNodeRun<'_>) -> Result<String, 
 }
 
 pub fn set_node_status(db: &Connection, id: &str, status: &str, now: &str) -> Result<(), String> {
-    let terminal = matches!(status, "succeeded" | "failed" | "skipped" | "cancelled" | "reused");
+    let terminal = matches!(
+        status,
+        "succeeded" | "failed" | "skipped" | "cancelled" | "reused"
+    );
     db.execute(
         "UPDATE workflow_node_runs SET status=?1,
            started_at=CASE WHEN ?1 IN ('running','waiting_human','waiting_children') THEN COALESCE(started_at, ?2) ELSE started_at END,
@@ -758,7 +784,12 @@ pub fn set_node_status(db: &Connection, id: &str, status: &str, now: &str) -> Re
     Ok(())
 }
 
-pub fn set_node_field(db: &Connection, id: &str, column: &str, value: Option<&str>) -> Result<(), String> {
+pub fn set_node_field(
+    db: &Connection,
+    id: &str,
+    column: &str,
+    value: Option<&str>,
+) -> Result<(), String> {
     const ALLOWED: &[&str] = &[
         "inputs_json",
         "fired_ports_json",
@@ -982,7 +1013,12 @@ pub fn insert_run_workspace(
     Ok(())
 }
 
-pub fn set_slot_head(db: &Connection, run_id: &str, slot: &str, head: Option<&str>) -> Result<(), String> {
+pub fn set_slot_head(
+    db: &Connection,
+    run_id: &str,
+    slot: &str,
+    head: Option<&str>,
+) -> Result<(), String> {
     db.execute(
         "UPDATE workflow_run_workspaces SET head_commit=?1 WHERE run_id=?2 AND slot_key=?3",
         params![head, run_id, slot],
@@ -991,7 +1027,10 @@ pub fn set_slot_head(db: &Connection, run_id: &str, slot: &str, head: Option<&st
     Ok(())
 }
 
-pub fn workspace_path(db: &Connection, workspace_id: &str) -> Result<Option<(String, Option<String>, String)>, String> {
+pub fn workspace_path(
+    db: &Connection,
+    workspace_id: &str,
+) -> Result<Option<(String, Option<String>, String)>, String> {
     db.query_row(
         "SELECT work_path, branch, project_id FROM workspaces WHERE id=?1",
         [workspace_id],
@@ -1096,7 +1135,12 @@ pub fn secret_names(db: &Connection) -> Result<Vec<SecretName>, String> {
     Ok(rows)
 }
 
-pub fn upsert_secret_name(db: &Connection, name: &str, description: &str, now: &str) -> Result<(), String> {
+pub fn upsert_secret_name(
+    db: &Connection,
+    name: &str,
+    description: &str,
+    now: &str,
+) -> Result<(), String> {
     db.execute(
         "INSERT INTO workflow_secrets (name, description, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)
          ON CONFLICT(name) DO UPDATE SET description=excluded.description, updated_at=excluded.updated_at",
@@ -1119,12 +1163,20 @@ pub struct DbLookup<'a>(pub &'a Connection);
 impl super::validate::Lookup for DbLookup<'_> {
     fn agent_exists(&self, id: &str) -> bool {
         self.0
-            .query_row("SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)", [id], |row| row.get(0))
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE id=?1)",
+                [id],
+                |row| row.get(0),
+            )
             .unwrap_or(false)
     }
     fn squad_exists(&self, id: &str) -> bool {
         self.0
-            .query_row("SELECT EXISTS(SELECT 1 FROM squads WHERE id=?1)", [id], |row| row.get(0))
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM squads WHERE id=?1)",
+                [id],
+                |row| row.get(0),
+            )
             .unwrap_or(false)
     }
     fn published(&self, workflow_id: &str, version: Option<u32>) -> Option<WorkflowDef> {
@@ -1136,7 +1188,11 @@ impl super::validate::Lookup for DbLookup<'_> {
     }
     fn secret_exists(&self, name: &str) -> bool {
         self.0
-            .query_row("SELECT EXISTS(SELECT 1 FROM workflow_secrets WHERE name=?1)", [name], |row| row.get(0))
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM workflow_secrets WHERE name=?1)",
+                [name],
+                |row| row.get(0),
+            )
             .unwrap_or(false)
     }
 }

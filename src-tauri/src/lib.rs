@@ -41,9 +41,9 @@ pub mod models;
 pub mod native_pick;
 pub mod net;
 pub mod ops;
-pub mod portable;
 pub mod plan;
 pub mod plan_prompts;
+pub mod portable;
 pub mod process;
 pub mod project_skills;
 pub mod protocol;
@@ -60,9 +60,9 @@ pub mod session_ctl;
 pub mod session_export;
 pub mod snapshot;
 pub mod snapshot_db;
-pub mod terminal;
 pub mod surface_cli;
 pub mod surface_ctl;
+pub mod terminal;
 pub mod terminal_cli;
 pub mod terminal_ctl;
 pub mod text_search;
@@ -76,58 +76,55 @@ pub mod workspace;
 mod macos_menu;
 
 #[cfg(windows)]
+mod win_resize;
+#[cfg(windows)]
 pub mod win_shutdown;
 #[cfg(windows)]
 mod win_taskbar_icon;
-#[cfg(windows)]
-mod win_resize;
 
 use channel::feishu_send::{list_feishu_contacts, resend_feishu_send};
 use commands::{
-    add_workspace, agent_system_context, archive_inbox_item, authorize_mcp, bootstrap,
-    check_git_executable, collect_source_files, collect_workspace_typings, compact_chat_session,
-    configure_runtime, convert_prompt_to_skill, create_chat_session, create_project, create_skill,
-    create_task, create_workspace_directory, create_workspace_file, delete_agent,
-    delete_automation, delete_custom_runtime, delete_file_baseline, delete_inbox_item, delete_mcp,
-    delete_project, delete_skill, delete_snapshots_from, delete_squad, delete_task,
-    delete_workspace_entry, detach_workspace, detect_runtimes, dictation_environment,
-    export_catalog, import_catalog,
-    fork_chat_session, generate_branch_name, generate_chat_session_title,
-    generate_git_commit_message, generate_skill, get_custom_runtime, get_mcp, get_mcp_inputs,
-    get_mcp_json, get_run_statistics, get_snapshot_content, get_turn_snapshots,
-    git_abort_workspace_merge, git_blame_file, git_blame_line, git_commit_files,
-    git_commit_multiple, git_commit_workspace, git_compare_refs_workspace, git_discard_files,
-    git_fetch_workspace, git_graph_commit_action, git_head_file, git_index_file, git_log_workspace,
-    git_merge_workspace_branch, git_pull_workspace, git_push_workspace,
-    git_rename_workspace_branch, git_repair_worktree_runtime, git_revision_file,
-    git_set_branch_upstream, git_stage_contents, git_stage_files, git_stage_repository,
-    git_switch_workspace_branch, git_sync_workspace, import_skill_from_folder,
-    import_skill_from_url, install_mcp, list_active_runs, list_agent_memory, list_agent_runs, list_agents_and_squads,
-    list_automation_runs, list_chat_messages, list_external_directory, list_mcp_tool_cache,
-    list_message_queue,
+    acknowledge_task_review, add_workspace, agent_system_context, archive_inbox_item,
+    authorize_mcp, bootstrap, check_git_executable, checkout_gaps, collect_source_files,
+    collect_workspace_typings, compact_chat_session, configure_runtime, convert_prompt_to_skill,
+    create_chat_session, create_project, create_skill, create_task, create_workspace_directory,
+    create_workspace_file, delete_agent, delete_automation, delete_custom_runtime,
+    delete_file_baseline, delete_inbox_item, delete_mcp, delete_project, delete_skill,
+    delete_snapshots_from, delete_squad, delete_task, delete_workspace_entry, detach_workspace,
+    detect_runtimes, dictation_environment, export_catalog, fork_chat_session,
+    generate_branch_name, generate_chat_session_title, generate_git_commit_message, generate_skill,
+    get_custom_runtime, get_mcp, get_mcp_inputs, get_mcp_json, get_run_statistics,
+    get_snapshot_content, get_turn_snapshots, git_abort_workspace_merge, git_blame_file,
+    git_blame_line, git_commit_files, git_commit_multiple, git_commit_workspace,
+    git_compare_refs_workspace, git_discard_files, git_fetch_workspace, git_graph_commit_action,
+    git_head_file, git_index_file, git_log_workspace, git_merge_workspace_branch,
+    git_pull_workspace, git_push_workspace, git_rename_workspace_branch,
+    git_repair_worktree_runtime, git_revision_file, git_set_branch_upstream, git_stage_contents,
+    git_stage_files, git_stage_repository, git_switch_workspace_branch, git_sync_workspace,
+    import_catalog, import_skill_from_folder, import_skill_from_url, install_mcp, list_active_runs,
+    list_agent_memory, list_agent_runs, list_agents_and_squads, list_automation_runs,
+    list_chat_messages, list_external_directory, list_mcp_tool_cache, list_message_queue,
     list_project_git_status, list_projects_and_workspaces, list_prompt_files,
-    checkout_gaps, workspace_directory_sizes,
     list_quick_open_files, list_resource_sources, list_runtime_models, list_runtimes,
     list_skill_directory, list_task_inbox_surfaces, list_task_runs, list_webhook_deliveries,
     list_workspace_directory, list_workspace_tree, load_active_diff_data, load_attachment_preview,
     load_session_diff_data, mark_inbox_all_read, mark_inbox_read, mark_inbox_unread,
     open_external_url, open_message_attachment, plan_action, probe_mcp, probe_runtime_command,
-    read_agent_memory, read_external_file, read_session_scratch_file, read_skill_file, read_workspace_file, receive_automation_webhook,
-    rename_workspace_entry, resolve_permission, reveal_resource, reveal_workspace_path,
-    run_automation, save_agent, save_automation, save_custom_runtime, save_file_baseline, save_mcp,
-    save_message_queue,
-    save_mcp_inputs, save_pasted_attachment, save_settings, save_squad, scan_resources,
-    scan_workspace_candidates, schedule_mcp_tools_refresh, search_catalog, search_workspace,
-    send_message, set_automation_enabled, set_mcp_enabled, set_message_feedback,
-    set_project_archived, set_session_default_mode, set_skill_enabled, sign_out_mcp,
-    sync_app_locale,
-    skill_file_count, stop_run, terminal_clipboard_text, terminal_close, terminal_command_names,
-    terminal_free_port, terminal_list_open, terminal_open, terminal_profiles, terminal_publish, terminal_read_screen, terminal_resize,
-    terminal_resolve_paths, terminal_services, terminal_write, test_runtime_connection,
-    transfer_resource, trigger_automation_event, truncate_session_from_message,
-    update_chat_session_target, update_chat_session_title, update_chunk_state, update_project,
-    acknowledge_task_review, update_task, update_task_meta, update_task_status, upsert_inbox_item,
-    write_agent_memory, write_skill_file,
+    read_agent_memory, read_external_file, read_session_scratch_file, read_skill_file,
+    read_workspace_file, receive_automation_webhook, rename_workspace_entry, resolve_permission,
+    reveal_resource, reveal_workspace_path, run_automation, save_agent, save_automation,
+    save_custom_runtime, save_file_baseline, save_mcp, save_mcp_inputs, save_message_queue,
+    save_pasted_attachment, save_settings, save_squad, scan_resources, scan_workspace_candidates,
+    schedule_mcp_tools_refresh, search_catalog, search_workspace, send_message,
+    set_automation_enabled, set_mcp_enabled, set_message_feedback, set_project_archived,
+    set_session_default_mode, set_skill_enabled, sign_out_mcp, skill_file_count, stop_run,
+    sync_app_locale, terminal_clipboard_text, terminal_close, terminal_command_names,
+    terminal_free_port, terminal_list_open, terminal_open, terminal_profiles, terminal_publish,
+    terminal_read_screen, terminal_resize, terminal_resolve_paths, terminal_services,
+    terminal_write, test_runtime_connection, transfer_resource, trigger_automation_event,
+    truncate_session_from_message, update_chat_session_target, update_chat_session_title,
+    update_chunk_state, update_project, update_task, update_task_meta, update_task_status,
+    upsert_inbox_item, workspace_directory_sizes, write_agent_memory, write_skill_file,
     write_workspace_file,
 };
 use std::sync::{
@@ -423,6 +420,8 @@ pub fn run() {
             channel::commands::begin_weixin_login,
             channel::commands::poll_weixin_login,
             channel::commands::submit_weixin_verify_code,
+            channel::commands::begin_feishu_personal,
+            channel::commands::poll_feishu_personal,
             merge_flow::git_merge_preview,
             merge_flow::git_merge_into_branch,
             merge_flow::git_finish_merge_session,

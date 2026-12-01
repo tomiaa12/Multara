@@ -319,7 +319,14 @@ mod tests {
     #[test]
     fn interim_reply_writes_a_message_and_queues_the_leader() {
         let db = seed_assignment();
-        let result = super::reply(&db, "child", "已提交，还在等", "2026-01-01T00:00:01+00:00", false).unwrap();
+        let result = super::reply(
+            &db,
+            "child",
+            "已提交，还在等",
+            "2026-01-01T00:00:01+00:00",
+            false,
+        )
+        .unwrap();
         assert!(result.enqueued);
         assert_eq!(result.leader_agent_id.as_deref(), Some("lead"));
         let audience: String = db
@@ -368,7 +375,8 @@ mod tests {
             [],
         )
         .unwrap();
-        let result = super::reply(&db, "child", "又有进展", "2026-01-01T00:00:02+00:00", false).unwrap();
+        let result =
+            super::reply(&db, "child", "又有进展", "2026-01-01T00:00:02+00:00", false).unwrap();
         assert!(!result.enqueued);
         assert_eq!(result.leader_run_id.as_deref(), Some("queued-lead"));
         let queued: i64 = db
@@ -391,7 +399,14 @@ mod tests {
             [],
         )
         .unwrap();
-        let result = super::reply(&db, "child", "本会话的进展", "2026-01-01T00:00:03+00:00", false).unwrap();
+        let result = super::reply(
+            &db,
+            "child",
+            "本会话的进展",
+            "2026-01-01T00:00:03+00:00",
+            false,
+        )
+        .unwrap();
         assert!(result.enqueued);
         assert_ne!(result.leader_run_id.as_deref(), Some("elsewhere"));
     }
@@ -399,15 +414,21 @@ mod tests {
     #[test]
     fn interim_reply_rejects_a_finished_run() {
         let db = seed_assignment();
-        db.execute("UPDATE agent_runs SET status='completed' WHERE id='child'", [])
-            .unwrap();
-        assert!(super::reply(&db, "child", "晚了", "now", false).unwrap_err().contains("已经结束"));
+        db.execute(
+            "UPDATE agent_runs SET status='completed' WHERE id='child'",
+            [],
+        )
+        .unwrap();
+        assert!(super::reply(&db, "child", "晚了", "now", false)
+            .unwrap_err()
+            .contains("已经结束"));
     }
 
     #[test]
     fn outside_reply_stays_with_the_user_and_does_not_queue_the_leader() {
         let db = seed_assignment();
-        let result = super::reply(&db, "child", "文档已齐", "2026-01-01T00:00:04+00:00", true).unwrap();
+        let result =
+            super::reply(&db, "child", "文档已齐", "2026-01-01T00:00:04+00:00", true).unwrap();
         assert!(!result.enqueued);
         assert!(result.leader_run_id.is_none());
         let audience: String = db

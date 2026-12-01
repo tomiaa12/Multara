@@ -611,7 +611,10 @@ mod tests {
     fn merges_into_existing_mcp_and_restores() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".cursor").join("mcp.json");
-        let bak = dir.path().join(".multara").join(HOME_CURSOR_MCP_BACKUP_NAME);
+        let bak = dir
+            .path()
+            .join(".multara")
+            .join(HOME_CURSOR_MCP_BACKUP_NAME);
         let original = br#"{"mcpServers":{"keep-me":{"command":"echo"}}}"#;
         write_private(&path, original).unwrap();
         write_private(&bak, original).unwrap();
@@ -658,7 +661,10 @@ mod tests {
         let previous = std::env::var_os("HOME");
         std::env::set_var("HOME", home.path());
         let path = home.path().join(".cursor").join("mcp.json");
-        let bak = home.path().join(".multara").join(HOME_CURSOR_MCP_BACKUP_NAME);
+        let bak = home
+            .path()
+            .join(".multara")
+            .join(HOME_CURSOR_MCP_BACKUP_NAME);
         write_private(&path, br#"{"mcpServers":{"injected":{"command":"echo"}}}"#).unwrap();
         assert_eq!(original_project_mcp(&path), None);
         write_private(&bak, br#"{"mcpServers":{"keep":{"command":"true"}}}"#).unwrap();
@@ -696,7 +702,10 @@ mod tests {
     fn restores_missing_mcp_by_deleting() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".cursor").join("mcp.json");
-        let bak = dir.path().join(".multara").join(HOME_CURSOR_MCP_BACKUP_NAME);
+        let bak = dir
+            .path()
+            .join(".multara")
+            .join(HOME_CURSOR_MCP_BACKUP_NAME);
         write_private(&bak, b"").unwrap();
         write_private(
             &path,

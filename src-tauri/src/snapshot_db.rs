@@ -447,7 +447,10 @@ pub fn changed_files_for_message(
     Ok(changed)
 }
 
-pub fn changed_files_for_run(db: &Connection, run_id: &str) -> Result<Vec<(String, String)>, String> {
+pub fn changed_files_for_run(
+    db: &Connection,
+    run_id: &str,
+) -> Result<Vec<(String, String)>, String> {
     let message_id: Option<String> = db
         .query_row(
             "SELECT t.user_message_id FROM agent_runs r

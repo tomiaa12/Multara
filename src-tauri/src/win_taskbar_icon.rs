@@ -27,7 +27,14 @@ unsafe fn set_icons(hwnd: HWND) {
         return;
     }
     let resource = APP_ICON_RESOURCE_ID as *const u16;
-    let small = LoadImageW(module, resource, IMAGE_ICON, ICON_SMALL_PX, ICON_SMALL_PX, 0);
+    let small = LoadImageW(
+        module,
+        resource,
+        IMAGE_ICON,
+        ICON_SMALL_PX,
+        ICON_SMALL_PX,
+        0,
+    );
     let big = LoadImageW(module, resource, IMAGE_ICON, ICON_BIG_PX, ICON_BIG_PX, 0);
     if !small.is_null() {
         SendMessageW(hwnd, WM_SETICON, ICON_SMALL as WPARAM, small as LPARAM);

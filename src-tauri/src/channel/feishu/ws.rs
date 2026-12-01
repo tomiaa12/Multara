@@ -103,7 +103,10 @@ impl WsConn {
     }
 
     pub fn send_close(&mut self) {
-        let _ = self.write_frame(proto::OP_CLOSE, &proto::close_payload(proto::CLOSE_NORMAL, ""));
+        let _ = self.write_frame(
+            proto::OP_CLOSE,
+            &proto::close_payload(proto::CLOSE_NORMAL, ""),
+        );
     }
 
     /// 读下一条完整的二进制消息。控制帧在内部处理（ping 直接回 pong）。
@@ -195,7 +198,11 @@ fn close_message(payload: &[u8]) -> String {
         tr!("对端关闭了长连接（{code}）", code = code)
     } else {
         let detail: String = detail.chars().take(80).collect();
-        tr!("对端关闭了长连接（{code}：{detail}）", code = code, detail = detail)
+        tr!(
+            "对端关闭了长连接（{code}：{detail}）",
+            code = code,
+            detail = detail
+        )
     }
 }
 

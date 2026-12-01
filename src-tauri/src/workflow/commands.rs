@@ -10,8 +10,8 @@ use super::engine::{self, StartRun};
 use super::model::WorkflowDef;
 use super::runtime::{self, with_engine};
 use super::store::{self, DbLookup};
-use super::validate::{self, Diagnostic};
 use super::templates;
+use super::validate::{self, Diagnostic};
 use crate::database::AppState;
 
 fn now() -> String {
@@ -43,7 +43,9 @@ fn summaries(db: &Connection) -> Result<Vec<WorkflowSummary>, String> {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .ok();
-        let node_count = store::draft(db, &workflow.id).map(|def| def.nodes.len()).unwrap_or(0);
+        let node_count = store::draft(db, &workflow.id)
+            .map(|def| def.nodes.len())
+            .unwrap_or(0);
         out.push(WorkflowSummary {
             last_run_status: last.as_ref().map(|item| item.0.clone()),
             last_run_at: last.map(|item| item.1),
@@ -89,7 +91,10 @@ fn detail(db: &Connection, id: &str) -> Result<WorkflowDetail, String> {
 }
 
 #[tauri::command]
-pub fn get_workflow(workflow_id: String, state: State<'_, AppState>) -> Result<WorkflowDetail, String> {
+pub fn get_workflow(
+    workflow_id: String,
+    state: State<'_, AppState>,
+) -> Result<WorkflowDetail, String> {
     let db = state.lock_db()?;
     detail(&db, &workflow_id)
 }
@@ -110,7 +115,13 @@ pub fn create_workflow(
             def
         }
     };
-    store::create_workflow(&db, &name, description.as_deref().unwrap_or(""), &def, &now())
+    store::create_workflow(
+        &db,
+        &name,
+        description.as_deref().unwrap_or(""),
+        &def,
+        &now(),
+    )
 }
 
 #[tauri::command]
@@ -122,11 +133,22 @@ pub fn update_workflow_meta(
     state: State<'_, AppState>,
 ) -> Result<store::Workflow, String> {
     let db = state.lock_db()?;
-    store::update_meta(&db, &workflow_id, &name, &description, icon.as_deref().unwrap_or(""), &now())
+    store::update_meta(
+        &db,
+        &workflow_id,
+        &name,
+        &description,
+        icon.as_deref().unwrap_or(""),
+        &now(),
+    )
 }
 
 #[tauri::command]
-pub fn set_workflow_enabled(workflow_id: String, enabled: bool, state: State<'_, AppState>) -> Result<(), String> {
+pub fn set_workflow_enabled(
+    workflow_id: String,
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     let db = state.lock_db()?;
     store::set_enabled(&db, &workflow_id, enabled, &now())
 }
@@ -147,24 +169,44 @@ pub fn save_workflow_draft(
 ) -> Result<SaveResult, String> {
     let def = parse_def(draft)?;
     let db = state.lock_db()?;
-    let updated_at = store::save_draft(&db, &workflow_id, &def, expected_updated_at.as_deref(), &now())?;
-    Ok(SaveResult { updated_at, diagnostics: validate::validate(&def, &DbLookup(&db)) })
+    let updated_at = store::save_draft(
+        &db,
+        &workflow_id,
+        &def,
+        expected_updated_at.as_deref(),
+        &now(),
+    )?;
+    Ok(SaveResult {
+        updated_at,
+        diagnostics: validate::validate(&def, &DbLookup(&db)),
+    })
 }
 
 #[tauri::command]
-pub fn validate_workflow(draft: Value, state: State<'_, AppState>) -> Result<Vec<Diagnostic>, String> {
+pub fn validate_workflow(
+    draft: Value,
+    state: State<'_, AppState>,
+) -> Result<Vec<Diagnostic>, String> {
     let def = parse_def(draft)?;
     let db = state.lock_db()?;
     Ok(validate::validate(&def, &DbLookup(&db)))
 }
 
 #[tauri::command]
-pub fn publish_workflow(workflow_id: String, note: Option<String>, state: State<'_, AppState>) -> Result<u32, String> {
+pub fn publish_workflow(
+    workflow_id: String,
+    note: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<u32, String> {
     let db = state.lock_db()?;
     let def = store::draft(&db, &workflow_id)?;
     let diagnostics = validate::validate(&def, &DbLookup(&db));
     if validate::has_errors(&diagnostics) {
-        let first = diagnostics.iter().find(|item| item.severity == "error").map(|item| item.message.clone()).unwrap_or_default();
+        let first = diagnostics
+            .iter()
+            .find(|item| item.severity == "error")
+            .map(|item| item.message.clone())
+            .unwrap_or_default();
         return Err(tr!("还有错误没有解决，不能发布：{first}", first = first));
     }
     store::publish(&db, &workflow_id, note.as_deref().unwrap_or(""), &now())
@@ -187,11 +229,20 @@ pub fn delete_workflow(workflow_id: String, state: State<'_, AppState>) -> Resul
 }
 
 #[tauri::command]
-pub fn duplicate_workflow(workflow_id: String, state: State<'_, AppState>) -> Result<store::Workflow, String> {
+pub fn duplicate_workflow(
+    workflow_id: String,
+    state: State<'_, AppState>,
+) -> Result<store::Workflow, String> {
     let db = state.lock_db()?;
     let source = store::workflow(&db, &workflow_id)?;
     let def = store::draft(&db, &workflow_id)?;
-    store::create_workflow(&db, &tr!("{name} 副本", name = source.name), &source.description, &def, &now())
+    store::create_workflow(
+        &db,
+        &tr!("{name} 副本", name = source.name),
+        &source.description,
+        &def,
+        &now(),
+    )
 }
 
 #[derive(Serialize, Deserialize)]
@@ -204,7 +255,11 @@ struct ExportFile {
 }
 
 #[tauri::command]
-pub fn export_workflow(workflow_id: String, path: String, state: State<'_, AppState>) -> Result<(), String> {
+pub fn export_workflow(
+    workflow_id: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     let db = state.lock_db()?;
     let workflow = store::workflow(&db, &workflow_id)?;
     let file = ExportFile {
@@ -218,9 +273,14 @@ pub fn export_workflow(workflow_id: String, path: String, state: State<'_, AppSt
 }
 
 #[tauri::command]
-pub fn import_workflow(path: String, state: State<'_, AppState>) -> Result<store::Workflow, String> {
-    let raw = std::fs::read_to_string(&path).map_err(|error| tr!("读取文件失败：{error}", error = error))?;
-    let file: ExportFile = serde_json::from_str(&raw).map_err(|error| tr!("不是有效的工作流文件：{error}", error = error))?;
+pub fn import_workflow(
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<store::Workflow, String> {
+    let raw = std::fs::read_to_string(&path)
+        .map_err(|error| tr!("读取文件失败：{error}", error = error))?;
+    let file: ExportFile = serde_json::from_str(&raw)
+        .map_err(|error| tr!("不是有效的工作流文件：{error}", error = error))?;
     if !file.format.starts_with("multara-flow/") {
         return Err(tr!("不是有效的工作流文件：{error}", error = file.format));
     }
@@ -231,27 +291,43 @@ pub fn import_workflow(path: String, state: State<'_, AppState>) -> Result<store
 // ---------- 模板 ----------
 
 #[tauri::command]
-pub fn list_node_templates(state: State<'_, AppState>) -> Result<Vec<templates::NodeTemplate>, String> {
+pub fn list_node_templates(
+    state: State<'_, AppState>,
+) -> Result<Vec<templates::NodeTemplate>, String> {
     let db = state.lock_db()?;
     templates::node_templates(&db)
 }
 
 #[tauri::command]
-pub fn save_node_template(name: String, description: String, template: Value, state: State<'_, AppState>) -> Result<Vec<templates::NodeTemplate>, String> {
+pub fn save_node_template(
+    name: String,
+    description: String,
+    template: Value,
+    state: State<'_, AppState>,
+) -> Result<Vec<templates::NodeTemplate>, String> {
     let db = state.lock_db()?;
     templates::save_user_template(&db, &name, &description, &template, &now())?;
     templates::node_templates(&db)
 }
 
 #[tauri::command]
-pub fn delete_node_template(template_id: String, state: State<'_, AppState>) -> Result<Vec<templates::NodeTemplate>, String> {
+pub fn delete_node_template(
+    template_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<templates::NodeTemplate>, String> {
     let db = state.lock_db()?;
-    db.execute("DELETE FROM workflow_node_templates WHERE id=?1", [&template_id]).map_err(|error| error.to_string())?;
+    db.execute(
+        "DELETE FROM workflow_node_templates WHERE id=?1",
+        [&template_id],
+    )
+    .map_err(|error| error.to_string())?;
     templates::node_templates(&db)
 }
 
 #[tauri::command]
-pub fn list_workflow_templates(state: State<'_, AppState>) -> Result<Vec<templates::WorkflowTemplateMeta>, String> {
+pub fn list_workflow_templates(
+    state: State<'_, AppState>,
+) -> Result<Vec<templates::WorkflowTemplateMeta>, String> {
     let db = state.lock_db()?;
     Ok(templates::workflow_templates(&db))
 }
@@ -286,7 +362,11 @@ pub fn workflow_render_preview(
     _is_expression: Option<bool>,
     _sample_inputs: Option<Value>,
 ) -> Result<RenderPreview, String> {
-    Ok(RenderPreview { rendered: Some(source), error: None, variables: json!({}) })
+    Ok(RenderPreview {
+        rendered: Some(source),
+        error: None,
+        variables: json!({}),
+    })
 }
 
 // ---------- 运行 ----------
@@ -304,7 +384,11 @@ pub fn start_workflow_run(
             let def = store::draft(db, &workflow_id)?;
             let diagnostics = validate::validate(&def, &DbLookup(db));
             if validate::has_errors(&diagnostics) {
-                let first = diagnostics.iter().find(|item| item.severity == "error").map(|item| item.message.clone()).unwrap_or_default();
+                let first = diagnostics
+                    .iter()
+                    .find(|item| item.severity == "error")
+                    .map(|item| item.message.clone())
+                    .unwrap_or_default();
                 return Err(tr!("还有错误没有解决，不能运行：{first}", first = first));
             }
             store::snapshot_draft_version(db, &wf.id, &now())?;
@@ -312,17 +396,21 @@ pub fn start_workflow_run(
         } else {
             None
         };
-        let (run_id, acts) = engine::start_run(db, host, StartRun {
-            workflow_id: &workflow_id,
-            version,
-            inputs,
-            source: "manual",
-            trigger_ref: None,
-            parent_node_run_id: None,
-            map_index: None,
-            extra: json!({}),
-            untrusted: false,
-        })?;
+        let (run_id, acts) = engine::start_run(
+            db,
+            host,
+            StartRun {
+                workflow_id: &workflow_id,
+                version,
+                inputs,
+                source: "manual",
+                trigger_ref: None,
+                parent_node_run_id: None,
+                map_index: None,
+                extra: json!({}),
+                untrusted: false,
+            },
+        )?;
         Ok((store::run(db, &run_id)?, acts))
     })
 }
@@ -335,7 +423,12 @@ pub fn list_workflow_runs(
     state: State<'_, AppState>,
 ) -> Result<Vec<store::Run>, String> {
     let db = state.lock_db()?;
-    store::list_runs(&db, workflow_id.as_deref(), status.as_deref(), limit.unwrap_or(100))
+    store::list_runs(
+        &db,
+        workflow_id.as_deref(),
+        status.as_deref(),
+        limit.unwrap_or(100),
+    )
 }
 
 #[derive(Serialize)]
@@ -408,13 +501,20 @@ fn run_usage(db: &Connection, run_id: &str) -> Value {
     };
     let rows = statement
         .query_map([run_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, Option<f64>>(2)?))
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, Option<f64>>(2)?,
+            ))
         })
         .map(|rows| rows.filter_map(Result::ok).collect::<Vec<_>>())
         .unwrap_or_default();
     let mut map = Map::new();
     for (node, runs, ms) in rows {
-        map.insert(node, json!({ "agentRuns": runs, "elapsedMs": ms.unwrap_or(0.0) as i64 }));
+        map.insert(
+            node,
+            json!({ "agentRuns": runs, "elapsedMs": ms.unwrap_or(0.0) as i64 }),
+        );
     }
     Value::Object(map)
 }
@@ -446,7 +546,10 @@ pub fn get_workflow_run(run_id: String, state: State<'_, AppState>) -> Result<Ru
 }
 
 #[tauri::command]
-pub fn get_workflow_node_values(node_run_id: String, state: State<'_, AppState>) -> Result<Value, String> {
+pub fn get_workflow_node_values(
+    node_run_id: String,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
     let db = state.lock_db()?;
     let node_run = store::node_run(&db, &node_run_id)?;
     Ok(json!({
@@ -458,51 +561,96 @@ pub fn get_workflow_node_values(node_run_id: String, state: State<'_, AppState>)
 }
 
 #[tauri::command]
-pub fn get_workflow_node_log(node_run_id: String, offset: Option<u64>, app: AppHandle) -> Result<Value, String> {
+pub fn get_workflow_node_log(
+    node_run_id: String,
+    offset: Option<u64>,
+    app: AppHandle,
+) -> Result<Value, String> {
     use std::io::{Read, Seek, SeekFrom};
     let run_id: String = {
         let state = tauri::Manager::state::<AppState>(&app);
         let db = state.lock_db()?;
         store::node_run(&db, &node_run_id)?.run_id
     };
-    let root = tauri::Manager::path(&app).app_data_dir().map_err(|error| error.to_string())?;
-    let path = root.join("workflow-runs").join(&run_id).join(&node_run_id).join("script.log");
+    let root = tauri::Manager::path(&app)
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    let path = root
+        .join("workflow-runs")
+        .join(&run_id)
+        .join(&node_run_id)
+        .join("script.log");
     let Ok(mut file) = std::fs::File::open(&path) else {
         return Ok(json!({ "text": "", "nextOffset": 0, "eof": true }));
     };
     let len = file.metadata().map(|meta| meta.len()).unwrap_or(0);
     let start = offset.unwrap_or(0).min(len);
-    file.seek(SeekFrom::Start(start)).map_err(|error| error.to_string())?;
+    file.seek(SeekFrom::Start(start))
+        .map_err(|error| error.to_string())?;
     let mut buffer = Vec::new();
-    file.take(512 * 1024).read_to_end(&mut buffer).map_err(|error| error.to_string())?;
+    file.take(512 * 1024)
+        .read_to_end(&mut buffer)
+        .map_err(|error| error.to_string())?;
     let next = start + buffer.len() as u64;
     Ok(json!({ "text": String::from_utf8_lossy(&buffer), "nextOffset": next, "eof": next >= len }))
 }
 
 #[tauri::command]
-pub fn list_workflow_events(run_id: String, after_seq: Option<i64>, state: State<'_, AppState>) -> Result<Vec<store::Event>, String> {
+pub fn list_workflow_events(
+    run_id: String,
+    after_seq: Option<i64>,
+    state: State<'_, AppState>,
+) -> Result<Vec<store::Event>, String> {
     let db = state.lock_db()?;
     store::events(&db, &run_id, after_seq.unwrap_or(0))
 }
 
 #[tauri::command]
 pub fn cancel_workflow_run(run_id: String, app: AppHandle) -> Result<(), String> {
-    runtime::run_engine(&app, |db, host| engine::cancel_run(db, host, &run_id, "user_cancelled"))
+    runtime::run_engine(&app, |db, host| {
+        engine::cancel_run(db, host, &run_id, "user_cancelled")
+    })
 }
 
 #[tauri::command]
-pub fn retry_workflow_node(run_id: String, node_id: String, reset_workspace: Option<bool>, app: AppHandle) -> Result<(), String> {
-    runtime::run_engine(&app, |db, host| engine::retry_node(db, host, &run_id, &node_id, reset_workspace.unwrap_or(false)))
+pub fn retry_workflow_node(
+    run_id: String,
+    node_id: String,
+    reset_workspace: Option<bool>,
+    app: AppHandle,
+) -> Result<(), String> {
+    runtime::run_engine(&app, |db, host| {
+        engine::retry_node(
+            db,
+            host,
+            &run_id,
+            &node_id,
+            reset_workspace.unwrap_or(false),
+        )
+    })
 }
 
 #[tauri::command]
-pub fn skip_workflow_node(run_id: String, node_id: String, outputs: Value, app: AppHandle) -> Result<(), String> {
-    runtime::run_engine(&app, |db, host| engine::skip_with_outputs(db, host, &run_id, &node_id, outputs))
+pub fn skip_workflow_node(
+    run_id: String,
+    node_id: String,
+    outputs: Value,
+    app: AppHandle,
+) -> Result<(), String> {
+    runtime::run_engine(&app, |db, host| {
+        engine::skip_with_outputs(db, host, &run_id, &node_id, outputs)
+    })
 }
 
 #[tauri::command]
-pub fn confirm_workflow_node(node_run_id: String, target: String, app: AppHandle) -> Result<(), String> {
-    runtime::run_engine(&app, |db, host| engine::choose_route(db, host, &node_run_id, &target))
+pub fn confirm_workflow_node(
+    node_run_id: String,
+    target: String,
+    app: AppHandle,
+) -> Result<(), String> {
+    runtime::run_engine(&app, |db, host| {
+        engine::choose_route(db, host, &node_run_id, &target)
+    })
 }
 
 #[derive(Serialize)]
@@ -514,7 +662,11 @@ pub struct WorkflowOutcome {
 }
 
 fn artifact_of(run: &store::Run) -> Option<String> {
-    run.extra.get("artifactDir").and_then(Value::as_str).filter(|path| !path.is_empty()).map(str::to_string)
+    run.extra
+        .get("artifactDir")
+        .and_then(Value::as_str)
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
 }
 
 fn latest_run_id(db: &Connection, workflow_id: &str) -> Option<String> {
@@ -527,10 +679,16 @@ fn latest_run_id(db: &Connection, workflow_id: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub fn workflow_outcome(workflow_id: String, run_id: Option<String>, state: State<'_, AppState>) -> Result<WorkflowOutcome, String> {
+pub fn workflow_outcome(
+    workflow_id: String,
+    run_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<WorkflowOutcome, String> {
     let db = state.lock_db()?;
     let task_ids = store::linked_task_ids(&db, &workflow_id)?;
-    let resolved = run_id.filter(|id| !id.is_empty()).or_else(|| latest_run_id(&db, &workflow_id));
+    let resolved = run_id
+        .filter(|id| !id.is_empty())
+        .or_else(|| latest_run_id(&db, &workflow_id));
     let run = resolved.as_deref().and_then(|id| store::run(&db, id).ok());
     Ok(WorkflowOutcome {
         task_ids,
@@ -540,16 +698,26 @@ pub fn workflow_outcome(workflow_id: String, run_id: Option<String>, state: Stat
 }
 
 #[tauri::command]
-pub fn set_workflow_tasks(workflow_id: String, task_ids: Vec<String>, state: State<'_, AppState>) -> Result<(), String> {
+pub fn set_workflow_tasks(
+    workflow_id: String,
+    task_ids: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     let db = state.lock_db()?;
     store::set_linked_task_ids(&db, &workflow_id, &task_ids)
 }
 
 #[tauri::command]
-pub fn list_workflow_directory(run_id: String, path: Option<String>, state: State<'_, AppState>) -> Result<Vec<crate::models::FileEntry>, String> {
+pub fn list_workflow_directory(
+    run_id: String,
+    path: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::models::FileEntry>, String> {
     let db = state.lock_db()?;
     let run = store::run(&db, &run_id)?;
-    let Some(root) = artifact_of(&run) else { return Ok(Vec::new()) };
+    let Some(root) = artifact_of(&run) else {
+        return Ok(Vec::new());
+    };
     if !std::path::Path::new(&root).is_dir() {
         return Ok(Vec::new());
     }
@@ -557,7 +725,11 @@ pub fn list_workflow_directory(run_id: String, path: Option<String>, state: Stat
 }
 
 #[tauri::command]
-pub fn read_workflow_file(run_id: String, path: String, state: State<'_, AppState>) -> Result<crate::models::FileContent, String> {
+pub fn read_workflow_file(
+    run_id: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<crate::models::FileContent, String> {
     let db = state.lock_db()?;
     let run = store::run(&db, &run_id)?;
     let Some(root) = artifact_of(&run) else {
@@ -567,7 +739,11 @@ pub fn read_workflow_file(run_id: String, path: String, state: State<'_, AppStat
 }
 
 #[tauri::command]
-pub fn delete_workflow_run(run_id: String, remove_worktrees: Option<bool>, app: AppHandle) -> Result<(), String> {
+pub fn delete_workflow_run(
+    run_id: String,
+    remove_worktrees: Option<bool>,
+    app: AppHandle,
+) -> Result<(), String> {
     let (workspaces, git) = {
         let state = tauri::Manager::state::<AppState>(&app);
         let db = state.lock_db()?;
@@ -577,26 +753,46 @@ pub fn delete_workflow_run(run_id: String, remove_worktrees: Option<bool>, app: 
         }
         let mut owned = Vec::new();
         if remove_worktrees.unwrap_or(false) {
-            for slot in store::run_workspaces(&db, &run_id)?.into_iter().filter(|slot| slot.owned) {
+            for slot in store::run_workspaces(&db, &run_id)?
+                .into_iter()
+                .filter(|slot| slot.owned)
+            {
                 if let Ok(workspace) = load_workspace(&db, &slot.workspace_id) {
                     owned.push(workspace);
                 }
             }
         }
         let git = db
-            .query_row("SELECT value FROM app_settings WHERE key='gitExecutable'", [], |row| row.get::<_, String>(0))
+            .query_row(
+                "SELECT value FROM app_settings WHERE key='gitExecutable'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
             .unwrap_or_else(|_| "git".into());
         for workspace in &owned {
             let _ = db.execute("DELETE FROM workspaces WHERE id=?1", [&workspace.id]);
         }
-        let _ = db.execute("DELETE FROM chat_sessions WHERE id=?1", [&run.overview_session_id]);
+        let _ = db.execute(
+            "DELETE FROM chat_sessions WHERE id=?1",
+            [&run.overview_session_id],
+        );
         let _ = db.execute("DELETE FROM chat_sessions WHERE id IN (SELECT session_id FROM workflow_node_runs WHERE run_id=?1)", [&run_id]);
-        let _ = db.execute("DELETE FROM inbox_items WHERE session_id=?1", [&run.overview_session_id]);
+        let _ = db.execute(
+            "DELETE FROM inbox_items WHERE session_id=?1",
+            [&run.overview_session_id],
+        );
         if let Some(task_id) = &run.task_id {
             let _ = db.execute("DELETE FROM tasks WHERE id=?1", [task_id]);
         }
         store::delete_run(&db, &run_id)?;
-        (owned, if git.trim().is_empty() { "git".to_string() } else { git })
+        (
+            owned,
+            if git.trim().is_empty() {
+                "git".to_string()
+            } else {
+                git
+            },
+        )
     };
     for workspace in workspaces {
         crate::workspace::remove(&workspace, &git);
@@ -626,7 +822,12 @@ pub fn list_workflow_secrets(state: State<'_, AppState>) -> Result<Vec<store::Se
 }
 
 #[tauri::command]
-pub fn set_workflow_secret(name: String, value: String, description: Option<String>, app: AppHandle) -> Result<Vec<store::SecretName>, String> {
+pub fn set_workflow_secret(
+    name: String,
+    value: String,
+    description: Option<String>,
+    app: AppHandle,
+) -> Result<Vec<store::SecretName>, String> {
     let name = name.trim().to_string();
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err(tr!("密钥名只能用字母、数字和下划线"));
@@ -642,7 +843,10 @@ pub fn set_workflow_secret(name: String, value: String, description: Option<Stri
 }
 
 #[tauri::command]
-pub fn delete_workflow_secret(name: String, app: AppHandle) -> Result<Vec<store::SecretName>, String> {
+pub fn delete_workflow_secret(
+    name: String,
+    app: AppHandle,
+) -> Result<Vec<store::SecretName>, String> {
     runtime::delete_secret(&app, &name);
     let state = tauri::Manager::state::<AppState>(&app);
     let db = state.lock_db()?;
@@ -662,26 +866,37 @@ pub fn start_from_automation(
 ) -> Result<(String, Vec<engine::Action>), String> {
     let _ = (payload, prompt);
     let inputs = if inputs_template.trim().is_empty() {
-        let wf_version = store::latest_version(db, workflow_id)?.ok_or_else(|| tr!("工作流还没有发布，请先发布"))?;
+        let wf_version = store::latest_version(db, workflow_id)?
+            .ok_or_else(|| tr!("工作流还没有发布，请先发布"))?;
         let def = store::definition(db, workflow_id, wf_version)?;
         let mut map = Map::new();
-        if let Some(field) = def.inputs.iter().find(|field| field.primary).or_else(|| def.inputs.first()) {
+        if let Some(field) = def
+            .inputs
+            .iter()
+            .find(|field| field.primary)
+            .or_else(|| def.inputs.first())
+        {
             map.insert(field.name.clone(), json!(prompt));
         }
         Value::Object(map)
     } else {
-        serde_json::from_str(inputs_template).map_err(|error| tr!("入参映射不是合法的 JSON：{error}", error = error))?
+        serde_json::from_str(inputs_template)
+            .map_err(|error| tr!("入参映射不是合法的 JSON：{error}", error = error))?
     };
     let _ = params![];
-    engine::start_run(db, host, StartRun {
-        workflow_id,
-        version: None,
-        inputs,
-        source: "automation",
-        trigger_ref: Some(automation_run_id),
-        parent_node_run_id: None,
-        map_index: None,
-        extra: json!({}),
-        untrusted: payload.is_some(),
-    })
+    engine::start_run(
+        db,
+        host,
+        StartRun {
+            workflow_id,
+            version: None,
+            inputs,
+            source: "automation",
+            trigger_ref: Some(automation_run_id),
+            parent_node_run_id: None,
+            map_index: None,
+            extra: json!({}),
+            untrusted: payload.is_some(),
+        },
+    )
 }

@@ -45,10 +45,12 @@ pub fn shell_quote(value: &str, shell: ShellKind) -> Result<String, String> {
         ShellKind::Posix => Ok(format!("'{}'", value.replace('\'', "'\\''"))),
         ShellKind::PowerShell => Ok(format!("'{}'", value.replace('\'', "''"))),
         ShellKind::Cmd => {
-            if value
-                .chars()
-                .any(|c| matches!(c, '&' | '|' | '<' | '>' | '^' | '%' | '"' | '\n' | '\r' | '!'))
-            {
+            if value.chars().any(|c| {
+                matches!(
+                    c,
+                    '&' | '|' | '<' | '>' | '^' | '%' | '"' | '\n' | '\r' | '!'
+                )
+            }) {
                 Err(tr!("cmd 命令中的插值包含特殊字符，请改用环境变量传递"))
             } else {
                 Ok(format!("\"{value}\""))
@@ -81,22 +83,30 @@ fn env_for(place: Place, secrets: Option<&BTreeMap<String, String>>) -> Environm
             .map_err(|error| Error::new(ErrorKind::InvalidOperation, error.to_string()))?;
         Ok(JValue::from_serialize(&parsed))
     });
-    env.add_filter("truncate", |value: JValue, length: Option<usize>| -> String {
-        let text = value_text(&value);
-        let length = length.unwrap_or(255);
-        if text.chars().count() <= length {
-            text
-        } else {
-            let mut cut: String = text.chars().take(length).collect();
-            cut.push('…');
-            cut
-        }
-    });
-    env.add_filter("jsonpath", |value: JValue, path: String| -> Result<JValue, Error> {
-        let json = serde_json::to_value(&value)
-            .map_err(|error| Error::new(ErrorKind::InvalidOperation, error.to_string()))?;
-        Ok(JValue::from_serialize(json_path(&json, &path).unwrap_or(&Value::Null)))
-    });
+    env.add_filter(
+        "truncate",
+        |value: JValue, length: Option<usize>| -> String {
+            let text = value_text(&value);
+            let length = length.unwrap_or(255);
+            if text.chars().count() <= length {
+                text
+            } else {
+                let mut cut: String = text.chars().take(length).collect();
+                cut.push('…');
+                cut
+            }
+        },
+    );
+    env.add_filter(
+        "jsonpath",
+        |value: JValue, path: String| -> Result<JValue, Error> {
+            let json = serde_json::to_value(&value)
+                .map_err(|error| Error::new(ErrorKind::InvalidOperation, error.to_string()))?;
+            Ok(JValue::from_serialize(
+                json_path(&json, &path).unwrap_or(&Value::Null),
+            ))
+        },
+    );
     env.add_filter("raw_unsafe", |value: JValue| -> JValue {
         JValue::from_safe_string(value_text(&value))
     });
@@ -104,11 +114,14 @@ fn env_for(place: Place, secrets: Option<&BTreeMap<String, String>>) -> Environm
         Place::Command(shell) => shell,
         _ => ShellKind::Posix,
     };
-    env.add_filter("shell_quote", move |value: JValue| -> Result<JValue, Error> {
-        let quoted = shell_quote(&value_text(&value), shell)
-            .map_err(|message| Error::new(ErrorKind::InvalidOperation, message))?;
-        Ok(JValue::from_safe_string(quoted))
-    });
+    env.add_filter(
+        "shell_quote",
+        move |value: JValue| -> Result<JValue, Error> {
+            let quoted = shell_quote(&value_text(&value), shell)
+                .map_err(|message| Error::new(ErrorKind::InvalidOperation, message))?;
+            Ok(JValue::from_safe_string(quoted))
+        },
+    );
     if let Place::Command(shell) = place {
         env.set_formatter(move |out, _state, value| {
             let text = value_text(value);
@@ -121,7 +134,9 @@ fn env_for(place: Place, secrets: Option<&BTreeMap<String, String>>) -> Environm
             }
         });
     } else {
-        env.set_formatter(|out, _state, value| out.write_str(&value_text(value)).map_err(Error::from));
+        env.set_formatter(|out, _state, value| {
+            out.write_str(&value_text(value)).map_err(Error::from)
+        });
     }
     if place == Place::Secret {
         let secrets = secrets.cloned().unwrap_or_default();
@@ -204,9 +219,13 @@ pub fn render_value(source: &str, context: &Value) -> Result<Value, String> {
 pub fn check_syntax(source: &str, is_expression: bool) -> Result<(), String> {
     let env = env_for(Place::Secret, None);
     if is_expression {
-        env.compile_expression(source).map(|_| ()).map_err(clean_error)
+        env.compile_expression(source)
+            .map(|_| ())
+            .map_err(clean_error)
     } else {
-        env.template_from_str(source).map(|_| ()).map_err(clean_error)
+        env.template_from_str(source)
+            .map(|_| ())
+            .map_err(clean_error)
     }
 }
 
@@ -324,7 +343,13 @@ mod tests {
         let mut secrets = BTreeMap::new();
         secrets.insert("TOKEN".to_string(), "s3".to_string());
         assert_eq!(
-            render("Bearer {{ secret('TOKEN') }}", &ctx(), Place::Secret, Some(&secrets)).unwrap(),
+            render(
+                "Bearer {{ secret('TOKEN') }}",
+                &ctx(),
+                Place::Secret,
+                Some(&secrets)
+            )
+            .unwrap(),
             "Bearer s3"
         );
         assert!(render("{{ secret('TOKEN') }}", &ctx(), Place::Text, Some(&secrets)).is_err());
@@ -347,7 +372,10 @@ mod tests {
 
     #[test]
     fn finds_references() {
-        let paths = referenced_paths("{{ nodes.prd.outputs.spec.title }} {{ inputs.name }}", false);
+        let paths = referenced_paths(
+            "{{ nodes.prd.outputs.spec.title }} {{ inputs.name }}",
+            false,
+        );
         assert!(paths.iter().any(|p| p.starts_with("nodes.prd")));
         assert!(paths.iter().any(|p| p.starts_with("inputs.name")));
         let paths = referenced_paths("inputs.value.exit_code == 0", true);

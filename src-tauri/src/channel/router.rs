@@ -716,14 +716,7 @@ fn ensure_binding(
         "INSERT INTO chat_sessions
          (id, project_id, title, target_type, target_id, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-        rusqlite::params![
-            session_id,
-            project_id,
-            title,
-            target_type,
-            target_id,
-            now
-        ],
+        rusqlite::params![session_id, project_id, title, target_type, target_id, now],
     )
     .map_err(|error| error.to_string())?;
     let project_ids: Vec<String> = project_id.into_iter().collect();
@@ -849,7 +842,11 @@ fn enqueue(
     }
 }
 
-fn sender_grant(app: &AppHandle, installation: &Installation, sender_id: &str) -> super::grant::ChannelGrant {
+fn sender_grant(
+    app: &AppHandle,
+    installation: &Installation,
+    sender_id: &str,
+) -> super::grant::ChannelGrant {
     let state = app.state::<AppState>();
     state
         .lock_db()
@@ -946,7 +943,12 @@ fn flush(app: &AppHandle, key: &str) {
     );
     match result {
         Ok(outcome) => {
-            show_sent_in_inbox(app, &batch.installation, &batch.binding.session_id, &content);
+            show_sent_in_inbox(
+                app,
+                &batch.installation,
+                &batch.binding.session_id,
+                &content,
+            );
             let state = app.state::<AppState>();
             if let Ok(db) = state.lock_db() {
                 for run_id in &outcome.run_ids {

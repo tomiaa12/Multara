@@ -74,18 +74,20 @@ pub fn pump<S: Read + Write + Send + 'static>(
         let stream = Arc::clone(&stream);
         let finished = Arc::clone(&finished);
         let write_failed = Arc::clone(&write_failed);
-        thread::Builder::new().name("multara-web-ws-write".into()).spawn(move || loop {
-            match outbound.recv_timeout(frame::READ_POLL) {
-                Ok(frame) => {
-                    if write_frame(&stream, &frame).is_err() {
-                        write_failed.store(true, Ordering::SeqCst);
-                        break;
+        thread::Builder::new()
+            .name("multara-web-ws-write".into())
+            .spawn(move || loop {
+                match outbound.recv_timeout(frame::READ_POLL) {
+                    Ok(frame) => {
+                        if write_frame(&stream, &frame).is_err() {
+                            write_failed.store(true, Ordering::SeqCst);
+                            break;
+                        }
                     }
+                    Err(RecvTimeoutError::Timeout) if !finished.load(Ordering::SeqCst) => {}
+                    Err(_) => break,
                 }
-                Err(RecvTimeoutError::Timeout) if !finished.load(Ordering::SeqCst) => {}
-                Err(_) => break,
-            }
-        })
+            })
     };
     let Ok(writer) = writer else {
         return LoopEnd::Error("spawn writer failed".into());
@@ -128,7 +130,9 @@ pub fn pump<S: Read + Write + Send + 'static>(
                         let code = message
                             .payload
                             .get(..2)
-                            .map_or(proto::CLOSE_NORMAL, |bytes| u16::from_be_bytes([bytes[0], bytes[1]]));
+                            .map_or(proto::CLOSE_NORMAL, |bytes| {
+                                u16::from_be_bytes([bytes[0], bytes[1]])
+                            });
                         close(&stream, code, "");
                         break LoopEnd::Closed;
                     }
@@ -156,7 +160,11 @@ pub fn pump<S: Read + Write + Send + 'static>(
         match read {
             Ok(0) => break LoopEnd::Closed,
             Ok(count) => buffer.extend_from_slice(&chunk[..count]),
-            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                ) => {}
             Err(error) => break LoopEnd::Error(error.to_string()),
         }
         if last_received.elapsed() >= frame::IDLE_TIMEOUT {
@@ -169,10 +177,17 @@ pub fn pump<S: Read + Write + Send + 'static>(
 }
 
 fn reject<S: Read + Write>(mut stream: S, client_key: &str, code: u16, reason: &str) {
-    if stream.write_all(proto::upgrade_response(client_key).as_bytes()).is_err() {
+    if stream
+        .write_all(proto::upgrade_response(client_key).as_bytes())
+        .is_err()
+    {
         return;
     }
-    let _ = stream.write_all(&proto::encode_frame(proto::OP_CLOSE, &proto::close_payload(code, reason), false));
+    let _ = stream.write_all(&proto::encode_frame(
+        proto::OP_CLOSE,
+        &proto::close_payload(code, reason),
+        false,
+    ));
     let _ = stream.flush();
 }
 
@@ -211,7 +226,11 @@ pub fn serve<S: Read + Write + Send + 'static>(
         reject(stream, &key, CLOSE_RATE_LIMITED, "too many connections");
         return Ok(());
     }
-    if stream.write_all(proto::upgrade_response(&key).as_bytes()).and_then(|()| stream.flush()).is_err() {
+    if stream
+        .write_all(proto::upgrade_response(&key).as_bytes())
+        .and_then(|()| stream.flush())
+        .is_err()
+    {
         return Ok(());
     }
     let address = format!("{}:{}", peer.ip().to_canonical(), peer.port());
@@ -264,7 +283,8 @@ mod tests {
     fn read_message(client: &mut TcpStream, buffer: &mut Vec<u8>) -> proto::WsFrame {
         let mut chunk = [0u8; 4096];
         loop {
-            if let Some((consumed, frame)) = proto::parse_frame(buffer, usize::MAX, false).unwrap() {
+            if let Some((consumed, frame)) = proto::parse_frame(buffer, usize::MAX, false).unwrap()
+            {
                 buffer.drain(..consumed);
                 return frame;
             }
@@ -276,7 +296,9 @@ mod tests {
 
     fn send(client: &mut TcpStream, frame: &Frame) {
         let text = serde_json::to_vec(frame).unwrap();
-        client.write_all(&proto::encode_frame(proto::OP_TEXT, &text, true)).unwrap();
+        client
+            .write_all(&proto::encode_frame(proto::OP_TEXT, &text, true))
+            .unwrap();
     }
 
     /// 真实 TCP：HTTP 升级 → WebSocket 收发 Frame JSON → 应用层心跳 → 主机侧停止时收到 4403。
@@ -299,21 +321,30 @@ mod tests {
             let key = request.header("sec-websocket-key").unwrap().to_string();
             let leftover = reader.buffer().to_vec();
             let mut stream = reader.into_inner();
-            stream.write_all(proto::upgrade_response(&key).as_bytes()).unwrap();
+            stream
+                .write_all(proto::upgrade_response(&key).as_bytes())
+                .unwrap();
             let (_sender, outbound) = mpsc::channel::<Frame>();
             pump(
                 stream,
                 leftover,
                 outbound,
-                || server_stop.load(Ordering::SeqCst).then_some((CLOSE_REVOKED, "revoked")),
+                || {
+                    server_stop
+                        .load(Ordering::SeqCst)
+                        .then_some((CLOSE_REVOKED, "revoked"))
+                },
                 |frame| match frame {
-                    Frame::Req { id, cmd, .. } if cmd == "remote.hello" => Some(Frame::ok(id, json!({ "hostName": "h" }))),
+                    Frame::Req { id, cmd, .. } if cmd == "remote.hello" => {
+                        Some(Frame::ok(id, json!({ "hostName": "h" })))
+                    }
                     _ => None,
                 },
             )
         });
         let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        let mut buffer = proto::client_handshake(&mut client, "127.0.0.1", port, "/__multara/ws").unwrap();
+        let mut buffer =
+            proto::client_handshake(&mut client, "127.0.0.1", port, "/__multara/ws").unwrap();
         send(
             &mut client,
             &Frame::Req {
@@ -323,15 +354,32 @@ mod tests {
                 approval: None,
             },
         );
-        let reply: Frame = serde_json::from_slice(&read_message(&mut client, &mut buffer).payload).unwrap();
-        assert!(matches!(reply, Frame::Res { id: 7, ok: true, .. }));
-        client.write_all(&proto::encode_frame(proto::OP_TEXT, br#"{"t":"ping"}"#, true)).unwrap();
+        let reply: Frame =
+            serde_json::from_slice(&read_message(&mut client, &mut buffer).payload).unwrap();
+        assert!(matches!(
+            reply,
+            Frame::Res {
+                id: 7,
+                ok: true,
+                ..
+            }
+        ));
+        client
+            .write_all(&proto::encode_frame(
+                proto::OP_TEXT,
+                br#"{"t":"ping"}"#,
+                true,
+            ))
+            .unwrap();
         let pong = read_message(&mut client, &mut buffer);
         assert_eq!(pong.payload, br#"{"t":"pong"}"#);
         stop.store(true, Ordering::SeqCst);
         let closing = read_message(&mut client, &mut buffer);
         assert_eq!(closing.opcode, proto::OP_CLOSE);
-        assert_eq!(u16::from_be_bytes([closing.payload[0], closing.payload[1]]), CLOSE_REVOKED);
+        assert_eq!(
+            u16::from_be_bytes([closing.payload[0], closing.payload[1]]),
+            CLOSE_REVOKED
+        );
         assert!(matches!(server.join().unwrap(), LoopEnd::Stopped));
     }
 }

@@ -48,7 +48,10 @@ pub fn handle(ctx: &WebCtx, request: &Request, peer: SocketAddr) -> Response {
     let device_name = Some(truncate(&body.device_name, MAX_DEVICE_NAME_CHARS))
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| tr!("未命名设备"));
-    let user_agent = truncate(request.header("user-agent").unwrap_or_default(), MAX_USER_AGENT_CHARS);
+    let user_agent = truncate(
+        request.header("user-agent").unwrap_or_default(),
+        MAX_USER_AGENT_CHARS,
+    );
     let audit = |outcome: &str, error: &str| {
         if let Ok(db) = ctx.app.state::<AppState>().lock_db() {
             store::insert_audit(
@@ -83,7 +86,11 @@ pub fn handle(ctx: &WebCtx, request: &Request, peer: SocketAddr) -> Response {
             address: &address,
             kind: store::DEVICE_KIND_WEB,
             user_agent: &user_agent,
-            transport: if ctx.https { server::TRANSPORT_HTTPS } else { server::TRANSPORT_HTTP },
+            transport: if ctx.https {
+                server::TRANSPORT_HTTPS
+            } else {
+                server::TRANSPORT_HTTP
+            },
         },
     );
     match confirmed {
@@ -99,7 +106,8 @@ pub fn handle(ctx: &WebCtx, request: &Request, peer: SocketAddr) -> Response {
                     json!({ "address": address, "kind": store::DEVICE_KIND_WEB }),
                 );
             }
-            Response::json(STATUS_OK, json!({ "ok": true })).with_cookie(session::set_cookie(&token, ctx.https))
+            Response::json(STATUS_OK, json!({ "ok": true }))
+                .with_cookie(session::set_cookie(&token, ctx.https))
         }
         Err(denied) => {
             audit("denied", &denied.message());

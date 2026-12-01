@@ -156,13 +156,19 @@ fn listen(app: &AppHandle) -> Result<(), String> {
     stop();
     let Settings { port, https, .. } = load_settings(app)?;
     let identity = identity::load_or_create(&host::app_data(app)?)?;
-    let tls = if https { Some(tls::server_config(&identity)?) } else { None };
+    let tls = if https {
+        Some(tls::server_config(&identity)?)
+    } else {
+        None
+    };
     let socket = TcpListener::bind(("0.0.0.0", port)).map_err(|error| {
         let message = tr!("无法监听端口 {port}：{error}", port = port, error = error);
         *last_error() = Some(message.clone());
         message
     })?;
-    socket.set_nonblocking(true).map_err(|error| error.to_string())?;
+    socket
+        .set_nonblocking(true)
+        .map_err(|error| error.to_string())?;
     *last_error() = None;
     let stop_flag = Arc::new(AtomicBool::new(false));
     let ctx = Arc::new(WebCtx {
@@ -208,19 +214,27 @@ pub fn status(app: &AppHandle) -> Result<WebStatus, String> {
         let db = state.lock_db()?;
         (settings(&db), network::local_networks(&db))
     };
-    let running = listener_slot().as_ref().map(|listener| (listener.port, listener.https));
+    let running = listener_slot()
+        .as_ref()
+        .map(|listener| (listener.port, listener.https));
     let (port, https) = running.unwrap_or((settings.port, settings.https));
     let fingerprint = if https {
         Some(identity::load_or_create(&host::app_data(app)?)?.fingerprint)
     } else {
         None
     };
-    let pair_query = pairing::active_code().map(|code| format!("?pair={code}")).unwrap_or_default();
+    let pair_query = pairing::active_code()
+        .map(|code| format!("?pair={code}"))
+        .unwrap_or_default();
     let addresses = networks
         .into_iter()
         .filter(|network| network.allowed)
         .map(|network| {
-            let url = format!("{}://{}:{port}/{pair_query}", http::scheme(https), network.address);
+            let url = format!(
+                "{}://{}:{port}/{pair_query}",
+                http::scheme(https),
+                network.address
+            );
             Ok(WebAddress {
                 qr_svg: pairing::qr_svg(&url)?,
                 url,

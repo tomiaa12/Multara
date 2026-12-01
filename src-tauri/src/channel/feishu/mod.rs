@@ -2,6 +2,7 @@ pub mod api;
 pub mod card;
 pub mod decode;
 pub mod pb;
+pub mod personal;
 pub mod ws;
 
 use std::collections::HashMap;

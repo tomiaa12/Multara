@@ -127,7 +127,11 @@ fn seed_remote_admin(db: &Connection) -> rusqlite::Result<()> {
         return Ok(());
     }
     let perms: Option<String> = db
-        .query_row("SELECT perms FROM remote_groups WHERE id=?1", [OWNER_GROUP_ID], |row| row.get(0))
+        .query_row(
+            "SELECT perms FROM remote_groups WHERE id=?1",
+            [OWNER_GROUP_ID],
+            |row| row.get(0),
+        )
         .optional()?;
     if let Some(perms) = perms {
         let mut current: Vec<Perm> = perms.split(',').filter_map(Perm::parse).collect();
@@ -304,7 +308,10 @@ pub fn list_groups(db: &Connection) -> Result<Vec<Group>, String> {
         .map_err(err)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(err)?;
-    groups.into_iter().map(|group| fill_group(db, group)).collect()
+    groups
+        .into_iter()
+        .map(|group| fill_group(db, group))
+        .collect()
 }
 
 pub fn get_group(db: &Connection, id: &str) -> Result<Option<Group>, String> {
@@ -408,7 +415,11 @@ pub fn delete_group(db: &Connection, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn add_project_to_group(db: &Connection, group_id: &str, project_id: &str) -> Result<(), String> {
+pub fn add_project_to_group(
+    db: &Connection,
+    group_id: &str,
+    project_id: &str,
+) -> Result<(), String> {
     db.execute(
         "INSERT OR IGNORE INTO remote_group_projects (group_id, project_id) VALUES (?1, ?2)",
         params![group_id, project_id],
@@ -573,7 +584,9 @@ const HOST_COLUMNS: &str = "id, name, address, port, fingerprint, created_at, la
 
 pub fn list_hosts(db: &Connection) -> Result<Vec<Host>, String> {
     let mut statement = db
-        .prepare(&format!("SELECT {HOST_COLUMNS} FROM remote_hosts ORDER BY created_at"))
+        .prepare(&format!(
+            "SELECT {HOST_COLUMNS} FROM remote_hosts ORDER BY created_at"
+        ))
         .map_err(err)?;
     let rows = statement
         .query_map([], read_host)
@@ -619,7 +632,13 @@ pub fn insert_host(
     get_host(db, &id)?.ok_or_else(|| tr!("主机不存在"))
 }
 
-pub fn update_host(db: &Connection, id: &str, name: &str, address: &str, port: u16) -> Result<(), String> {
+pub fn update_host(
+    db: &Connection,
+    id: &str,
+    name: &str,
+    address: &str,
+    port: u16,
+) -> Result<(), String> {
     db.execute(
         "UPDATE remote_hosts SET name=?2, address=?3, port=?4 WHERE id=?1",
         params![id, name.trim(), address.trim(), port as i64],
@@ -645,9 +664,8 @@ pub fn sync_host_name(db: &Connection, id: &str, name: &str) -> Result<(), Strin
         return Ok(());
     };
     let current = host.name.trim();
-    let placeholder = current.is_empty()
-        || current.eq_ignore_ascii_case("multara")
-        || current == host.address;
+    let placeholder =
+        current.is_empty() || current.eq_ignore_ascii_case("multara") || current == host.address;
     if !placeholder {
         return Ok(());
     }
@@ -718,7 +736,8 @@ pub fn insert_request(
     get_request(db, &id)?.ok_or_else(|| tr!("申请不存在"))
 }
 
-const REQUEST_SELECT: &str = "SELECT r.id, r.device_id, COALESCE(d.name, ''), r.permission, r.project_id,
+const REQUEST_SELECT: &str =
+    "SELECT r.id, r.device_id, COALESCE(d.name, ''), r.permission, r.project_id,
     r.note, r.status, r.created_at, r.decided_at
     FROM remote_permission_requests r LEFT JOIN remote_devices d ON d.id = r.device_id";
 
@@ -737,12 +756,19 @@ fn read_request(row: &rusqlite::Row<'_>) -> rusqlite::Result<PermissionRequest> 
 }
 
 pub fn get_request(db: &Connection, id: &str) -> Result<Option<PermissionRequest>, String> {
-    db.query_row(&format!("{REQUEST_SELECT} WHERE r.id=?1"), [id], read_request)
-        .optional()
-        .map_err(err)
+    db.query_row(
+        &format!("{REQUEST_SELECT} WHERE r.id=?1"),
+        [id],
+        read_request,
+    )
+    .optional()
+    .map_err(err)
 }
 
-pub fn list_requests(db: &Connection, device_id: Option<&str>) -> Result<Vec<PermissionRequest>, String> {
+pub fn list_requests(
+    db: &Connection,
+    device_id: Option<&str>,
+) -> Result<Vec<PermissionRequest>, String> {
     let mut statement = db
         .prepare(&format!(
             "{REQUEST_SELECT} WHERE (?1 IS NULL OR r.device_id=?1) ORDER BY r.created_at DESC LIMIT 200"
@@ -784,7 +810,8 @@ pub struct Approval {
     pub decided_at: Option<String>,
 }
 
-const APPROVAL_SELECT: &str = "SELECT a.id, a.device_id, COALESCE(d.name, ''), a.cmd, a.args_hash, a.summary,
+const APPROVAL_SELECT: &str =
+    "SELECT a.id, a.device_id, COALESCE(d.name, ''), a.cmd, a.args_hash, a.summary,
     a.status, a.created_at, a.expires_at, a.decided_at
     FROM remote_approvals a LEFT JOIN remote_devices d ON d.id = a.device_id";
 
@@ -823,9 +850,13 @@ pub fn expire_approvals(db: &Connection) -> Vec<Approval> {
 }
 
 pub fn get_approval(db: &Connection, id: &str) -> Result<Option<Approval>, String> {
-    db.query_row(&format!("{APPROVAL_SELECT} WHERE a.id=?1"), [id], read_approval)
-        .optional()
-        .map_err(err)
+    db.query_row(
+        &format!("{APPROVAL_SELECT} WHERE a.id=?1"),
+        [id],
+        read_approval,
+    )
+    .optional()
+    .map_err(err)
 }
 
 pub fn insert_approval(
@@ -966,7 +997,10 @@ pub fn audit_device(
         db,
         &AuditEntry {
             device_id: Some(device_id.to_string()),
-            device_name: device.as_ref().map(|device| device.name.clone()).unwrap_or_default(),
+            device_name: device
+                .as_ref()
+                .map(|device| device.name.clone())
+                .unwrap_or_default(),
             group_id: device.map(|device| device.group_id),
             action: action.to_string(),
             cmd: cmd.map(str::to_string),
@@ -1045,9 +1079,11 @@ pub fn prune_audit(db: &Connection) {
 }
 
 pub fn setting(db: &Connection, key: &str) -> Option<String> {
-    db.query_row("SELECT value FROM app_settings WHERE key=?1", [key], |row| {
-        row.get(0)
-    })
+    db.query_row(
+        "SELECT value FROM app_settings WHERE key=?1",
+        [key],
+        |row| row.get(0),
+    )
     .optional()
     .ok()
     .flatten()

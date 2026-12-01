@@ -25,7 +25,10 @@ fn internal(error: impl ToString) -> RemoteError {
     RemoteError::new("internal", error.to_string())
 }
 
-fn parse<T: serde::de::DeserializeOwned + Default>(args: &Value, key: &str) -> Result<T, RemoteError> {
+fn parse<T: serde::de::DeserializeOwned + Default>(
+    args: &Value,
+    key: &str,
+) -> Result<T, RemoteError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(T::default()),
         Some(value) => serde_json::from_value(value.clone())
@@ -74,7 +77,9 @@ fn mode_perm(ctx: &DeviceCtx, mode: RunMode) -> Result<Perm, RemoteError> {
 /// 会话正在运行时，只有发起这次运行的设备能追加消息。
 fn check_busy(db: &Connection, ctx: &DeviceCtx, session_id: &str) -> Result<(), RemoteError> {
     let mut statement = db
-        .prepare("SELECT id FROM agent_runs WHERE session_id=?1 AND status IN ('queued', 'running')")
+        .prepare(
+            "SELECT id FROM agent_runs WHERE session_id=?1 AND status IN ('queued', 'running')",
+        )
         .map_err(internal)?;
     let active = statement
         .query_map([session_id], |row| row.get::<_, String>(0))
@@ -119,7 +124,11 @@ fn check_quota(db: &Connection, ctx: &DeviceCtx) -> Result<(), RemoteError> {
     Ok(())
 }
 
-fn check_session_target(db: &Connection, ctx: &DeviceCtx, session_id: &str) -> Result<(), RemoteError> {
+fn check_session_target(
+    db: &Connection,
+    ctx: &DeviceCtx,
+    session_id: &str,
+) -> Result<(), RemoteError> {
     let target: String = db
         .query_row(
             "SELECT target_id FROM chat_sessions WHERE id=?1",
@@ -128,7 +137,10 @@ fn check_session_target(db: &Connection, ctx: &DeviceCtx, session_id: &str) -> R
         )
         .map_err(|_| RemoteError::new("not_found", tr!("聊天不存在")))?;
     if !scope::agent_in_scope(&ctx.group, &target) {
-        return Err(RemoteError::new("forbidden", tr!("这个智能体不在你的授权范围内")));
+        return Err(RemoteError::new(
+            "forbidden",
+            tr!("这个智能体不在你的授权范围内"),
+        ));
     }
     Ok(())
 }
@@ -138,7 +150,10 @@ fn check_referenced(ctx: &DeviceCtx, content: &str) -> Result<(), RemoteError> {
         .iter()
         .any(|id| !scope::project_in_scope(&ctx.group, id));
     if outside {
-        return Err(RemoteError::new("forbidden", tr!("消息里引用了你无权访问的需求")));
+        return Err(RemoteError::new(
+            "forbidden",
+            tr!("消息里引用了你无权访问的需求"),
+        ));
     }
     Ok(())
 }
@@ -155,7 +170,12 @@ fn mark_runs(db: &Connection, ctx: &DeviceCtx, run_ids: &[String]) {
 
 /// Runner 的 Agent 模式只能在会话专属 worktree 里运行：第一次运行时按会话关联需求的
 /// 每个 git 工作区各建一个 worktree，登记为会话专属工作区（与合并冲突会话同一机制）。
-fn ensure_session_worktrees(app: &AppHandle, ctx: &DeviceCtx, session_id: &str, content: &str) -> Result<(), RemoteError> {
+fn ensure_session_worktrees(
+    app: &AppHandle,
+    ctx: &DeviceCtx,
+    session_id: &str,
+    content: &str,
+) -> Result<(), RemoteError> {
     let state = app.state::<AppState>();
     let (sources, git_command, isolation_base) = {
         let db = state.lock_db().map_err(internal)?;
@@ -278,7 +298,10 @@ pub fn send_message(app: &AppHandle, ctx: &DeviceCtx, args: &Value) -> Result<Va
     let ui_source = args.get("source");
     let genui = ui_source.and_then(|source| arg(source, "sourceType")) == Some(GENUI_SOURCE);
     let (source_type, meta) = if genui {
-        (GENUI_SOURCE, source_meta(ctx, ui_source.and_then(|source| source.get("meta"))))
+        (
+            GENUI_SOURCE,
+            source_meta(ctx, ui_source.and_then(|source| source.get("meta"))),
+        )
     } else {
         (REMOTE_SOURCE, source_meta(ctx, None))
     };
@@ -301,8 +324,9 @@ pub fn send_message(app: &AppHandle, ctx: &DeviceCtx, args: &Value) -> Result<Va
 }
 
 pub fn plan_action(app: &AppHandle, ctx: &DeviceCtx, args: &Value) -> Result<Value, RemoteError> {
-    let input: PlanActionInput = serde_json::from_value(args.get("input").cloned().unwrap_or_default())
-        .map_err(|error| RemoteError::new("bad_args", error.to_string()))?;
+    let input: PlanActionInput =
+        serde_json::from_value(args.get("input").cloned().unwrap_or_default())
+            .map_err(|error| RemoteError::new("bad_args", error.to_string()))?;
     match input.action.as_str() {
         "approve" => {
             mode_perm(ctx, RunMode::Agent)?;

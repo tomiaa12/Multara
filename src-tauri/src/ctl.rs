@@ -198,7 +198,8 @@ fn handle_request(app: &AppHandle, mut request: tiny_http::Request, port: u16) {
         return respond(
             request,
             200,
-            CanvasError::new("canvas.disabled", tr!("远程设备发起的运行不能使用这个功能")).to_json(),
+            CanvasError::new("canvas.disabled", tr!("远程设备发起的运行不能使用这个功能"))
+                .to_json(),
         );
     }
     let body = match namespace.as_str() {

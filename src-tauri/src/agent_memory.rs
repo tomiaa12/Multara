@@ -60,11 +60,13 @@ pub fn list(root: &Path, agent_id: &str) -> Result<Vec<MemoryFile>, String> {
             bytes: meta.len(),
         });
     }
-    files.sort_by(|left, right| match (left.name.as_str(), right.name.as_str()) {
-        ("MEMORY.md", _) => std::cmp::Ordering::Less,
-        (_, "MEMORY.md") => std::cmp::Ordering::Greater,
-        _ => left.name.cmp(&right.name),
-    });
+    files.sort_by(
+        |left, right| match (left.name.as_str(), right.name.as_str()) {
+            ("MEMORY.md", _) => std::cmp::Ordering::Less,
+            (_, "MEMORY.md") => std::cmp::Ordering::Greater,
+            _ => left.name.cmp(&right.name),
+        },
+    );
     Ok(files)
 }
 
@@ -161,7 +163,10 @@ mod tests {
         let dir = ensure(&root, "agent-a").unwrap();
         write(&root, "agent-a", "MEMORY.md", "prefers tabs\n").unwrap();
         write(&root, "agent-a", "notes.md", "side note").unwrap();
-        assert_eq!(read(&root, "agent-a", "MEMORY.md").unwrap(), "prefers tabs\n");
+        assert_eq!(
+            read(&root, "agent-a", "MEMORY.md").unwrap(),
+            "prefers tabs\n"
+        );
         assert!(read(&root, "agent-b", "MEMORY.md").unwrap().is_empty());
         let names: Vec<_> = list(&root, "agent-a")
             .unwrap()

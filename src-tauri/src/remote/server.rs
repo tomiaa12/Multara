@@ -89,11 +89,16 @@ impl Conn {
     }
 
     pub fn set_device(&self, device_id: &str) {
-        *self.device_id.lock().unwrap_or_else(PoisonError::into_inner) = Some(device_id.to_string());
+        *self
+            .device_id
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(device_id.to_string());
     }
 
     pub fn ip(&self) -> &str {
-        self.address.rsplit_once(':').map_or(self.address.as_str(), |(ip, _)| ip)
+        self.address
+            .rsplit_once(':')
+            .map_or(self.address.as_str(), |(ip, _)| ip)
     }
 
     pub fn send(&self, frame: Frame) {
@@ -163,7 +168,10 @@ pub(super) fn conns() -> std::sync::MutexGuard<'static, HashMap<u64, Arc<Conn>>>
 pub fn paired_connections() -> Vec<(String, Arc<Conn>)> {
     conns()
         .values()
-        .filter_map(|conn| conn.device_id().map(|device_id| (device_id, Arc::clone(conn))))
+        .filter_map(|conn| {
+            conn.device_id()
+                .map(|device_id| (device_id, Arc::clone(conn)))
+        })
         .collect()
 }
 
@@ -264,7 +272,9 @@ pub fn listen(app: &AppHandle) -> Result<(), String> {
         *last_error() = Some(message.clone());
         message
     })?;
-    socket.set_nonblocking(true).map_err(|error| error.to_string())?;
+    socket
+        .set_nonblocking(true)
+        .map_err(|error| error.to_string())?;
     *last_error() = None;
     let stop_flag = Arc::new(AtomicBool::new(false));
     *listener_slot() = Some(Listener {
@@ -294,7 +304,12 @@ pub fn running() -> bool {
     listener_slot().is_some()
 }
 
-fn accept_loop(app: AppHandle, socket: TcpListener, config: Arc<ServerConfig>, stop: Arc<AtomicBool>) {
+fn accept_loop(
+    app: AppHandle,
+    socket: TcpListener,
+    config: Arc<ServerConfig>,
+    stop: Arc<AtomicBool>,
+) {
     while !stop.load(Ordering::SeqCst) {
         match socket.accept() {
             Ok((stream, addr)) => {
@@ -319,7 +334,9 @@ fn accept_loop(app: AppHandle, socket: TcpListener, config: Arc<ServerConfig>, s
                         }
                     });
             }
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(ACCEPT_POLL),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(ACCEPT_POLL)
+            }
             Err(error) => {
                 crate::diag::write(&format!("remote accept failed: {error}"));
                 thread::sleep(ACCEPT_POLL);
@@ -342,13 +359,17 @@ fn handle_connection(
     cidr: Option<String>,
     config: Arc<ServerConfig>,
 ) -> Result<(), String> {
-    tcp.set_nonblocking(false).map_err(|error| error.to_string())?;
+    tcp.set_nonblocking(false)
+        .map_err(|error| error.to_string())?;
     tcp.set_nodelay(true).ok();
-    tcp.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).map_err(|error| error.to_string())?;
-    tcp.set_write_timeout(Some(frame::WRITE_TIMEOUT)).map_err(|error| error.to_string())?;
+    tcp.set_read_timeout(Some(HANDSHAKE_TIMEOUT))
+        .map_err(|error| error.to_string())?;
+    tcp.set_write_timeout(Some(frame::WRITE_TIMEOUT))
+        .map_err(|error| error.to_string())?;
     let mut tls = ServerConnection::new(config).map_err(|error| error.to_string())?;
     while tls.is_handshaking() {
-        tls.complete_io(&mut tcp).map_err(|error| error.to_string())?;
+        tls.complete_io(&mut tcp)
+            .map_err(|error| error.to_string())?;
     }
     let fingerprint = tls
         .peer_certificates()
@@ -364,9 +385,15 @@ fn handle_connection(
     if device.is_none() && unpaired_count(&addr.ip().to_string()) >= MAX_UNPAIRED_PER_IP {
         return Err("too many unpaired connections".into());
     }
-    network::record(addr.ip(), cidr, true, device.as_ref().map(|device| device.name.clone()));
+    network::record(
+        addr.ip(),
+        cidr,
+        true,
+        device.as_ref().map(|device| device.name.clone()),
+    );
     let _ = app.emit(network::CONNECTIONS_CHANGED_EVENT, ());
-    tcp.set_read_timeout(Some(frame::READ_POLL)).map_err(|error| error.to_string())?;
+    tcp.set_read_timeout(Some(frame::READ_POLL))
+        .map_err(|error| error.to_string())?;
     let (sender, outbound) = mpsc::channel();
     let conn = Arc::new(Conn::new(
         address.clone(),
@@ -393,15 +420,27 @@ fn handle_connection(
 }
 
 pub(super) fn dispatch(app: &AppHandle, conn: &Arc<Conn>, frame: Frame) -> Option<Frame> {
-    let Frame::Req { id, cmd, args, approval } = frame else {
+    let Frame::Req {
+        id,
+        cmd,
+        args,
+        approval,
+    } = frame
+    else {
         return None;
     };
     if !conn.take_token() {
-        return Some(Frame::fail(id, RemoteError::new("rate_limited", tr!("请求过于频繁"))));
+        return Some(Frame::fail(
+            id,
+            RemoteError::new("rate_limited", tr!("请求过于频繁")),
+        ));
     }
     if conn.inflight.fetch_add(1, Ordering::SeqCst) >= MAX_INFLIGHT {
         conn.inflight.fetch_sub(1, Ordering::SeqCst);
-        return Some(Frame::fail(id, RemoteError::new("rate_limited", tr!("请求过于频繁"))));
+        return Some(Frame::fail(
+            id,
+            RemoteError::new("rate_limited", tr!("请求过于频繁")),
+        ));
     }
     let app = app.clone();
     let worker_conn = Arc::clone(conn);
@@ -417,7 +456,10 @@ pub(super) fn dispatch(app: &AppHandle, conn: &Arc<Conn>, frame: Frame) -> Optio
         });
     if spawned.is_err() {
         conn.inflight.fetch_sub(1, Ordering::SeqCst);
-        return Some(Frame::fail(id, RemoteError::new("internal", tr!("主机繁忙"))));
+        return Some(Frame::fail(
+            id,
+            RemoteError::new("internal", tr!("主机繁忙")),
+        ));
     }
     None
 }

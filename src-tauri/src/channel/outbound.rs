@@ -1111,10 +1111,7 @@ fn feishu_elements(text: &str) -> Vec<serde_json::Value> {
             let trimmed = line.trim_start_matches([' ', '\t']);
             let closes = trimmed.starts_with(mark)
                 && trimmed.chars().take_while(|ch| *ch == mark).count() >= len
-                && trimmed
-                    .trim_start_matches(mark)
-                    .trim()
-                    .is_empty();
+                && trimmed.trim_start_matches(mark).trim().is_empty();
             if closes {
                 fence = None;
             }
@@ -1128,9 +1125,7 @@ fn feishu_elements(text: &str) -> Vec<serde_json::Value> {
             continue;
         }
         match pipe_row(line) {
-            PipeRow::Cells(cells)
-                if pending.is_empty() || cells.len() == pending[0].len() =>
-            {
+            PipeRow::Cells(cells) if pending.is_empty() || cells.len() == pending[0].len() => {
                 pending.push(cells);
             }
             PipeRow::Cells(cells) => {
@@ -1152,7 +1147,10 @@ fn feishu_elements(text: &str) -> Vec<serde_json::Value> {
 
 fn opening_fence(line: &str) -> Option<(char, usize)> {
     let trimmed = line.trim_start_matches([' ', '\t']);
-    let mark = trimmed.chars().next().filter(|ch| *ch == '`' || *ch == '~')?;
+    let mark = trimmed
+        .chars()
+        .next()
+        .filter(|ch| *ch == '`' || *ch == '~')?;
     let len = trimmed.chars().take_while(|ch| *ch == mark).count();
     (len >= 3).then_some((mark, len))
 }
@@ -1178,7 +1176,10 @@ fn pipe_row(line: &str) -> PipeRow {
     if cells.len() < 2 {
         return PipeRow::Other;
     }
-    let cells: Vec<String> = cells.into_iter().map(|cell| cell.trim().to_string()).collect();
+    let cells: Vec<String> = cells
+        .into_iter()
+        .map(|cell| cell.trim().to_string())
+        .collect();
     if cells.iter().all(|cell| {
         let cell = cell.as_str();
         !cell.is_empty() && cell.chars().all(|ch| ch == '-' || ch == ':')
@@ -1364,7 +1365,10 @@ pub fn recover_pending(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{expand_genui, feishu_elements, feishu_table_card, join_reply_parts, split_message, split_questions};
+    use super::{
+        expand_genui, feishu_elements, feishu_table_card, join_reply_parts, split_message,
+        split_questions,
+    };
 
     #[test]
     fn joins_multi_agent_replies_with_names() {
@@ -1392,7 +1396,10 @@ mod tests {
         let card: serde_json::Value = serde_json::from_str(&payload).unwrap();
         let elements = card["body"]["elements"].as_array().unwrap();
         assert_eq!(elements[0]["tag"], "markdown");
-        assert!(elements[0]["content"].as_str().unwrap().contains("税务信息缺失"));
+        assert!(elements[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("税务信息缺失"));
         assert_eq!(elements[1]["tag"], "table");
         assert_eq!(elements[1]["columns"][0]["display_name"], "来源");
         assert_eq!(elements[1]["columns"][1]["display_name"], "客户数");

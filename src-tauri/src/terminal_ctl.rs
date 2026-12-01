@@ -8,12 +8,7 @@ use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
-use crate::{
-    canvas_bridge,
-    ctl::RunCtx,
-    database::AppState,
-    session,
-};
+use crate::{canvas_bridge, ctl::RunCtx, database::AppState, session};
 
 const UI_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -118,20 +113,15 @@ fn pick_target(
                 cwd.starts_with(&root)
             })
             .ok_or_else(|| {
-                TerminalCtlError::new(
-                    "terminal.invalid_args",
-                    tr!("cwd 不在当前会话的工作区内"),
-                )
+                TerminalCtlError::new("terminal.invalid_args", tr!("cwd 不在当前会话的工作区内"))
             })?
     } else {
-        workspaces
-            .first()
-            .ok_or_else(|| {
-                TerminalCtlError::new(
-                    "terminal.no_workspace",
-                    tr!("当前会话没有可打开的工作区终端"),
-                )
-            })?
+        workspaces.first().ok_or_else(|| {
+            TerminalCtlError::new(
+                "terminal.no_workspace",
+                tr!("当前会话没有可打开的工作区终端"),
+            )
+        })?
     };
 
     let default_cwd = if chosen.work_path.is_empty() {
@@ -166,20 +156,14 @@ fn ui_result(value: Value) -> Result<Value, TerminalCtlError> {
         .get("reason")
         .and_then(Value::as_str)
         .unwrap_or("ui_timeout");
-    let message = value
-        .get("message")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let message = value.get("message").and_then(Value::as_str).unwrap_or("");
     let (code, fallback) = match reason {
         "no_workspace" => (
             "terminal.no_workspace",
             tr!("当前会话没有可打开的工作区终端"),
         ),
         "not_found" => ("terminal.not_found", tr!("没有打开的终端")),
-        "session_closed" | "ui_timeout" => (
-            "terminal.ui_timeout",
-            tr!("界面没有在时限内打开终端"),
-        ),
+        "session_closed" | "ui_timeout" => ("terminal.ui_timeout", tr!("界面没有在时限内打开终端")),
         _ => ("terminal.failed", tr!("打开集成终端失败")),
     };
     Err(TerminalCtlError::new(
@@ -201,11 +185,9 @@ fn ensure_not_plan(app: &AppHandle, run_id: &str, method: &str) -> Result<(), Te
         .lock_db()
         .map_err(|error| TerminalCtlError::new("terminal.internal", error))?;
     let mode: Option<String> = db
-        .query_row(
-            "SELECT mode FROM agent_runs WHERE id=?1",
-            [run_id],
-            |row| row.get(0),
-        )
+        .query_row("SELECT mode FROM agent_runs WHERE id=?1", [run_id], |row| {
+            row.get(0)
+        })
         .optional()
         .map_err(|error| TerminalCtlError::new("terminal.internal", error.to_string()))?;
     if mode.as_deref() == Some("plan") {

@@ -44,7 +44,9 @@ impl Role {
             | Perm::GitWrite
             | Perm::GitPush
             | Perm::ProjectWrite => Role::Developer,
-            Perm::TaskManage | Perm::Terminal | Perm::ProjectDelete | Perm::RemoteAdmin => Role::Owner,
+            Perm::TaskManage | Perm::Terminal | Perm::ProjectDelete | Perm::RemoteAdmin => {
+                Role::Owner
+            }
         };
         self >= minimum
     }
@@ -117,7 +119,10 @@ impl Perm {
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        ALL_PERMS.iter().copied().find(|perm| perm.as_str() == value)
+        ALL_PERMS
+            .iter()
+            .copied()
+            .find(|perm| perm.as_str() == value)
     }
 
     /// 分组开启审批时，这些操作需要主机端逐次批准。
@@ -321,7 +326,9 @@ pub fn run_principal(db: &Connection, run_id: &str) -> Result<Principal, String>
                 .optional()
                 .map_err(|error| error.to_string())?;
             if let Some((kind, meta)) = source {
-                if let Some(principal) = principal_from_source(db, kind.as_deref(), meta.as_deref())? {
+                if let Some(principal) =
+                    principal_from_source(db, kind.as_deref(), meta.as_deref())?
+                {
                     return Ok(principal);
                 }
             }

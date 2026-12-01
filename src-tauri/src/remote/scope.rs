@@ -37,10 +37,14 @@ pub struct ScopeData {
 impl ScopeData {
     pub fn load(db: &Connection) -> Result<Self, String> {
         let mut statement = db
-            .prepare("SELECT id, origin_principal FROM chat_sessions WHERE origin_principal IS NOT NULL")
+            .prepare(
+                "SELECT id, origin_principal FROM chat_sessions WHERE origin_principal IS NOT NULL",
+            )
             .map_err(err)?;
         let origins = statement
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(err)?
             .collect::<rusqlite::Result<HashMap<_, _>>>()
             .map_err(err)?;
@@ -48,7 +52,9 @@ impl ScopeData {
             .prepare("SELECT id, group_id FROM remote_devices")
             .map_err(err)?;
         let device_groups = statement
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(err)?
             .collect::<rusqlite::Result<HashMap<_, _>>>()
             .map_err(err)?;
@@ -59,7 +65,12 @@ impl ScopeData {
     }
 
     /// 规则见 docs/多设备-技术方案.md §4.5。
-    pub fn session_access(&self, ctx: &DeviceCtx, session_id: &str, project_ids: &[String]) -> Access {
+    pub fn session_access(
+        &self,
+        ctx: &DeviceCtx,
+        session_id: &str,
+        project_ids: &[String],
+    ) -> Access {
         let projects_ok = project_ids
             .iter()
             .all(|project_id| project_in_scope(&ctx.group, project_id));
@@ -98,7 +109,11 @@ impl ScopeData {
     }
 }
 
-pub fn session_access(db: &Connection, ctx: &DeviceCtx, session_id: &str) -> Result<Access, String> {
+pub fn session_access(
+    db: &Connection,
+    ctx: &DeviceCtx,
+    session_id: &str,
+) -> Result<Access, String> {
     let exists: bool = db
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM chat_sessions WHERE id=?1)",
@@ -124,9 +139,11 @@ pub fn session_of_run(db: &Connection, run_id: &str) -> Result<Option<String>, S
 }
 
 pub fn session_of_task(db: &Connection, task_id: &str) -> Result<Option<String>, String> {
-    db.query_row("SELECT session_id FROM tasks WHERE id=?1", [task_id], |row| {
-        row.get(0)
-    })
+    db.query_row(
+        "SELECT session_id FROM tasks WHERE id=?1",
+        [task_id],
+        |row| row.get(0),
+    )
     .optional()
     .map_err(err)
 }
@@ -141,7 +158,10 @@ pub fn session_of_message(db: &Connection, message_id: &str) -> Result<Option<St
     .map_err(err)
 }
 
-pub fn session_of_attachment(db: &Connection, attachment_id: &str) -> Result<Option<String>, String> {
+pub fn session_of_attachment(
+    db: &Connection,
+    attachment_id: &str,
+) -> Result<Option<String>, String> {
     db.query_row(
         "SELECT session_id FROM message_attachments WHERE id=?1",
         [attachment_id],
@@ -158,7 +178,10 @@ pub struct WorkspaceInfo {
     pub isolation_mode: String,
 }
 
-pub fn workspace_info(db: &Connection, workspace_id: &str) -> Result<Option<WorkspaceInfo>, String> {
+pub fn workspace_info(
+    db: &Connection,
+    workspace_id: &str,
+) -> Result<Option<WorkspaceInfo>, String> {
     db.query_row(
         "SELECT project_id, session_id, work_path, isolation_mode FROM workspaces WHERE id=?1",
         [workspace_id],
@@ -176,7 +199,11 @@ pub fn workspace_info(db: &Connection, workspace_id: &str) -> Result<Option<Work
 }
 
 /// 工作区对设备的访问级别：需求在范围内；会话专属工作区还要求会话可见。
-pub fn workspace_access(db: &Connection, ctx: &DeviceCtx, workspace_id: &str) -> Result<Access, String> {
+pub fn workspace_access(
+    db: &Connection,
+    ctx: &DeviceCtx,
+    workspace_id: &str,
+) -> Result<Access, String> {
     let Some(info) = workspace_info(db, workspace_id)? else {
         return Ok(Access::Hidden);
     };
@@ -191,9 +218,7 @@ pub fn workspace_access(db: &Connection, ctx: &DeviceCtx, workspace_id: &str) ->
 
 /// 所有工作区根目录（含会话专属 worktree）；终端 cwd 校验用。
 pub fn visible_workspace_roots(db: &Connection, ctx: &DeviceCtx) -> Result<Vec<PathBuf>, String> {
-    let mut statement = db
-        .prepare("SELECT id FROM workspaces")
-        .map_err(err)?;
+    let mut statement = db.prepare("SELECT id FROM workspaces").map_err(err)?;
     let ids = statement
         .query_map([], |row| row.get::<_, String>(0))
         .map_err(err)?
@@ -290,9 +315,7 @@ pub struct Filter<'a> {
 impl<'a> Filter<'a> {
     pub fn new(db: &Connection, ctx: &'a DeviceCtx) -> Result<Self, String> {
         let data = ScopeData::load(db)?;
-        let mut statement = db
-            .prepare("SELECT id FROM chat_sessions")
-            .map_err(err)?;
+        let mut statement = db.prepare("SELECT id FROM chat_sessions").map_err(err)?;
         let session_ids = statement
             .query_map([], |row| row.get::<_, String>(0))
             .map_err(err)?
@@ -412,24 +435,31 @@ impl<'a> Filter<'a> {
         }
         if let Some(items) = array_mut(&mut value, "mergeSessions") {
             items.retain(|item| {
-                str_field(item, "workspaceId").is_some_and(|id| self.visible_workspaces.contains(id))
+                str_field(item, "workspaceId")
+                    .is_some_and(|id| self.visible_workspaces.contains(id))
             });
         }
         if let Some(object) = value.as_object_mut() {
             let automations = if self.ctx.group.page_visible(super::store::PAGE_AUTOMATION) {
-                object.get_mut("automations").and_then(Value::as_array_mut).map(|items| {
-                    items
-                        .iter_mut()
-                        .filter_map(Value::as_object_mut)
-                        .for_each(|item| {
-                            item.remove("webhookToken");
-                        });
-                    items.clone()
-                })
+                object
+                    .get_mut("automations")
+                    .and_then(Value::as_array_mut)
+                    .map(|items| {
+                        items
+                            .iter_mut()
+                            .filter_map(Value::as_object_mut)
+                            .for_each(|item| {
+                                item.remove("webhookToken");
+                            });
+                        items.clone()
+                    })
             } else {
                 None
             };
-            object.insert("automations".into(), Value::Array(automations.unwrap_or_default()));
+            object.insert(
+                "automations".into(),
+                Value::Array(automations.unwrap_or_default()),
+            );
             object.insert("resources".into(), Value::Array(Vec::new()));
             let settings = object
                 .get("settings")
@@ -552,7 +582,10 @@ pub fn filter_catalog(group: &Group, mut value: Value) -> Value {
                 && str_field(item, "leaderAgentId").is_some_and(|id| visible_ids.contains(id))
         });
         for squad in squads.iter_mut() {
-            if let Some(members) = squad.get_mut("memberAgentIds").and_then(Value::as_array_mut) {
+            if let Some(members) = squad
+                .get_mut("memberAgentIds")
+                .and_then(Value::as_array_mut)
+            {
                 members.retain(|id| id.as_str().is_some_and(|id| visible_ids.contains(id)));
             }
         }
@@ -579,7 +612,12 @@ fn referenced_ids(agents: &[Value], key: &str) -> HashSet<String> {
         .collect()
 }
 
-fn retain_bound(root: &mut serde_json::Map<String, Value>, key: &str, group: &Group, bound: &HashSet<String>) {
+fn retain_bound(
+    root: &mut serde_json::Map<String, Value>,
+    key: &str,
+    group: &Group,
+    bound: &HashSet<String>,
+) {
     let Some(items) = root.get_mut(key).and_then(Value::as_array_mut) else {
         return;
     };

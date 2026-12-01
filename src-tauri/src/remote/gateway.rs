@@ -7,8 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use super::{
     admin::{self, Actor},
     frame::{Frame, RemoteError},
-    identity, ipc,
-    pairing,
+    identity, ipc, pairing,
     permission::DeviceCtx,
     rules::{self, arg, Exec},
     send,
@@ -58,7 +57,14 @@ pub fn handle(
         let authorized = rules::authorize(&db, &ctx, cmd, &args)
             .and_then(|plan| check_approval(&db, &ctx, cmd, &args, approval.as_deref(), plan));
         if let Err(error) = &authorized {
-            audit(&db, &ctx, cmd, None, outcome_of(error), json!({ "error": error.message }));
+            audit(
+                &db,
+                &ctx,
+                cmd,
+                None,
+                outcome_of(error),
+                json!({ "error": error.message }),
+            );
         }
         authorized?
     };
@@ -70,12 +76,22 @@ pub fn handle(
         Exec::QueueSave => Ok(Value::Null),
     };
     let db = state.lock_db().map_err(internal)?;
-    let resource = plan.resource.as_ref().map(|(kind, id)| (*kind, id.as_str()));
+    let resource = plan
+        .resource
+        .as_ref()
+        .map(|(kind, id)| (*kind, id.as_str()));
     let value = match result {
         Ok(value) => value,
         Err(error) => {
             if cmd == "export_catalog" || !rules::is_read(plan.perm) {
-                audit(&db, &ctx, cmd, resource, "error", json!({ "error": error.message }));
+                audit(
+                    &db,
+                    &ctx,
+                    cmd,
+                    resource,
+                    "error",
+                    json!({ "error": error.message }),
+                );
             }
             return Err(error);
         }
@@ -107,7 +123,11 @@ pub fn handle(
 /// 文件监听按 owner 维护列表；远程设备的 owner 加上设备前缀，不会覆盖主机本机界面的监听。
 fn device_scoped_args(ctx: &DeviceCtx, cmd: &str, mut args: Value) -> Value {
     if cmd == "explorer_watch_workspaces" {
-        let owner = format!("{}:{}", ctx.principal_key(), arg(&args, "owner").unwrap_or_default());
+        let owner = format!(
+            "{}:{}",
+            ctx.principal_key(),
+            arg(&args, "owner").unwrap_or_default()
+        );
         if let Some(object) = args.as_object_mut() {
             object.insert("owner".into(), Value::String(owner));
         }
@@ -131,8 +151,20 @@ fn audit(
     outcome: &str,
     detail: Value,
 ) {
-    let action = if cmd == "export_catalog" { "catalog_export" } else { "invoke" };
-    store::audit_device(db, &ctx.device.id, action, Some(cmd), resource, outcome, detail);
+    let action = if cmd == "export_catalog" {
+        "catalog_export"
+    } else {
+        "invoke"
+    };
+    store::audit_device(
+        db,
+        &ctx.device.id,
+        action,
+        Some(cmd),
+        resource,
+        outcome,
+        detail,
+    );
 }
 
 /// 分组开启了审批时，高危操作必须带一张已批准、参数一致、未过期未使用的票据。
@@ -165,7 +197,8 @@ fn pair(app: &AppHandle, conn: &Arc<Conn>, args: &Value) -> Result<Value, Remote
     if conn.device_id().is_some() {
         return Err(RemoteError::new("paired", tr!("设备已经配对过")));
     }
-    let identity = identity::load_or_create(&server::app_data(app).map_err(internal)?).map_err(internal)?;
+    let identity =
+        identity::load_or_create(&server::app_data(app).map_err(internal)?).map_err(internal)?;
     let device_name = arg(args, "deviceName")
         .unwrap_or_default()
         .trim()
@@ -215,7 +248,15 @@ fn pair(app: &AppHandle, conn: &Arc<Conn>, args: &Value) -> Result<Value, Remote
         RemoteError::new("pair_rejected", error)
     })?;
     if let Ok(db) = app.state::<AppState>().lock_db() {
-        store::audit_device(&db, &device.id, "pair", None, None, "ok", json!({ "address": conn.address }));
+        store::audit_device(
+            &db,
+            &device.id,
+            "pair",
+            None,
+            None,
+            "ok",
+            json!({ "address": conn.address }),
+        );
     }
     conn.set_device(&device.id);
     server::on_device_online(app, &device.id, &conn.address);
@@ -252,8 +293,16 @@ const ADMIN_COMMANDS: &[&str] = &[
     "approval_decide",
 ];
 
-fn admin_command(app: &AppHandle, ctx: &DeviceCtx, command: &str, args: &Value) -> Result<Value, RemoteError> {
-    let required = |key: &str| arg(args, key).ok_or_else(|| RemoteError::new("bad_args", tr!("缺少参数：{key}", key = key)));
+fn admin_command(
+    app: &AppHandle,
+    ctx: &DeviceCtx,
+    command: &str,
+    args: &Value,
+) -> Result<Value, RemoteError> {
+    let required = |key: &str| {
+        arg(args, key)
+            .ok_or_else(|| RemoteError::new("bad_args", tr!("缺少参数：{key}", key = key)))
+    };
     let flag = |key: &str| args.get(key).and_then(Value::as_bool).unwrap_or(false);
     let text = |key: &str| arg(args, key).unwrap_or_default();
     match command {
@@ -274,23 +323,40 @@ fn admin_command(app: &AppHandle, ctx: &DeviceCtx, command: &str, args: &Value) 
         "approvals_list" => {
             let state = app.state::<AppState>();
             let db = state.lock_db().map_err(internal)?;
-            serde_json::to_value(store::list_approvals(&db, flag("pendingOnly")).map_err(internal)?).map_err(internal)
+            serde_json::to_value(store::list_approvals(&db, flag("pendingOnly")).map_err(internal)?)
+                .map_err(internal)
         }
         "approval_decide" => {
             admin::approval_decide(app, Actor::Device(ctx), required("id")?, flag("approve"))?;
             Ok(Value::Null)
         }
-        _ => Err(RemoteError::new("not_allowed", tr!("这个操作不支持远程调用"))),
+        _ => Err(RemoteError::new(
+            "not_allowed",
+            tr!("这个操作不支持远程调用"),
+        )),
     }
 }
 
-fn remote_command(app: &AppHandle, ctx: &DeviceCtx, command: &str, args: &Value) -> Result<Value, RemoteError> {
+fn remote_command(
+    app: &AppHandle,
+    ctx: &DeviceCtx,
+    command: &str,
+    args: &Value,
+) -> Result<Value, RemoteError> {
     if ADMIN_COMMANDS.contains(&command) {
         let cmd = format!("remote.{command}");
-        let result = admin::require_admin(ctx).and_then(|()| admin_command(app, ctx, command, args));
+        let result =
+            admin::require_admin(ctx).and_then(|()| admin_command(app, ctx, command, args));
         if let Err(error) = &result {
             if let Ok(db) = app.state::<AppState>().lock_db() {
-                audit(&db, ctx, &cmd, None, outcome_of(error), json!({ "error": error.message }));
+                audit(
+                    &db,
+                    ctx,
+                    &cmd,
+                    None,
+                    outcome_of(error),
+                    json!({ "error": error.message }),
+                );
             }
         }
         return result;
@@ -300,7 +366,8 @@ fn remote_command(app: &AppHandle, ctx: &DeviceCtx, command: &str, args: &Value)
     match command {
         "hello" => Ok(hello(ctx)),
         "request_approval" => {
-            let cmd = arg(args, "cmd").ok_or_else(|| RemoteError::new("bad_args", tr!("缺少参数：cmd")))?;
+            let cmd = arg(args, "cmd")
+                .ok_or_else(|| RemoteError::new("bad_args", tr!("缺少参数：cmd")))?;
             let call_args = args.get("args").cloned().unwrap_or_default();
             let plan = rules::authorize(&db, ctx, cmd, &call_args)?;
             if !plan.perm.high_risk() {
@@ -316,11 +383,21 @@ fn remote_command(app: &AppHandle, ctx: &DeviceCtx, command: &str, args: &Value)
                 APPROVAL_TTL_MINUTES,
             )
             .map_err(internal)?;
-            audit(&db, ctx, cmd, None, "pending", json!({ "approvalId": approval.id }));
+            audit(
+                &db,
+                ctx,
+                cmd,
+                None,
+                "pending",
+                json!({ "approvalId": approval.id }),
+            );
             let _ = app.emit(APPROVALS_CHANGED_EVENT, ());
             serde_json::to_value(approval).map_err(internal)
         }
-        _ => Err(RemoteError::new("not_allowed", tr!("这个操作不支持远程调用"))),
+        _ => Err(RemoteError::new(
+            "not_allowed",
+            tr!("这个操作不支持远程调用"),
+        )),
     }
 }
 

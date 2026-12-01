@@ -129,7 +129,10 @@ fn webview_label(id: &str) -> Result<String, String> {
     {
         return Err(tr!("浏览器标识无效"));
     }
-    let safe: String = id.chars().map(|ch| if ch == ':' { '-' } else { ch }).collect();
+    let safe: String = id
+        .chars()
+        .map(|ch| if ch == ':' { '-' } else { ch })
+        .collect();
     Ok(format!("{LABEL_PREFIX}{safe}"))
 }
 
@@ -178,7 +181,10 @@ fn note_visible(label: &str, visible: bool, x: f64, y: f64, width: f64, height: 
             &format!("显示异常 {width:.0}x{height:.0} @ {x:.0},{y:.0}"),
         );
     } else {
-        browser_log(label, &format!("显示 {width:.0}x{height:.0} @ {x:.0},{y:.0}"));
+        browser_log(
+            label,
+            &format!("显示 {width:.0}x{height:.0} @ {x:.0},{y:.0}"),
+        );
     }
 }
 
@@ -242,13 +248,30 @@ fn format_page_probe(raw: &str) -> Vec<String> {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
         return vec![format!("页面探测结果无法解析 {}", clip(raw, 200))];
     };
-    let href = value.get("href").and_then(|item| item.as_str()).unwrap_or("");
-    let title = value.get("title").and_then(|item| item.as_str()).unwrap_or("");
-    let ready = value.get("readyState").and_then(|item| item.as_str()).unwrap_or("");
-    let children = value.get("children").and_then(|item| item.as_u64()).unwrap_or(0);
-    let text = value.get("text").and_then(|item| item.as_str()).unwrap_or("");
+    let href = value
+        .get("href")
+        .and_then(|item| item.as_str())
+        .unwrap_or("");
+    let title = value
+        .get("title")
+        .and_then(|item| item.as_str())
+        .unwrap_or("");
+    let ready = value
+        .get("readyState")
+        .and_then(|item| item.as_str())
+        .unwrap_or("");
+    let children = value
+        .get("children")
+        .and_then(|item| item.as_u64())
+        .unwrap_or(0);
+    let text = value
+        .get("text")
+        .and_then(|item| item.as_str())
+        .unwrap_or("");
     let status = value.get("status").and_then(|item| item.as_i64());
-    let status_text = status.map(|code| code.to_string()).unwrap_or_else(|| "未知".into());
+    let status_text = status
+        .map(|code| code.to_string())
+        .unwrap_or_else(|| "未知".into());
     let mut lines = vec![format!(
         "页面 title={} ready={} 状态={} 节点={} href={}",
         clip(title, 80),
@@ -267,9 +290,19 @@ fn format_page_probe(raw: &str) -> Vec<String> {
     }
     if let Some(problems) = value.get("problems").and_then(|item| item.as_array()) {
         for item in problems.iter().take(8) {
-            let level = item.get("level").and_then(|value| value.as_str()).unwrap_or("error");
-            let message = item.get("message").and_then(|value| value.as_str()).unwrap_or("");
-            let kind = if level == "warn" { "页面警告" } else { "页面出错" };
+            let level = item
+                .get("level")
+                .and_then(|value| value.as_str())
+                .unwrap_or("error");
+            let message = item
+                .get("message")
+                .and_then(|value| value.as_str())
+                .unwrap_or("");
+            let kind = if level == "warn" {
+                "页面警告"
+            } else {
+                "页面出错"
+            };
             lines.push(format!("{kind} {}", clip(message, 400)));
         }
     }
@@ -309,11 +342,16 @@ fn data_directory(app: &AppHandle) -> Result<PathBuf, String> {
 
 fn main_window(app: &AppHandle) -> Result<tauri::Window, String> {
     // 有子 webview 后 get_webview_window("main") 可能失败，必须用 get_window。
-    app.get_window("main")
-        .ok_or_else(|| tr!("主窗口不存在"))
+    app.get_window("main").ok_or_else(|| tr!("主窗口不存在"))
 }
 
-fn apply_bounds(webview: &tauri::Webview, x: f64, y: f64, width: f64, height: f64) -> Result<(), String> {
+fn apply_bounds(
+    webview: &tauri::Webview,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
     webview
         .set_position(LogicalPosition::new(x, y))
         .map_err(|error| error.to_string())?;
@@ -372,7 +410,10 @@ fn build_child(
         })
         .on_new_window(move |url, _features| {
             let href = url.as_str().to_string();
-            browser_log(&label_for_window, &format!("新窗口改由系统浏览器打开 {href}"));
+            browser_log(
+                &label_for_window,
+                &format!("新窗口改由系统浏览器打开 {href}"),
+            );
             let _ = crate::commands::open_external_url(href);
             NewWindowResponse::Deny
         })
@@ -407,7 +448,11 @@ pub async fn inbox_browser_set(
 ) -> Result<(), String> {
     let label = webview_label(&browser_id)?;
     remember_source(&label, log_label);
-    let parsed_url = match url.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
+    let parsed_url = match url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
         Some(raw) => Some(validate_http_url(raw).map_err(|error| {
             browser_log(&label, &format!("地址无效 {raw}: {error}"));
             error
@@ -523,9 +568,7 @@ pub async fn inbox_browser_destroy(app: AppHandle, browser_id: String) -> Result
 
 fn require_webview(app: &AppHandle, browser_id: &str) -> Result<(tauri::Webview, String), String> {
     let label = webview_label(browser_id)?;
-    let webview = app
-        .get_webview(&label)
-        .ok_or_else(|| tr!("浏览器未打开"))?;
+    let webview = app.get_webview(&label).ok_or_else(|| tr!("浏览器未打开"))?;
     Ok((webview, label))
 }
 
@@ -562,27 +605,23 @@ pub async fn inbox_browser_eval(
 
 /// 读取缓冲的 console 日志，拼成纯文本。
 #[tauri::command]
-pub async fn inbox_browser_console_logs(app: AppHandle, browser_id: String) -> Result<String, String> {
+pub async fn inbox_browser_console_logs(
+    app: AppHandle,
+    browser_id: String,
+) -> Result<String, String> {
     let (webview, _) = require_webview(&app, &browser_id)?;
     let raw = eval_string(
         &webview,
         "JSON.stringify(window.__multaraConsoleLogs || [])",
     )?;
-    let logs: Vec<serde_json::Value> =
-        serde_json::from_str(&raw).unwrap_or_default();
+    let logs: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap_or_default();
     if logs.is_empty() {
         return Ok(String::new());
     }
     let mut lines = Vec::with_capacity(logs.len());
     for item in logs {
-        let level = item
-            .get("level")
-            .and_then(|v| v.as_str())
-            .unwrap_or("log");
-        let message = item
-            .get("message")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let level = item.get("level").and_then(|v| v.as_str()).unwrap_or("log");
+        let message = item.get("message").and_then(|v| v.as_str()).unwrap_or("");
         lines.push(format!("[{level}] {message}"));
     }
     Ok(lines.join("\n"))
@@ -600,9 +639,7 @@ pub async fn inbox_browser_screenshot(
 ) -> Result<String, String> {
     let (webview, _) = require_webview(&app, &browser_id)?;
     let window = main_window(&app)?;
-    let origin = window
-        .inner_position()
-        .map_err(|error| error.to_string())?;
+    let origin = window.inner_position().map_err(|error| error.to_string())?;
     let pos = webview.position().map_err(|error| error.to_string())?;
     let size = webview.size().map_err(|error| error.to_string())?;
     let scale = window.scale_factor().unwrap_or(1.0).max(0.1);
@@ -688,7 +725,9 @@ mod tests {
     #[test]
     fn accepts_http_urls() {
         assert_eq!(
-            validate_http_url(" https://example.com/path ").unwrap().as_str(),
+            validate_http_url(" https://example.com/path ")
+                .unwrap()
+                .as_str(),
             "https://example.com/path"
         );
     }
@@ -723,7 +762,10 @@ mod tests {
 
     #[test]
     fn webview_labels_are_per_tab_and_reject_unsafe_ids() {
-        assert_eq!(webview_label("browser:1").unwrap(), "inbox-browser-browser-1");
+        assert_eq!(
+            webview_label("browser:1").unwrap(),
+            "inbox-browser-browser-1"
+        );
         assert_eq!(
             webview_label("6f0c2b7e-1").unwrap(),
             "inbox-browser-6f0c2b7e-1"

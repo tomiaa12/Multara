@@ -137,16 +137,19 @@ pub fn normalize_code(code: &str) -> String {
         .collect()
 }
 
-pub fn create_code(host_fingerprint: &str, addresses: &[String], port: u16) -> Result<PairingCode, String> {
+pub fn create_code(
+    host_fingerprint: &str,
+    addresses: &[String],
+    port: u16,
+) -> Result<PairingCode, String> {
     let code = random_code();
     *code_slot() = Some(ActiveCode {
         code: code.clone(),
         expires_at: Instant::now() + CODE_TTL,
     });
     let address = addresses.first().cloned().unwrap_or_default();
-    let link = format!(
-        "multara://pair?addr={address}&port={port}&fp={host_fingerprint}&code={code}"
-    );
+    let link =
+        format!("multara://pair?addr={address}&port={port}&fp={host_fingerprint}&code={code}");
     let qr_svg = qr_svg(&link)?;
     Ok(PairingCode {
         code,
@@ -202,7 +205,9 @@ fn consume_code<T>(ip: &str, check: impl FnOnce(&ActiveCode) -> Option<T>) -> Re
 /// 网页设备：没有证书指纹可绑定，只比对配对码；与 `verify` 共用槽位与锁定。
 pub fn verify_code(ip: &str, code: &str) -> Result<(), CodeError> {
     let code = normalize_code(code);
-    consume_code(ip, |active| (!code.is_empty() && active.code == code).then_some(()))
+    consume_code(ip, |active| {
+        (!code.is_empty() && active.code == code).then_some(())
+    })
 }
 
 /// 证明双方看到的是同一对证书：中间人转发时两端看到的指纹不同，HMAC 一定对不上。
@@ -221,7 +226,11 @@ pub fn proof(code: &str, host_fingerprint: &str, client_fingerprint: &str) -> St
 
 /// 主机反向证明自己也知道配对码，防止手输配对码（没有二维码指纹）时被假主机冒充。
 pub fn host_proof(code: &str, host_fingerprint: &str, client_fingerprint: &str) -> String {
-    proof(code, &format!("host-{host_fingerprint}"), client_fingerprint)
+    proof(
+        code,
+        &format!("host-{host_fingerprint}"),
+        client_fingerprint,
+    )
 }
 
 /// 校验配对证明并消耗配对码（一次性），返回主机的反向证明。
@@ -249,7 +258,10 @@ fn request_network(app: &AppHandle, address: &str) -> Option<String> {
 
 /// 配对码校验通过后：在主机界面弹出确认（在线的远程管理设备经事件转发也会收到），
 /// 阻塞等待决定或超时。
-pub fn await_confirmation(app: &AppHandle, request: &PairingRequest<'_>) -> Result<store::Device, Denied> {
+pub fn await_confirmation(
+    app: &AppHandle,
+    request: &PairingRequest<'_>,
+) -> Result<store::Device, Denied> {
     let id = uuid::Uuid::new_v4().to_string();
     let (reply, receive) = mpsc::channel();
     let info = PendingPairing {
@@ -291,7 +303,13 @@ pub fn pending_info(id: &str) -> Option<PendingPairing> {
 pub fn pending_count_from(ip: &str) -> usize {
     pending()
         .values()
-        .filter(|item| item.info.address.rsplit_once(':').map_or(item.info.address.as_str(), |(host, _)| host) == ip)
+        .filter(|item| {
+            item.info
+                .address
+                .rsplit_once(':')
+                .map_or(item.info.address.as_str(), |(host, _)| host)
+                == ip
+        })
         .count()
 }
 
@@ -374,16 +392,27 @@ mod tests {
         set_code("ABCD2345");
         assert_eq!(verify_code(ip, "WRONG000"), Err(CodeError::Invalid));
         assert_eq!(verify_code(ip, "abcd-2345"), Ok(()));
-        assert_eq!(verify_code(ip, "ABCD2345"), Err(CodeError::Invalid), "配对码只能用一次");
+        assert_eq!(
+            verify_code(ip, "ABCD2345"),
+            Err(CodeError::Invalid),
+            "配对码只能用一次"
+        );
 
         set_code("ABCD2345");
         assert_eq!(verify_code(ip, "ABCD2345"), Ok(()));
         let app_proof = proof("ABCD2345", "host", "client");
-        assert!(verify(ip, "host", "client", &app_proof).is_err(), "网页用掉后控制端不能再用");
+        assert!(
+            verify(ip, "host", "client", &app_proof).is_err(),
+            "网页用掉后控制端不能再用"
+        );
 
         set_code("ABCD2345");
         assert!(verify(ip, "host", "client", &app_proof).is_ok());
-        assert_eq!(verify_code(ip, "ABCD2345"), Err(CodeError::Invalid), "控制端用掉后网页不能再用");
+        assert_eq!(
+            verify_code(ip, "ABCD2345"),
+            Err(CodeError::Invalid),
+            "控制端用掉后网页不能再用"
+        );
 
         let locked_ip = "198.51.100.8";
         set_code("ABCD2345");
@@ -391,8 +420,15 @@ mod tests {
             assert_eq!(verify_code(locked_ip, "WRONG000"), Err(CodeError::Invalid));
         }
         assert_eq!(verify_code(locked_ip, "ABCD2345"), Err(CodeError::Locked));
-        assert!(verify(locked_ip, "host", "client", &app_proof).is_err(), "两条路径共用一把锁");
-        assert_eq!(active_code().as_deref(), Some("ABCD2345"), "锁定时不消耗配对码");
+        assert!(
+            verify(locked_ip, "host", "client", &app_proof).is_err(),
+            "两条路径共用一把锁"
+        );
+        assert_eq!(
+            active_code().as_deref(),
+            Some("ABCD2345"),
+            "锁定时不消耗配对码"
+        );
         cancel_code();
         assert!(active_code().is_none());
     }

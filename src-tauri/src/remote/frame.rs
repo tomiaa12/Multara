@@ -112,7 +112,12 @@ impl FrameReader {
         if self.buffer.len() < 4 {
             return Ok(None);
         }
-        let length = u32::from_be_bytes([self.buffer[0], self.buffer[1], self.buffer[2], self.buffer[3]]) as usize;
+        let length = u32::from_be_bytes([
+            self.buffer[0],
+            self.buffer[1],
+            self.buffer[2],
+            self.buffer[3],
+        ]) as usize;
         if length > MAX_FRAME_BYTES {
             return Err("frame too large".into());
         }
@@ -175,7 +180,11 @@ pub fn run_loop<S: Read + Write>(
                     }
                 }
             }
-            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                ) => {}
             Err(error) => return LoopEnd::Error(error.to_string()),
         }
         loop {

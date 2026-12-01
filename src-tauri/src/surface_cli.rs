@@ -85,15 +85,23 @@ fn request_body(verb: &str, args: &Args) -> Result<Value, SurfaceCtlError> {
     match verb {
         "list" => Ok(json!({})),
         "open-file" => {
-            let path = args.flags.get("path").cloned().filter(|value| !value.is_empty()).ok_or_else(|| {
-                SurfaceCtlError::new("surface.invalid_args", tr!("缺少 --path"))
-            })?;
-            Ok(json!({ "path": path, "line": args.flags.get("line").and_then(|value| value.parse::<u64>().ok()) }))
+            let path = args
+                .flags
+                .get("path")
+                .cloned()
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| SurfaceCtlError::new("surface.invalid_args", tr!("缺少 --path")))?;
+            Ok(
+                json!({ "path": path, "line": args.flags.get("line").and_then(|value| value.parse::<u64>().ok()) }),
+            )
         }
         "browser-open" => {
-            let url = args.flags.get("url").cloned().filter(|value| !value.is_empty()).ok_or_else(|| {
-                SurfaceCtlError::new("surface.invalid_args", tr!("缺少 --url"))
-            })?;
+            let url = args
+                .flags
+                .get("url")
+                .cloned()
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| SurfaceCtlError::new("surface.invalid_args", tr!("缺少 --url")))?;
             Ok(json!({ "url": url }))
         }
         "browser-list" | "browser-back" | "browser-forward" | "browser-reload" => Ok(json!({})),
@@ -129,7 +137,12 @@ pub fn run(args: &[String]) -> CliOutput {
         Err(error) => return fail(error),
     };
     match env::var("MULTARA_CTL").ok().filter(|url| !url.is_empty()) {
-        Some(url) => match canvas_cli::post(url.as_str(), &format!("surface.{verb}"), &body, Duration::from_secs(20)) {
+        Some(url) => match canvas_cli::post(
+            url.as_str(),
+            &format!("surface.{verb}"),
+            &body,
+            Duration::from_secs(20),
+        ) {
             Ok(value) => finish(value),
             Err(message) => fail(SurfaceCtlError::new(
                 "surface.app_not_running",

@@ -24,10 +24,9 @@ impl Args {
         let mut flags: HashMap<String, Vec<String>> = HashMap::new();
         let mut current: Option<String> = None;
         for arg in args {
-            if let Some(name) = arg
-                .strip_prefix("--")
-                .filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
-            {
+            if let Some(name) = arg.strip_prefix("--").filter(|name| {
+                !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            }) {
                 flags.entry(name.to_string()).or_default();
                 current = Some(name.to_string());
                 continue;
@@ -48,7 +47,10 @@ impl Args {
     }
 
     fn one(&self, name: &str) -> Option<&str> {
-        self.flags.get(name).and_then(|list| list.first()).map(String::as_str)
+        self.flags
+            .get(name)
+            .and_then(|list| list.first())
+            .map(String::as_str)
     }
 
     fn many(&self, name: &str) -> Vec<String> {
@@ -57,11 +59,17 @@ impl Args {
 
     /// `--flag` 或 `--flag true` 为真，`--flag false` 为假。没写这个参数则是 None。
     fn boolean(&self, name: &str) -> Result<Option<bool>, String> {
-        let Some(list) = self.flags.get(name) else { return Ok(None) };
+        let Some(list) = self.flags.get(name) else {
+            return Ok(None);
+        };
         match list.first().map(String::as_str) {
             None | Some("true") | Some("1") => Ok(Some(true)),
             Some("false") | Some("0") => Ok(Some(false)),
-            Some(other) => Err(tr!("--{name} 只能是 true 或 false，收到 {other}", name = name, other = other)),
+            Some(other) => Err(tr!(
+                "--{name} 只能是 true 或 false，收到 {other}",
+                name = name,
+                other = other
+            )),
         }
     }
 }
@@ -74,7 +82,11 @@ fn current_node_run(db: &Connection) -> Result<store::NodeRun, String> {
     }
     let run_id = env::var("MULTARA_RUN_ID").map_err(|_| tr!("当前运行不属于工作流节点"))?;
     let session: Option<String> = db
-        .query_row("SELECT session_id FROM agent_runs WHERE id=?1", [&run_id], |row| row.get(0))
+        .query_row(
+            "SELECT session_id FROM agent_runs WHERE id=?1",
+            [&run_id],
+            |row| row.get(0),
+        )
         .optional()
         .map_err(|error| error.to_string())?;
     let session = session.ok_or_else(|| tr!("当前运行不属于工作流节点"))?;
@@ -88,11 +100,19 @@ fn pretty(value: &Value) -> String {
 }
 
 fn workflow_id(parsed: &Args) -> Result<&str, String> {
-    parsed.positional.get(2).map(String::as_str).ok_or_else(|| tr!("缺少工作流 id"))
+    parsed
+        .positional
+        .get(2)
+        .map(String::as_str)
+        .ok_or_else(|| tr!("缺少工作流 id"))
 }
 
 fn edit_tasks(db: &Connection, parsed: &Args) -> Result<String, String> {
-    let head = parsed.positional.get(2).map(String::as_str).unwrap_or("list");
+    let head = parsed
+        .positional
+        .get(2)
+        .map(String::as_str)
+        .unwrap_or("list");
     let (action, explicit) = match head {
         "add" | "remove" | "list" => (head, parsed.one("workflow")),
         other => ("list", Some(other)),
@@ -147,7 +167,10 @@ fn parse_kind(raw: &str) -> Result<NodeKind, String> {
         "agent" => Ok(NodeKind::Agent),
         "output" => Ok(NodeKind::Output),
         "trigger" | "start" => Err(tr!("开始节点每个工作流只有一个，创建时自带")),
-        other => Err(tr!("节点类型只能是 agent 或 output，收到 {kind}", kind = other)),
+        other => Err(tr!(
+            "节点类型只能是 agent 或 output，收到 {kind}",
+            kind = other
+        )),
     }
 }
 
@@ -167,7 +190,11 @@ fn default_config(kind: NodeKind) -> Value {
 }
 
 fn unique_id(used: &[String], base: &str) -> String {
-    let base = if model::is_valid_id(base) { base.to_string() } else { "step".into() };
+    let base = if model::is_valid_id(base) {
+        base.to_string()
+    } else {
+        "step".into()
+    };
     if !used.iter().any(|id| id == &base) {
         return base;
     }
@@ -183,14 +210,22 @@ fn unique_id(used: &[String], base: &str) -> String {
 
 fn place(def: &WorkflowDef, x: Option<&str>, y: Option<&str>) -> Result<Value, String> {
     let parse = |raw: &str, flag: &str| {
-        raw.parse::<f64>().map_err(|_| tr!("--{flag} 要是数字", flag = flag))
+        raw.parse::<f64>()
+            .map_err(|_| tr!("--{flag} 要是数字", flag = flag))
     };
     if let (Some(x), Some(y)) = (x, y) {
         return Ok(json!({ "x": parse(x, "x")?, "y": parse(y, "y")? }));
     }
-    let right = def.nodes.iter().filter_map(|node| node.position.get("x").and_then(Value::as_f64)).fold(80.0, f64::max);
+    let right = def
+        .nodes
+        .iter()
+        .filter_map(|node| node.position.get("x").and_then(Value::as_f64))
+        .fold(80.0, f64::max);
     let y = y.map(|raw| parse(raw, "y")).transpose()?.unwrap_or(200.0);
-    let x = x.map(|raw| parse(raw, "x")).transpose()?.unwrap_or(right + 220.0);
+    let x = x
+        .map(|raw| parse(raw, "x"))
+        .transpose()?
+        .unwrap_or(right + 220.0);
     Ok(json!({ "x": x, "y": y }))
 }
 
@@ -358,12 +393,17 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
 
 fn edit_node(db: &Connection, parsed: &Args, now: &str) -> Result<String, String> {
     let action = parsed.positional.get(2).map(String::as_str).unwrap_or("");
-    let workflow = parsed.positional.get(3).ok_or_else(|| tr!("缺少工作流 id"))?;
+    let workflow = parsed
+        .positional
+        .get(3)
+        .ok_or_else(|| tr!("缺少工作流 id"))?;
     let mut def = store::draft(db, workflow)?;
     let result = match action {
         "add" => {
             let kind = parse_kind(parsed.one("kind").ok_or_else(|| tr!("缺少 --kind"))?)?;
-            if kind == NodeKind::Output && def.nodes.iter().any(|node| node.kind == NodeKind::Output) {
+            if kind == NodeKind::Output
+                && def.nodes.iter().any(|node| node.kind == NodeKind::Output)
+            {
                 return Err(tr!("结束节点只能有一个"));
             }
             let title = parsed.one("title").unwrap_or(match kind {
@@ -373,8 +413,14 @@ fn edit_node(db: &Connection, parsed: &Args, now: &str) -> Result<String, String
             });
             let used: Vec<String> = def.nodes.iter().map(|node| node.id.clone()).collect();
             let id = match parsed.one("id") {
-                Some(id) if model::is_valid_id(id) && !used.iter().any(|item| item == id) => id.to_string(),
-                Some(id) if !model::is_valid_id(id) => return Err(tr!("节点 id 要以小写字母开头，只能包含小写字母、数字和下划线")),
+                Some(id) if model::is_valid_id(id) && !used.iter().any(|item| item == id) => {
+                    id.to_string()
+                }
+                Some(id) if !model::is_valid_id(id) => {
+                    return Err(tr!(
+                        "节点 id 要以小写字母开头，只能包含小写字母、数字和下划线"
+                    ))
+                }
                 Some(id) => return Err(tr!("节点 id {id} 已经存在", id = id)),
                 None => unique_id(&used, kind.as_str()),
             };
@@ -385,7 +431,8 @@ fn edit_node(db: &Connection, parsed: &Args, now: &str) -> Result<String, String
                 }
             }
             if let Some(raw) = parsed.one("config") {
-                let extra: Value = serde_json::from_str(raw).map_err(|error| tr!("--config 不是合法的 JSON：{error}", error = error))?;
+                let extra: Value = serde_json::from_str(raw)
+                    .map_err(|error| tr!("--config 不是合法的 JSON：{error}", error = error))?;
                 if let (Some(base), Some(extra)) = (config.as_object_mut(), extra.as_object()) {
                     for (key, value) in extra {
                         base.insert(key.clone(), value.clone());
@@ -399,7 +446,11 @@ fn edit_node(db: &Connection, parsed: &Args, now: &str) -> Result<String, String
                 description: None,
                 config,
                 workspaces: Vec::new(),
-                timeout_minutes: parsed.one("timeout").map(|raw| raw.parse::<u32>()).transpose().map_err(|_| tr!("--timeout 要是分钟数"))?,
+                timeout_minutes: parsed
+                    .one("timeout")
+                    .map(|raw| raw.parse::<u32>())
+                    .transpose()
+                    .map_err(|_| tr!("--timeout 要是分钟数"))?,
                 position: place(&def, parsed.one("x"), parsed.one("y"))?,
             };
             let shown = node_json(&node);
@@ -407,18 +458,32 @@ fn edit_node(db: &Connection, parsed: &Args, now: &str) -> Result<String, String
             shown
         }
         "set" => {
-            let node_id = parsed.positional.get(4).map(String::as_str).ok_or_else(|| tr!("缺少节点 id"))?;
+            let node_id = parsed
+                .positional
+                .get(4)
+                .map(String::as_str)
+                .ok_or_else(|| tr!("缺少节点 id"))?;
             let position = if parsed.one("x").is_some() || parsed.one("y").is_some() {
                 let current = def.nodes.iter().find(|node| node.id == node_id);
-                let current_x = current.and_then(|node| node.position.get("x")).and_then(Value::as_f64).map(|value| value.to_string());
-                let current_y = current.and_then(|node| node.position.get("y")).and_then(Value::as_f64).map(|value| value.to_string());
+                let current_x = current
+                    .and_then(|node| node.position.get("x"))
+                    .and_then(Value::as_f64)
+                    .map(|value| value.to_string());
+                let current_y = current
+                    .and_then(|node| node.position.get("y"))
+                    .and_then(Value::as_f64)
+                    .map(|value| value.to_string());
                 let x = parsed.one("x").or(current_x.as_deref());
                 let y = parsed.one("y").or(current_y.as_deref());
                 Some(place(&def, x, y)?)
             } else {
                 None
             };
-            let node = def.nodes.iter_mut().find(|node| node.id == node_id).ok_or_else(|| tr!("节点不存在"))?;
+            let node = def
+                .nodes
+                .iter_mut()
+                .find(|node| node.id == node_id)
+                .ok_or_else(|| tr!("节点不存在"))?;
             if let Some(title) = parsed.one("title") {
                 node.title = title.to_string();
             }
@@ -429,7 +494,8 @@ fn edit_node(db: &Connection, parsed: &Args, now: &str) -> Result<String, String
                 node.config["prompt"] = json!(prompt);
             }
             if let Some(raw) = parsed.one("config") {
-                let extra: Value = serde_json::from_str(raw).map_err(|error| tr!("--config 不是合法的 JSON：{error}", error = error))?;
+                let extra: Value = serde_json::from_str(raw)
+                    .map_err(|error| tr!("--config 不是合法的 JSON：{error}", error = error))?;
                 if !node.config.is_object() {
                     node.config = json!({});
                 }
@@ -440,7 +506,9 @@ fn edit_node(db: &Connection, parsed: &Args, now: &str) -> Result<String, String
                 }
             }
             if let Some(raw) = parsed.one("timeout") {
-                let minutes = raw.parse::<u32>().map_err(|_| tr!("--timeout 要是分钟数"))?;
+                let minutes = raw
+                    .parse::<u32>()
+                    .map_err(|_| tr!("--timeout 要是分钟数"))?;
                 node.timeout_minutes = if minutes == 0 { None } else { Some(minutes) };
             }
             if let Some(position) = position {
@@ -449,16 +517,29 @@ fn edit_node(db: &Connection, parsed: &Args, now: &str) -> Result<String, String
             node_json(node)
         }
         "remove" => {
-            let node_id = parsed.positional.get(4).map(String::as_str).ok_or_else(|| tr!("缺少节点 id"))?;
-            let node = def.nodes.iter().find(|node| node.id == node_id).ok_or_else(|| tr!("节点不存在"))?;
+            let node_id = parsed
+                .positional
+                .get(4)
+                .map(String::as_str)
+                .ok_or_else(|| tr!("缺少节点 id"))?;
+            let node = def
+                .nodes
+                .iter()
+                .find(|node| node.id == node_id)
+                .ok_or_else(|| tr!("节点不存在"))?;
             if node.kind == NodeKind::Trigger {
                 return Err(tr!("开始节点不能删除"));
             }
             def.nodes.retain(|node| node.id != node_id);
-            def.edges.retain(|edge| edge.source != node_id && edge.target != node_id);
+            def.edges
+                .retain(|edge| edge.source != node_id && edge.target != node_id);
             json!({ "removed": node_id })
         }
-        _ => return Err(tr!("用法：multara workflow node add|set|remove <工作流 id> [节点 id]")),
+        _ => {
+            return Err(tr!(
+                "用法：multara workflow node add|set|remove <工作流 id> [节点 id]"
+            ))
+        }
     };
     save(db, workflow, &def, now)?;
     Ok(pretty(&result))
@@ -466,7 +547,10 @@ fn edit_node(db: &Connection, parsed: &Args, now: &str) -> Result<String, String
 
 fn edit_edge(db: &Connection, parsed: &Args, now: &str) -> Result<String, String> {
     let action = parsed.positional.get(2).map(String::as_str).unwrap_or("");
-    let workflow = parsed.positional.get(3).ok_or_else(|| tr!("缺少工作流 id"))?;
+    let workflow = parsed
+        .positional
+        .get(3)
+        .ok_or_else(|| tr!("缺少工作流 id"))?;
     let mut def = store::draft(db, workflow)?;
     let result = match action {
         "add" => {
@@ -514,11 +598,18 @@ fn edit_edge(db: &Connection, parsed: &Args, now: &str) -> Result<String, String
 
 fn edit_input(db: &Connection, parsed: &Args, now: &str) -> Result<String, String> {
     let action = parsed.positional.get(2).map(String::as_str).unwrap_or("");
-    let workflow = parsed.positional.get(3).ok_or_else(|| tr!("缺少工作流 id"))?;
+    let workflow = parsed
+        .positional
+        .get(3)
+        .ok_or_else(|| tr!("缺少工作流 id"))?;
     let mut def = store::draft(db, workflow)?;
     let result = match action {
         "add" => {
-            let name = parsed.one("name").ok_or_else(|| tr!("缺少 --name"))?.trim().to_string();
+            let name = parsed
+                .one("name")
+                .ok_or_else(|| tr!("缺少 --name"))?
+                .trim()
+                .to_string();
             if !model::is_valid_name(&name) {
                 return Err(tr!("入参名称不能为空"));
             }
@@ -543,10 +634,18 @@ fn edit_input(db: &Connection, parsed: &Args, now: &str) -> Result<String, Strin
             shown
         }
         "set" => {
-            let name = parsed.positional.get(4).map(String::as_str).ok_or_else(|| tr!("缺少入参名称"))?;
+            let name = parsed
+                .positional
+                .get(4)
+                .map(String::as_str)
+                .ok_or_else(|| tr!("缺少入参名称"))?;
             let primary = parsed.boolean("primary")?;
             let shown = {
-                let field = def.inputs.iter_mut().find(|field| field.name == name).ok_or_else(|| tr!("入参不存在"))?;
+                let field = def
+                    .inputs
+                    .iter_mut()
+                    .find(|field| field.name == name)
+                    .ok_or_else(|| tr!("入参不存在"))?;
                 if let Some(label) = parsed.one("label") {
                     field.label = Some(label.to_string());
                 }
@@ -557,7 +656,11 @@ fn edit_input(db: &Connection, parsed: &Args, now: &str) -> Result<String, Strin
                     field.primary = primary;
                 }
                 if let Some(default) = parsed.one("default") {
-                    field.default = if default.is_empty() { None } else { Some(json!(default)) };
+                    field.default = if default.is_empty() {
+                        None
+                    } else {
+                        Some(json!(default))
+                    };
                 }
                 serde_json::to_value(&field).unwrap_or(json!({ "name": name }))
             };
@@ -571,14 +674,22 @@ fn edit_input(db: &Connection, parsed: &Args, now: &str) -> Result<String, Strin
             shown
         }
         "remove" => {
-            let name = parsed.positional.get(4).map(String::as_str).ok_or_else(|| tr!("缺少入参名称"))?;
+            let name = parsed
+                .positional
+                .get(4)
+                .map(String::as_str)
+                .ok_or_else(|| tr!("缺少入参名称"))?;
             if !def.inputs.iter().any(|field| field.name == name) {
                 return Err(tr!("入参不存在"));
             }
             def.inputs.retain(|field| field.name != name);
             json!({ "removed": name })
         }
-        _ => return Err(tr!("用法：multara workflow input add|set|remove <工作流 id>")),
+        _ => {
+            return Err(tr!(
+                "用法：multara workflow input add|set|remove <工作流 id>"
+            ))
+        }
     };
     save(db, workflow, &def, now)?;
     Ok(pretty(&result))
@@ -597,28 +708,59 @@ mod tests {
     fn edits_a_workflow_draft() {
         let mut db = rusqlite::Connection::open_in_memory().unwrap();
         crate::database::migrate(&db).unwrap();
-        let created: Value = serde_json::from_str(&execute(&words("workflow create --name 演示流程"), &mut db).unwrap()).unwrap();
+        let created: Value = serde_json::from_str(
+            &execute(&words("workflow create --name 演示流程"), &mut db).unwrap(),
+        )
+        .unwrap();
         let id = created["id"].as_str().unwrap();
-        execute(&words(&format!("workflow node add {id} --kind agent --title 回答 --prompt 回答问题")), &mut db).unwrap();
-        execute(&words(&format!("workflow edge add {id} --from start --to agent")), &mut db).unwrap();
-        execute(&words(&format!("workflow input add {id} --name topic --label 主题 --required --default 你好")), &mut db).unwrap();
-        let draft: Value = serde_json::from_str(&execute(&words(&format!("workflow draft {id}")), &mut db).unwrap()).unwrap();
+        execute(
+            &words(&format!(
+                "workflow node add {id} --kind agent --title 回答 --prompt 回答问题"
+            )),
+            &mut db,
+        )
+        .unwrap();
+        execute(
+            &words(&format!("workflow edge add {id} --from start --to agent")),
+            &mut db,
+        )
+        .unwrap();
+        execute(
+            &words(&format!(
+                "workflow input add {id} --name topic --label 主题 --required --default 你好"
+            )),
+            &mut db,
+        )
+        .unwrap();
+        let draft: Value = serde_json::from_str(
+            &execute(&words(&format!("workflow draft {id}")), &mut db).unwrap(),
+        )
+        .unwrap();
         assert_eq!(draft["definition"]["nodes"].as_array().unwrap().len(), 2);
         assert_eq!(draft["definition"]["edges"].as_array().unwrap().len(), 1);
         assert_eq!(draft["definition"]["inputs"][0]["default"], "你好");
         execute(&words(&format!("workflow node remove {id} agent")), &mut db).unwrap();
-        let draft: Value = serde_json::from_str(&execute(&words(&format!("workflow draft {id}")), &mut db).unwrap()).unwrap();
+        let draft: Value = serde_json::from_str(
+            &execute(&words(&format!("workflow draft {id}")), &mut db).unwrap(),
+        )
+        .unwrap();
         assert_eq!(draft["definition"]["nodes"].as_array().unwrap().len(), 1);
         assert!(draft["definition"]["edges"].as_array().unwrap().is_empty());
     }
 
     #[test]
     fn parses_multi_value_flags() {
-        let args: Vec<String> = ["node", "output", "shots", "--files", "a.png", "b.png"].iter().map(|s| s.to_string()).collect();
+        let args: Vec<String> = ["node", "output", "shots", "--files", "a.png", "b.png"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         let parsed = Args::parse(&args);
         assert_eq!(parsed.positional, vec!["node", "output", "shots"]);
         assert_eq!(parsed.many("files"), vec!["a.png", "b.png"]);
-        let args: Vec<String> = ["node", "output", "summary", "--text", "-- 列表", "x"].iter().map(|s| s.to_string()).collect();
+        let args: Vec<String> = ["node", "output", "summary", "--text", "-- 列表", "x"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         let parsed = Args::parse(&args);
         assert_eq!(parsed.one("text"), Some("-- 列表"));
         assert_eq!(parsed.positional.last().map(String::as_str), Some("x"));

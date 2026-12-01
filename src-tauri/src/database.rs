@@ -474,12 +474,15 @@ pub(crate) fn migrate(db: &Connection) -> rusqlite::Result<()> {
     let columns = ColumnCache::new(db);
     ensure_column(&columns, "channel_allowed_users", "note", "TEXT")?;
     // 按用户绑定智能体/小队：旧版目标挂在安装上，升级时把已有授权用户回填到用户行。
-    let users_had_target = columns
-        .load("channel_allowed_users")?
-        .contains("target_id");
+    let users_had_target = columns.load("channel_allowed_users")?.contains("target_id");
     ensure_column(&columns, "channel_allowed_users", "target_type", "TEXT")?;
     ensure_column(&columns, "channel_allowed_users", "target_id", "TEXT")?;
-    ensure_column(&columns, "channel_allowed_users", "permissions_json", "TEXT")?;
+    ensure_column(
+        &columns,
+        "channel_allowed_users",
+        "permissions_json",
+        "TEXT",
+    )?;
     if !users_had_target {
         db.execute_batch(
             "UPDATE channel_allowed_users
@@ -563,8 +566,18 @@ pub(crate) fn migrate(db: &Connection) -> rusqlite::Result<()> {
     migrate_workspace_checkout_key(db)?;
     // 远程访问：发起者主体（`device:<id>` / `channel:<installation>:<sender>`），NULL 表示本机。
     crate::remote::store::migrate(db)?;
-    ensure_column(&columns, "remote_devices", "kind", "TEXT NOT NULL DEFAULT 'app'")?;
-    ensure_column(&columns, "remote_devices", "user_agent", "TEXT NOT NULL DEFAULT ''")?;
+    ensure_column(
+        &columns,
+        "remote_devices",
+        "kind",
+        "TEXT NOT NULL DEFAULT 'app'",
+    )?;
+    ensure_column(
+        &columns,
+        "remote_devices",
+        "user_agent",
+        "TEXT NOT NULL DEFAULT ''",
+    )?;
     ensure_column(&columns, "chat_sessions", "origin_principal", "TEXT")?;
     ensure_column(&columns, "agent_runs", "origin_principal", "TEXT")?;
     ensure_column(&columns, "workspaces", "origin_principal", "TEXT")?;
@@ -1225,7 +1238,9 @@ fn migrate_automation_workflow_target(db: &Connection) -> rusqlite::Result<()> {
         |row| row.get(0),
     )?;
     if !has_inputs {
-        db.execute_batch("ALTER TABLE automations ADD COLUMN inputs_template TEXT NOT NULL DEFAULT ''")?;
+        db.execute_batch(
+            "ALTER TABLE automations ADD COLUMN inputs_template TEXT NOT NULL DEFAULT ''",
+        )?;
     }
     let sql: Option<String> = db
         .query_row(
@@ -1240,8 +1255,9 @@ fn migrate_automation_workflow_target(db: &Connection) -> rusqlite::Result<()> {
     if sql.contains("'workflow'") {
         return Ok(());
     }
-    let pattern = regex::Regex::new(r"CHECK\s*\(\s*target_type\s+IN\s*\(\s*'agent'\s*,\s*'squad'\s*\)\s*\)")
-        .expect("valid regex");
+    let pattern =
+        regex::Regex::new(r"CHECK\s*\(\s*target_type\s+IN\s*\(\s*'agent'\s*,\s*'squad'\s*\)\s*\)")
+            .expect("valid regex");
     if !pattern.is_match(&sql) {
         return Ok(());
     }

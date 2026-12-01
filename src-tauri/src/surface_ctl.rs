@@ -15,7 +15,10 @@ pub struct SurfaceCtlError {
 
 impl SurfaceCtlError {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self { code, message: message.into() }
+        Self {
+            code,
+            message: message.into(),
+        }
     }
 
     pub fn to_json(&self) -> Value {
@@ -45,7 +48,10 @@ fn ui_result(value: Value) -> Result<Value, SurfaceCtlError> {
             "value": value.get("value").cloned().unwrap_or(Value::Null),
         }));
     }
-    let reason = value.get("reason").and_then(Value::as_str).unwrap_or("ui_timeout");
+    let reason = value
+        .get("reason")
+        .and_then(Value::as_str)
+        .unwrap_or("ui_timeout");
     let message = value.get("message").and_then(Value::as_str).unwrap_or("");
     let (code, fallback) = match reason {
         "unsupported" => ("surface.unsupported", tr!("当前界面不支持这项操作")),
@@ -55,7 +61,11 @@ fn ui_result(value: Value) -> Result<Value, SurfaceCtlError> {
     };
     Err(SurfaceCtlError::new(
         code,
-        if message.is_empty() { fallback } else { message.to_string() },
+        if message.is_empty() {
+            fallback
+        } else {
+            message.to_string()
+        },
     ))
 }
 

@@ -78,8 +78,7 @@ fn session_lead(app: &AppHandle, run: &QueuedRun) -> bool {
             |row| row.get(0),
         )
         .unwrap_or(true);
-    runtime_brief::session_is_lead(&db, &run.session_id, &run.agent_id, parent_run)
-        .unwrap_or(false)
+    runtime_brief::session_is_lead(&db, &run.session_id, &run.agent_id, parent_run).unwrap_or(false)
 }
 
 pub fn dispatch(app: AppHandle) {
@@ -1441,10 +1440,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 &prompt,
                 &Utc::now().to_rfc3339(),
             ) {
-                crate::diag::write(&format!(
-                    "RAW invocation write failed {}: {error}",
-                    run.id
-                ));
+                crate::diag::write(&format!("RAW invocation write failed {}: {error}", run.id));
             }
         }
         let mut child = match {
@@ -1464,7 +1460,9 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 ) {
                     command.env("MULTARA_TASK_ID", task_id);
                 }
-                if let Ok(Some(node_run)) = crate::workflow::store::node_run_by_session(&db, &run.session_id) {
+                if let Ok(Some(node_run)) =
+                    crate::workflow::store::node_run_by_session(&db, &run.session_id)
+                {
                     command.env("MULTARA_NODE_RUN_ID", node_run.id);
                 }
             }
@@ -2578,8 +2576,8 @@ fn finish(
         }
         // 工作流里单个智能体节点的回答不解析 @ 派活，避免串到流程外
         // 卡片里的空回复和「评论：」都不解析 @。写了 @ 就会再触发对方。
-        let card_mentions = matches!(classify_card_reply(output), CardReply::Reply(_))
-            || !is_card_reply(&db, run);
+        let card_mentions =
+            matches!(classify_card_reply(output), CardReply::Reply(_)) || !is_card_reply(&db, run);
         if status == "completed"
             && card_mentions
             && !crate::workflow::is_plain_agent_node_session(&db, &run.session_id)
@@ -3102,7 +3100,11 @@ fn resume_leader_after_members(
 /// 回答里以 `@成员` 开头的段落即派活（对齐 multica 的 @mention）：
 /// 去掉 @ 后的指令，连同紧跟着的清单或多段说明，在同一会话里唤起被 @ 的智能体。
 /// 这些段落从总管自己的正文里移走，避免同一句话出现两次。对方的回复和中途回报都回到这张卡片。
-fn mention_hit(paragraph: &str, agents: &[(String, String)], link: &Regex) -> Option<(String, usize)> {
+fn mention_hit(
+    paragraph: &str,
+    agents: &[(String, String)],
+    link: &Regex,
+) -> Option<(String, usize)> {
     if let Some(caps) = link.captures(paragraph) {
         let id = caps[1].to_string();
         if agents.iter().any(|(agent_id, _)| *agent_id == id) {
@@ -3148,22 +3150,22 @@ fn strip_leading_mention(text: &str) -> &str {
             let after = &rest[marker + "](mention://".len()..];
             if let Some(close) = after.find(')') {
                 let consumed = marker + "](mention://".len() + close + 1;
-                return rest[consumed..].trim_start_matches(|c: char| {
-                    c.is_whitespace() || "，,：:、".contains(c)
-                });
+                return rest[consumed..]
+                    .trim_start_matches(|c: char| c.is_whitespace() || "，,：:、".contains(c));
             }
         }
     }
     if let Some(rest) = trimmed.strip_prefix('@') {
         let cut = rest
             .char_indices()
-            .find(|(_, c)| c.is_whitespace() || matches!(*c, '（' | '(' | '，' | ',' | '：' | ':' | '、'))
+            .find(|(_, c)| {
+                c.is_whitespace() || matches!(*c, '（' | '(' | '，' | ',' | '：' | ':' | '、')
+            })
             .map(|(index, _)| index)
             .unwrap_or(rest.len());
         if cut > 0 {
-            return rest[cut..].trim_start_matches(|c: char| {
-                c.is_whitespace() || "，,：:、".contains(c)
-            });
+            return rest[cut..]
+                .trim_start_matches(|c: char| c.is_whitespace() || "，,：:、".contains(c));
         }
     }
     trimmed
@@ -3191,7 +3193,9 @@ fn is_declination(text: &str) -> bool {
     let stripped = unwrap_parens(strip_leading_mention(original));
     let compact: String = stripped
         .chars()
-        .filter(|c| !c.is_whitespace() && !"，,。．.！!；;：:、（）()【】[]「」\"'“”‘’…".contains(*c))
+        .filter(|c| {
+            !c.is_whitespace() && !"，,。．.！!；;：:、（）()【】[]「」\"'“”‘’…".contains(*c)
+        })
         .flat_map(|c| c.to_lowercase())
         .collect();
     if compact.is_empty() {
@@ -3691,7 +3695,10 @@ fn workspace_context(
 }
 
 /// 没关联项目时，这次会话的工作目录：`{app_data}/task-workspaces/{session_id}`。
-pub fn session_scratch_dir(app: &AppHandle, session_id: &str) -> Result<std::path::PathBuf, String> {
+pub fn session_scratch_dir(
+    app: &AppHandle,
+    session_id: &str,
+) -> Result<std::path::PathBuf, String> {
     let session_id = session_id.trim();
     if session_id.is_empty() || session_id.contains(['/', '\\', '.']) || session_id.contains('\0') {
         return Err(tr!("会话标识无效，无法准备工作目录"));
@@ -5640,8 +5647,8 @@ mod tests {
         claude_control_response, merge_timeline_item, normalize_runtime_line, push_tail,
         remember_claude_block, replace_assignment, runtime_stdin_payload, sanitize_value,
         should_merge_timeline, stamp_claude_tool_delta, timeline_item, tool_result_output_text,
-        tool_use_event, truncate_and_redact, DIFF_OMITTED, NormalizedEvent, PendingStream,
-        ToolErrorActor, ToolErrorTracker, MAX_CONSECUTIVE_TOOL_ERRORS,
+        tool_use_event, truncate_and_redact, NormalizedEvent, PendingStream, ToolErrorActor,
+        ToolErrorTracker, DIFF_OMITTED, MAX_CONSECUTIVE_TOOL_ERRORS,
     };
     use rusqlite::params;
     use serde_json::{json, Value};
@@ -5720,12 +5727,11 @@ mod tests {
         assert!(described.contains("[引用 Skill] repo：/skills/repo/SKILL.md"));
         assert!(described.contains("[引用任务] 修按钮（id `t1`）：用 `multara task get t1` 查看"));
         assert!(described.contains("`multara session history s1`"));
-        assert!(described.contains("[引用工作流] 建仓（id `wf1`）：用 `multara workflow draft wf1` 查看草稿"));
+        assert!(described
+            .contains("[引用工作流] 建仓（id `wf1`）：用 `multara workflow draft wf1` 查看草稿"));
         assert!(described.contains("`multara workflow publish wf1`"));
-        let automation = super::describe_references(
-            "[实体引用] automation a1 %E6%97%A5%E6%8A%A5\n改",
-            &[],
-        );
+        let automation =
+            super::describe_references("[实体引用] automation a1 %E6%97%A5%E6%8A%A5\n改", &[]);
         assert!(automation.contains("[引用自动化] 日报（id `a1`）"));
         assert!(automation.contains("`multara automation get a1`"));
         assert!(automation.contains("`multara automation update a1`"));
@@ -5751,8 +5757,14 @@ mod tests {
 
     #[test]
     fn card_reply_silence_note_and_mention() {
-        assert!(matches!(super::classify_card_reply("  "), super::CardReply::Silent));
-        assert!(matches!(super::classify_card_reply("评论："), super::CardReply::Silent));
+        assert!(matches!(
+            super::classify_card_reply("  "),
+            super::CardReply::Silent
+        ));
+        assert!(matches!(
+            super::classify_card_reply("评论："),
+            super::CardReply::Silent
+        ));
         match super::classify_card_reply("评论：等他写完即可") {
             super::CardReply::Note(text) => assert_eq!(text, "等他写完即可"),
             other => panic!("expected note, got {other:?}"),
@@ -5845,7 +5857,9 @@ mod tests {
         assert!(long_instruction.contains("1）改规则"));
         assert!(long_instruction.contains("2）改工单"));
         let leader_left: String = db
-            .query_row("SELECT content FROM messages WHERE id='run:r2'", [], |r| r.get(0))
+            .query_row("SELECT content FROM messages WHERE id='run:r2'", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(leader_left, "好的。");
         // 重复收口不会再派一次
@@ -5881,11 +5895,19 @@ mod tests {
         .unwrap();
         assert!(created.is_empty());
         let runs: i64 = db
-            .query_row("SELECT COUNT(*) FROM agent_runs WHERE parent_run_id='r'", [], |row| row.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM agent_runs WHERE parent_run_id='r'",
+                [],
+                |row| row.get(0),
+            )
             .unwrap();
         assert_eq!(runs, 0);
         let messages: i64 = db
-            .query_row("SELECT COUNT(*) FROM messages WHERE id='run:r'", [], |row| row.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE id='run:r'",
+                [],
+                |row| row.get(0),
+            )
             .unwrap();
         assert_eq!(messages, 0);
     }
@@ -5907,28 +5929,64 @@ mod tests {
                VALUES ('run:r', 's', 'assistant', '准备安排', '2026-01-01T00:00:00+00:00');",
         ).unwrap();
         let now = "2026-01-01T00:00:01+00:00";
-        assert!(super::dispatch_mentions(&db, "r", "准备安排测试库查询和测试日志。", now).unwrap().is_empty());
+        assert!(
+            super::dispatch_mentions(&db, "r", "准备安排测试库查询和测试日志。", now)
+                .unwrap()
+                .is_empty()
+        );
         let output = "我来安排。\n\n[@测试库查询](mention://agent/db) 查准入条件\n\n[@测试日志](mention://agent/logs) 核对失败原因";
         let created = super::dispatch_mentions(&db, "r", output, now).unwrap();
         assert_eq!(created.len(), 2);
-        let count: i64 = db.query_row("SELECT COUNT(*) FROM messages WHERE message_kind='assignment'", [], |r| r.get(0)).unwrap();
+        let count: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE message_kind='assignment'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(count, 2);
         for (id, agent_id) in &created {
-            let parent: String = db.query_row("SELECT parent_run_id FROM agent_runs WHERE id=?1", [id], |r| r.get(0)).unwrap();
+            let parent: String = db
+                .query_row(
+                    "SELECT parent_run_id FROM agent_runs WHERE id=?1",
+                    [id],
+                    |r| r.get(0),
+                )
+                .unwrap();
             assert_eq!(parent, "r");
             assert!(!crate::runtime_brief::session_is_lead(&db, "s", agent_id, true).unwrap());
         }
-        assert!(super::dispatch_mentions(&db, "r", output, now).unwrap().is_empty());
+        assert!(super::dispatch_mentions(&db, "r", output, now)
+            .unwrap()
+            .is_empty());
         let first = &created[0].0;
-        db.execute("UPDATE agent_runs SET status='completed' WHERE id=?1", [first]).unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='completed' WHERE id=?1",
+            [first],
+        )
+        .unwrap();
         db.execute("INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?1, 's', 'assistant', '已找到账号', ?2)", params![format!("run:{first}"), now]).unwrap();
-        assert!(super::resume_leader_after_members(&db, first, now).unwrap().is_none());
+        assert!(super::resume_leader_after_members(&db, first, now)
+            .unwrap()
+            .is_none());
         let second = &created[1].0;
-        db.execute("UPDATE agent_runs SET status='failed' WHERE id=?1", [second]).unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='failed' WHERE id=?1",
+            [second],
+        )
+        .unwrap();
         db.execute("INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?1, 's', 'assistant', '日志查询失败', ?2)", params![format!("run:{second}"), now]).unwrap();
-        let (summary_id, owner_id) = super::resume_leader_after_members(&db, second, now).unwrap().unwrap();
+        let (summary_id, owner_id) = super::resume_leader_after_members(&db, second, now)
+            .unwrap()
+            .unwrap();
         assert_eq!(owner_id, "lead");
-        let summary: String = db.query_row("SELECT assignment FROM agent_runs WHERE id=?1", [&summary_id], |r| r.get(0)).unwrap();
+        let summary: String = db
+            .query_row(
+                "SELECT assignment FROM agent_runs WHERE id=?1",
+                [&summary_id],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert!(summary.contains("已找到账号"));
         assert!(summary.contains("日志查询失败"));
         assert!(crate::runtime_brief::session_is_lead(&db, "s", &owner_id, false).unwrap());
@@ -6057,7 +6115,10 @@ mod tests {
         assert_eq!(input.get("kind").and_then(Value::as_str), Some("retry"));
         assert_eq!(input.get("attempt").and_then(Value::as_u64), Some(2));
         assert_eq!(input.get("maxRetries").and_then(Value::as_u64), Some(10));
-        assert_eq!(input.get("retryDelayMs").and_then(Value::as_u64), Some(30000));
+        assert_eq!(
+            input.get("retryDelayMs").and_then(Value::as_u64),
+            Some(30000)
+        );
         assert_eq!(
             input.get("error").and_then(Value::as_str),
             Some("Request timed out.")

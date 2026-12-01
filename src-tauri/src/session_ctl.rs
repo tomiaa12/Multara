@@ -41,12 +41,15 @@ pub fn dispatch(
     if method != "reply" {
         return Err(SessionCtlError::new(
             "session.unknown_method",
-            tr!("未知命令：multara {resource} {verb}", resource = "session", verb = method),
+            tr!(
+                "未知命令：multara {resource} {verb}",
+                resource = "session",
+                verb = method
+            ),
         ));
     }
-    let text = text(args, "text").ok_or_else(|| {
-        SessionCtlError::new("session.invalid_args", tr!("缺少 --text"))
-    })?;
+    let text = text(args, "text")
+        .ok_or_else(|| SessionCtlError::new("session.invalid_args", tr!("缺少 --text")))?;
     let outside = match args.get("outside") {
         Some(Value::Bool(value)) => *value,
         Some(Value::String(value)) => value == "true" || value == "1",
@@ -64,9 +67,10 @@ pub fn dispatch(
     let _ = app.emit("session-messages-changed", result.session_id.clone());
     let _ = app.emit("inbox-changed", ());
     if result.enqueued {
-        if let (Some(leader_run_id), Some(leader_agent_id)) =
-            (result.leader_run_id.as_deref(), result.leader_agent_id.as_deref())
-        {
+        if let (Some(leader_run_id), Some(leader_agent_id)) = (
+            result.leader_run_id.as_deref(),
+            result.leader_agent_id.as_deref(),
+        ) {
             executor::notify_run(
                 app,
                 leader_run_id,

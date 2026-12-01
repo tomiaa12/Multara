@@ -18,12 +18,12 @@ use crate::{
     diff_state_db, executor, files, git as git_manager, hook_runtime,
     models::{
         ActiveRun, Agent, AgentActivityRecord, AgentInput, Automation, AutomationInput,
-        AutomationRun, BootstrapData, ChatMessage, ChatSession, ChatSessionInput, CustomRuntimeForm,
-        CustomRuntimeInput, DashboardStats, FileContent, FileEntry, GitCommitFile, GitCommitInput,
-        GitCompareRefs, GitHistoryPage, GitIndexFile, GitLineBlame, GitRepositoryStatus,
-        GlobalResource, InboxInput, InboxItem, McpForm, McpInput, McpInputs, MessageAttachment,
-        MessageAttachmentInput, MessageUsage, Project, PromptFile, QuickAction, ResourceSource, RunMode,
-        RunStatistics, Runtime, Squad, SquadInput, StatisticGroup, Task,
+        AutomationRun, BootstrapData, ChatMessage, ChatSession, ChatSessionInput,
+        CustomRuntimeForm, CustomRuntimeInput, DashboardStats, FileContent, FileEntry,
+        GitCommitFile, GitCommitInput, GitCompareRefs, GitHistoryPage, GitIndexFile, GitLineBlame,
+        GitRepositoryStatus, GlobalResource, InboxInput, InboxItem, McpForm, McpInput, McpInputs,
+        MessageAttachment, MessageAttachmentInput, MessageUsage, Project, PromptFile, QuickAction,
+        ResourceSource, RunMode, RunStatistics, Runtime, Squad, SquadInput, StatisticGroup, Task,
         TaskInput, TimelineItem, UsageDay, WebhookDelivery, WebhookInput, Workspace,
         WorkspaceCandidate,
     },
@@ -328,7 +328,10 @@ pub fn terminal_list_open(app: AppHandle) -> Result<Vec<crate::terminal::OpenTer
 
 #[tauri::command]
 pub fn terminal_read_screen(app: AppHandle, id: String) -> Result<String, String> {
-    let dir = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
     let value = crate::terminal::read_snapshot(&dir, Some(&id), None, None)?;
     Ok(value
         .get("text")
@@ -377,7 +380,11 @@ pub async fn read_workspace_file(
 }
 
 #[tauri::command]
-pub async fn read_session_scratch_file(session_id: String, path: String, app: AppHandle) -> Result<FileContent, String> {
+pub async fn read_session_scratch_file(
+    session_id: String,
+    path: String,
+    app: AppHandle,
+) -> Result<FileContent, String> {
     let _span = crate::diag::span("read_session_scratch_file");
     tauri::async_runtime::spawn_blocking(move || {
         let root = crate::executor::session_scratch_dir(&app, &session_id)?;
@@ -2470,7 +2477,10 @@ fn scan_all(state: &AppState) -> Result<Vec<GlobalResource>, String> {
 }
 
 #[tauri::command]
-pub fn export_catalog(kind: String, state: State<'_, AppState>) -> Result<crate::portable::CatalogSnapshot, String> {
+pub fn export_catalog(
+    kind: String,
+    state: State<'_, AppState>,
+) -> Result<crate::portable::CatalogSnapshot, String> {
     let _span = crate::diag::span("export_catalog");
     let db = state.lock_db()?;
     crate::portable::export(&db, &kind)
@@ -3646,11 +3656,7 @@ pub fn list_agent_memory(
 }
 
 #[tauri::command]
-pub fn read_agent_memory(
-    agent_id: String,
-    name: String,
-    app: AppHandle,
-) -> Result<String, String> {
+pub fn read_agent_memory(agent_id: String, name: String, app: AppHandle) -> Result<String, String> {
     let _span = crate::diag::span("read_agent_memory");
     crate::agent_memory::read(&crate::agent_memory::root(&app), &agent_id, &name)
 }
@@ -3819,7 +3825,10 @@ pub fn create_task(input: TaskInput, app: AppHandle) -> Result<Task, String> {
 }
 
 #[tauri::command]
-pub fn acknowledge_task_review(task_id: String, app: AppHandle) -> Result<crate::models::Task, String> {
+pub fn acknowledge_task_review(
+    task_id: String,
+    app: AppHandle,
+) -> Result<crate::models::Task, String> {
     let state = app.state::<AppState>();
     let db = state.lock_db()?;
     ops::task::acknowledge_review(&db, &task_id)
@@ -4003,7 +4012,10 @@ pub fn agent_system_context(
         .path()
         .app_data_dir()
         .unwrap_or_else(|_| std::env::temp_dir());
-    let skill_root = app_data.join("builtin-skills").to_string_lossy().to_string();
+    let skill_root = app_data
+        .join("builtin-skills")
+        .to_string_lossy()
+        .to_string();
     let memory_dir = crate::agent_memory::ensure(&app_data.join("agent-memories"), &agent_id)
         .map(|path| path.to_string_lossy().to_string())
         .unwrap_or_default();
@@ -4525,12 +4537,7 @@ pub(crate) fn list_chat_messages_blocking(
                 run_mode: row
                     .get::<_, Option<String>>(20)?
                     .and_then(|value| value.parse().ok()),
-                usage: message_usage(
-                    row.get(21)?,
-                    row.get(22)?,
-                    row.get(23)?,
-                    row.get(24)?,
-                ),
+                usage: message_usage(row.get(21)?, row.get(22)?, row.get(23)?, row.get(24)?),
                 feishu_sends: Vec::new(),
             })
         })
@@ -5121,8 +5128,9 @@ fn send_message_inner_ext(
         let text = content.to_string();
         let session = session_id.clone();
         crate::workflow::runtime::run_engine(&app, |db, host| {
-            let mut actions = crate::workflow::engine::handle_overview_message(db, host, &session, &text)?
-                .unwrap_or_default();
+            let mut actions =
+                crate::workflow::engine::handle_overview_message(db, host, &session, &text)?
+                    .unwrap_or_default();
             if let Some(run) = crate::workflow::store::run_by_overview_session(db, &session)? {
                 actions.extend(crate::workflow::engine::advance(db, host, &run.id)?);
             }
@@ -5204,7 +5212,9 @@ fn send_message_inner_ext(
         };
         let lead = recipient
             .as_deref()
-            .map(|agent_id| crate::runtime_brief::session_is_lead(&db, &session_id, agent_id, false))
+            .map(|agent_id| {
+                crate::runtime_brief::session_is_lead(&db, &session_id, agent_id, false)
+            })
             .transpose()
             .map_err(|error| error.to_string())?
             .unwrap_or(false);
@@ -8186,16 +8196,40 @@ mod tests {
             "[实体引用] agent docs Docs\n[实体引用] agent qa QA\n一起看看",
         ] {
             let mentioned = explicit_chat_targets(content);
-            let owner = super::session_target_agent(&db, "session").unwrap().unwrap();
-            let lead = crate::runtime_brief::session_is_lead(&db, "session", &owner, false).unwrap();
+            let owner = super::session_target_agent(&db, "session")
+                .unwrap()
+                .unwrap();
+            let lead =
+                crate::runtime_brief::session_is_lead(&db, "session", &owner, false).unwrap();
             let hint = crate::runtime_brief::mention_hint("zh-CN", &mentioned, lead);
-            let created = dispatch(&db, "session", None, &format!("{hint}\n{content}"), "now", &[], RunMode::Auto).unwrap();
+            let created = dispatch(
+                &db,
+                "session",
+                None,
+                &format!("{hint}\n{content}"),
+                "now",
+                &[],
+                RunMode::Auto,
+            )
+            .unwrap();
             assert_eq!(created.len(), 1);
             assert_eq!(created[0].1, "miku");
             assert!(!hint.contains("你是负责人"));
         }
-        let member_runs: i64 = db.query_row("SELECT COUNT(*) FROM agent_runs WHERE agent_id!='miku'", [], |r| r.get(0)).unwrap();
-        let cards: i64 = db.query_row("SELECT COUNT(*) FROM messages WHERE message_kind='assignment'", [], |r| r.get(0)).unwrap();
+        let member_runs: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM agent_runs WHERE agent_id!='miku'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let cards: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE message_kind='assignment'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(member_runs, 0);
         assert_eq!(cards, 0);
     }

@@ -2,7 +2,10 @@ use std::sync::{Arc, Mutex};
 
 use rustls::{
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
-    crypto::{ring, verify_tls12_signature, verify_tls13_signature, CryptoProvider, WebPkiSupportedAlgorithms},
+    crypto::{
+        ring, verify_tls12_signature, verify_tls13_signature, CryptoProvider,
+        WebPkiSupportedAlgorithms,
+    },
     pki_types::{CertificateDer, ServerName, UnixTime},
     server::danger::{ClientCertVerified, ClientCertVerifier},
     ClientConfig, DigitallySignedStruct, DistinguishedName, ServerConfig, SignatureScheme,
@@ -91,9 +94,9 @@ impl ServerCertVerifier for PinnedServer {
             *seen = Some(actual.clone());
         }
         match &self.expected {
-            Some(expected) if !expected.eq_ignore_ascii_case(&actual) => Err(
-                rustls::Error::General("host fingerprint mismatch".into()),
-            ),
+            Some(expected) if !expected.eq_ignore_ascii_case(&actual) => {
+                Err(rustls::Error::General("host fingerprint mismatch".into()))
+            }
             _ => Ok(ServerCertVerified::assertion()),
         }
     }

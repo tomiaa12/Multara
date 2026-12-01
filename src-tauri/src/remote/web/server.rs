@@ -15,12 +15,15 @@ use std::{
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use tauri::{Emitter, Manager};
 
-use super::{
-    http::{self, Request, Response, STATUS_FORBIDDEN, STATUS_METHOD_NOT_ALLOWED, STATUS_MISDIRECTED, STATUS_NOT_FOUND, STATUS_UNAVAILABLE},
-    pair, session, socket, WebCtx,
-};
 #[cfg(not(debug_assertions))]
 use super::assets;
+use super::{
+    http::{
+        self, Request, Response, STATUS_FORBIDDEN, STATUS_METHOD_NOT_ALLOWED, STATUS_MISDIRECTED,
+        STATUS_NOT_FOUND, STATUS_UNAVAILABLE,
+    },
+    pair, session, socket, WebCtx,
+};
 use crate::database::AppState;
 use crate::remote::{frame, network};
 
@@ -117,14 +120,18 @@ pub fn accept_loop(ctx: Arc<WebCtx>, socket: TcpListener, tls: Option<Arc<Server
                 let guard = ActiveGuard;
                 let ctx = Arc::clone(&ctx);
                 let tls = tls.clone();
-                let _ = thread::Builder::new().name("multara-web-conn".into()).spawn(move || {
-                    let _guard = guard;
-                    if let Err(error) = handle_connection(&ctx, stream, peer, tls) {
-                        crate::diag::write(&format!("web connection {peer} ended: {error}"));
-                    }
-                });
+                let _ = thread::Builder::new()
+                    .name("multara-web-conn".into())
+                    .spawn(move || {
+                        let _guard = guard;
+                        if let Err(error) = handle_connection(&ctx, stream, peer, tls) {
+                            crate::diag::write(&format!("web connection {peer} ended: {error}"));
+                        }
+                    });
             }
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => thread::sleep(ACCEPT_POLL),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(ACCEPT_POLL)
+            }
             Err(error) => {
                 crate::diag::write(&format!("web accept failed: {error}"));
                 thread::sleep(ACCEPT_POLL);
@@ -134,16 +141,21 @@ pub fn accept_loop(ctx: Arc<WebCtx>, socket: TcpListener, tls: Option<Arc<Server
 }
 
 fn open_stream(mut tcp: TcpStream, tls: Option<Arc<ServerConfig>>) -> Result<WebStream, String> {
-    tcp.set_nonblocking(false).map_err(|error| error.to_string())?;
+    tcp.set_nonblocking(false)
+        .map_err(|error| error.to_string())?;
     tcp.set_nodelay(true).ok();
-    tcp.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).map_err(|error| error.to_string())?;
-    tcp.set_write_timeout(Some(frame::WRITE_TIMEOUT)).map_err(|error| error.to_string())?;
+    tcp.set_read_timeout(Some(HANDSHAKE_TIMEOUT))
+        .map_err(|error| error.to_string())?;
+    tcp.set_write_timeout(Some(frame::WRITE_TIMEOUT))
+        .map_err(|error| error.to_string())?;
     let Some(config) = tls else {
         return Ok(WebStream::Plain(tcp));
     };
     let mut connection = ServerConnection::new(config).map_err(|error| error.to_string())?;
     while connection.is_handshaking() {
-        connection.complete_io(&mut tcp).map_err(|error| error.to_string())?;
+        connection
+            .complete_io(&mut tcp)
+            .map_err(|error| error.to_string())?;
     }
     Ok(WebStream::Tls(Box::new(StreamOwned::new(connection, tcp))))
 }
@@ -157,33 +169,65 @@ fn handle_connection(
     let mut reader = BufReader::new(open_stream(tcp, tls)?);
     for served in 0..MAX_REQUESTS_PER_CONNECTION {
         if served > 0 {
-            let _ = reader.get_ref().tcp().set_read_timeout(Some(KEEP_ALIVE_IDLE));
+            let _ = reader
+                .get_ref()
+                .tcp()
+                .set_read_timeout(Some(KEEP_ALIVE_IDLE));
         }
         let request = match http::read_request(&mut reader) {
             Ok(Some(request)) => request,
             Ok(None) => break,
             Err(code) => {
-                let _ = http::write_response(reader.get_mut(), &Response::status(code), "", false, false);
+                let _ = http::write_response(
+                    reader.get_mut(),
+                    &Response::status(code),
+                    "",
+                    false,
+                    false,
+                );
                 break;
             }
         };
         let host = request.header("host").unwrap_or_default().to_string();
         if ctx.stop.load(Ordering::SeqCst) {
-            let _ = http::write_response(reader.get_mut(), &Response::status(STATUS_UNAVAILABLE), &host, false, false);
+            let _ = http::write_response(
+                reader.get_mut(),
+                &Response::status(STATUS_UNAVAILABLE),
+                &host,
+                false,
+                false,
+            );
             break;
         }
         if !http::host_allowed(&host, ctx.port, ctx.https, &ctx.allowed_addresses()) {
-            let _ = http::write_response(reader.get_mut(), &Response::status(STATUS_MISDIRECTED), &host, false, false);
+            let _ = http::write_response(
+                reader.get_mut(),
+                &Response::status(STATUS_MISDIRECTED),
+                &host,
+                false,
+                false,
+            );
             break;
         }
         if request.path == WS_PATH && request.method == "GET" {
             if !http::origin_allowed(request.header("origin"), &host, ctx.https) {
-                let _ = http::write_response(reader.get_mut(), &Response::status(STATUS_FORBIDDEN), &host, false, false);
+                let _ = http::write_response(
+                    reader.get_mut(),
+                    &Response::status(STATUS_FORBIDDEN),
+                    &host,
+                    false,
+                    false,
+                );
                 break;
             }
-            let _ = reader.get_ref().tcp().set_read_timeout(Some(frame::READ_POLL));
+            let _ = reader
+                .get_ref()
+                .tcp()
+                .set_read_timeout(Some(frame::READ_POLL));
             let leftover = reader.buffer().to_vec();
-            if let Err((response, mut stream)) = socket::serve(ctx, &request, reader.into_inner(), leftover, peer) {
+            if let Err((response, mut stream)) =
+                socket::serve(ctx, &request, reader.into_inner(), leftover, peer)
+            {
                 let _ = http::write_response(&mut stream, &response, &host, false, false);
                 stream.close();
             }
@@ -191,8 +235,14 @@ fn handle_connection(
         }
         let keep_alive = request.keep_alive() && served + 1 < MAX_REQUESTS_PER_CONNECTION;
         let response = route(ctx, &request, &host, peer);
-        http::write_response(reader.get_mut(), &response, &host, keep_alive, request.method == "HEAD")
-            .map_err(|error| error.to_string())?;
+        http::write_response(
+            reader.get_mut(),
+            &response,
+            &host,
+            keep_alive,
+            request.method == "HEAD",
+        )
+        .map_err(|error| error.to_string())?;
         if !keep_alive {
             break;
         }
@@ -207,7 +257,9 @@ fn route(ctx: &WebCtx, request: &Request, host: &str, peer: SocketAddr) -> Respo
     match path {
         SESSION_PATH if is_read => session::handle(ctx, request),
         PAIR_PATH | LOGOUT_PATH if request.method == "POST" => {
-            if !http::origin_allowed(request.header("origin"), host, ctx.https) || !request.is_json() {
+            if !http::origin_allowed(request.header("origin"), host, ctx.https)
+                || !request.is_json()
+            {
                 return Response::status(STATUS_FORBIDDEN);
             }
             if path == PAIR_PATH {

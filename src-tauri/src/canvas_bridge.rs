@@ -235,12 +235,7 @@ pub fn resolve_outbound(request_id: &str, result: Value) {
 }
 
 /// 向前端发一次带 `requestId` 的事件并等待回执（控制通道与 Canvas 共用）。
-pub fn request_frontend(
-    app: &AppHandle,
-    event: &str,
-    payload: Value,
-    timeout: Duration,
-) -> Value {
+pub fn request_frontend(app: &AppHandle, event: &str, payload: Value, timeout: Duration) -> Value {
     let request_id = uuid::Uuid::new_v4().simple().to_string();
     let (sender, receiver) = mpsc::channel();
     if let Ok(mut bridge) = bridge().lock() {

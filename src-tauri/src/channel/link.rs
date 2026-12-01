@@ -11,9 +11,9 @@ use crate::database::AppState;
 use super::feishu::ws::WsConn;
 use super::store::{self, Delivery};
 use super::{
-    dingtalk, feishu, secret, slack, telegram, wecom, weixin, ChatType, InboundEvent, Installation,
-    qq, TYPE_DINGTALK, TYPE_FEISHU, TYPE_LARK, TYPE_QQ, TYPE_SLACK, TYPE_TELEGRAM, TYPE_WECOM,
-    TYPE_WEIXIN,
+    dingtalk, feishu, qq, secret, slack, telegram, wecom, weixin, ChatType, InboundEvent,
+    Installation, TYPE_DINGTALK, TYPE_FEISHU, TYPE_LARK, TYPE_QQ, TYPE_SLACK, TYPE_TELEGRAM,
+    TYPE_WECOM, TYPE_WEIXIN,
 };
 
 pub const TEXT_LIMIT: usize = 3500;

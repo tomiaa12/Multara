@@ -270,9 +270,17 @@ fn import_agents(
             .iter()
             .filter(|item| item.system_key.is_none() && item.name == name)
             .collect();
-        let (id, saved_name) = match resolve_named(matches.len(), name, conflict, matches.first().map(|item| item.id.clone())) {
+        let (id, saved_name) = match resolve_named(
+            matches.len(),
+            name,
+            conflict,
+            matches.first().map(|item| item.id.clone()),
+        ) {
             NameAction::Skip(reason) => {
-                skipped.push(Skipped { name: name.to_string(), reason });
+                skipped.push(Skipped {
+                    name: name.to_string(),
+                    reason,
+                });
                 continue;
             }
             NameAction::Write { id, name } => (id, name),
@@ -319,9 +327,17 @@ fn import_squads(
         }
         let locals = ops::squad::list(db)?;
         let matches: Vec<&Squad> = locals.iter().filter(|item| item.name == name).collect();
-        let (id, saved_name) = match resolve_named(matches.len(), name, conflict, matches.first().map(|item| item.id.clone())) {
+        let (id, saved_name) = match resolve_named(
+            matches.len(),
+            name,
+            conflict,
+            matches.first().map(|item| item.id.clone()),
+        ) {
             NameAction::Skip(reason) => {
-                skipped.push(Skipped { name: name.to_string(), reason });
+                skipped.push(Skipped {
+                    name: name.to_string(),
+                    reason,
+                });
                 continue;
             }
             NameAction::Write { id, name } => (id, name),
@@ -345,7 +361,10 @@ fn import_squads(
         let leader = match map_member(&squad.leader_agent_id) {
             Ok(id) => id,
             Err(reason) => {
-                skipped.push(Skipped { name: name.to_string(), reason });
+                skipped.push(Skipped {
+                    name: name.to_string(),
+                    reason,
+                });
                 continue;
             }
         };
@@ -359,7 +378,10 @@ fn import_squads(
                     }
                 }
                 Err(reason) => {
-                    skipped.push(Skipped { name: name.to_string(), reason });
+                    skipped.push(Skipped {
+                        name: name.to_string(),
+                        reason,
+                    });
                     member_failed = true;
                     break;
                 }
@@ -397,7 +419,10 @@ fn import_skills(
         let owner = skill.owner.trim();
         let name = skill.name.trim();
         if plain_name(owner).is_err() || plain_name(name).is_err() {
-            skipped.push(Skipped { name: name.to_string(), reason: tr!("名称无效") });
+            skipped.push(Skipped {
+                name: name.to_string(),
+                reason: tr!("名称无效"),
+            });
             continue;
         }
         if owner.is_empty() || name.is_empty() {
@@ -417,7 +442,10 @@ fn import_skills(
                 name: name.to_string(),
                 reason: tr!("已存在同名 Skill"),
             }),
-            Err(reason) => skipped.push(Skipped { name: name.to_string(), reason }),
+            Err(reason) => skipped.push(Skipped {
+                name: name.to_string(),
+                reason,
+            }),
         }
     }
     Ok(())
@@ -450,7 +478,10 @@ fn import_mcps(
                 name: name.to_string(),
                 reason: tr!("已存在同名 MCP"),
             }),
-            Err(reason) => skipped.push(Skipped { name: name.to_string(), reason }),
+            Err(reason) => skipped.push(Skipped {
+                name: name.to_string(),
+                reason,
+            }),
         }
     }
     Ok(())
@@ -470,11 +501,18 @@ fn remap_ids(
         let Some((owner, name)) = resource_owner_name(kind, remote_id) else {
             continue;
         };
-        match resources.iter().find(|item| item.kind == kind && item.owner == owner && item.name == name) {
+        match resources
+            .iter()
+            .find(|item| item.kind == kind && item.owner == owner && item.name == name)
+        {
             Some(item) => ids.push(item.id.clone()),
             None => skipped.push(Skipped {
                 name: agent_name.to_string(),
-                reason: tr!("本机没有同名{kind}：{name}", kind = kind_label(kind), name = name),
+                reason: tr!(
+                    "本机没有同名{kind}：{name}",
+                    kind = kind_label(kind),
+                    name = name
+                ),
             }),
         }
     }
@@ -482,7 +520,11 @@ fn remap_ids(
 }
 
 fn kind_label(kind: &str) -> &'static str {
-    if kind == "mcp" { " MCP" } else { " Skill" }
+    if kind == "mcp" {
+        " MCP"
+    } else {
+        " Skill"
+    }
 }
 
 fn resource_owner_name<'a>(kind: &str, id: &'a str) -> Option<(&'a str, &'a str)> {
@@ -500,16 +542,30 @@ enum NameAction {
     Write { id: Option<String>, name: String },
 }
 
-fn resolve_named(count: usize, name: &str, conflict: Conflict, existing_id: Option<String>) -> NameAction {
+fn resolve_named(
+    count: usize,
+    name: &str,
+    conflict: Conflict,
+    existing_id: Option<String>,
+) -> NameAction {
     if count == 0 {
-        return NameAction::Write { id: None, name: name.to_string() };
+        return NameAction::Write {
+            id: None,
+            name: name.to_string(),
+        };
     }
     match conflict {
         Conflict::Skip => NameAction::Skip(tr!("已存在同名项")),
-        Conflict::Overwrite if count == 1 => NameAction::Write { id: existing_id, name: name.to_string() },
+        Conflict::Overwrite if count == 1 => NameAction::Write {
+            id: existing_id,
+            name: name.to_string(),
+        },
         Conflict::Overwrite => NameAction::Skip(tr!("有多个同名项，不能覆盖")),
         Conflict::Rename => match suffixed_name(name, count) {
-            Ok(next) => NameAction::Write { id: None, name: next },
+            Ok(next) => NameAction::Write {
+                id: None,
+                name: next,
+            },
             Err(reason) => NameAction::Skip(reason),
         },
     }
@@ -523,7 +579,10 @@ fn runtime_available(db: &Connection, runtime_id: &str) -> bool {
     if runtime_id.is_empty() {
         return false;
     }
-    if runtime::detect().iter().any(|runtime| runtime.id == runtime_id) {
+    if runtime::detect()
+        .iter()
+        .any(|runtime| runtime.id == runtime_id)
+    {
         return true;
     }
     if !runtime_id.starts_with("custom:") {
@@ -538,7 +597,12 @@ fn runtime_available(db: &Connection, runtime_id: &str) -> bool {
 }
 
 fn plain_name(value: &str) -> Result<&str, String> {
-    if value.is_empty() || value.contains('/') || value.contains('\\') || value.contains("..") || value.contains(':') {
+    if value.is_empty()
+        || value.contains('/')
+        || value.contains('\\')
+        || value.contains("..")
+        || value.contains(':')
+    {
         return Err(tr!("名称无效"));
     }
     Ok(value)
@@ -590,7 +654,13 @@ fn read_skill_tree(root: &Path) -> Result<Vec<TextFile>, String> {
     Ok(files)
 }
 
-fn walk_skill(root: &Path, dir: &Path, files: &mut Vec<TextFile>, total: &mut usize, depth: usize) -> Result<(), String> {
+fn walk_skill(
+    root: &Path,
+    dir: &Path,
+    files: &mut Vec<TextFile>,
+    total: &mut usize,
+    depth: usize,
+) -> Result<(), String> {
     if depth > 8 {
         return Err(tr!("Skill 目录层级过深"));
     }
@@ -617,14 +687,23 @@ fn walk_skill(root: &Path, dir: &Path, files: &mut Vec<TextFile>, total: &mut us
         if bytes.len() > MAX_FILE_BYTES || bytes.len() + *total > MAX_SKILL_BYTES {
             return Err(tr!("Skill 体积超过限制"));
         }
-        let content = String::from_utf8(bytes).map_err(|_| tr!("包含无法导出的二进制文件：{path}", path = rel_text.clone()))?;
+        let content = String::from_utf8(bytes)
+            .map_err(|_| tr!("包含无法导出的二进制文件：{path}", path = rel_text.clone()))?;
         *total += content.len();
-        files.push(TextFile { path: rel_text, content });
+        files.push(TextFile {
+            path: rel_text,
+            content,
+        });
     }
     Ok(())
 }
 
-fn write_skill_folder(root: &Path, name: &str, files: &[TextFile], conflict: Conflict) -> Result<String, String> {
+fn write_skill_folder(
+    root: &Path,
+    name: &str,
+    files: &[TextFile],
+    conflict: Conflict,
+) -> Result<String, String> {
     if !files.iter().any(|file| file.path == "SKILL.md") {
         return Err(tr!("缺少 SKILL.md"));
     }
@@ -735,14 +814,20 @@ mod tests {
         let err = write_skill_folder(
             &root,
             "demo",
-            &[TextFile { path: "../SKILL.md".into(), content: "x".into() }],
+            &[TextFile {
+                path: "../SKILL.md".into(),
+                content: "x".into(),
+            }],
             Conflict::Skip,
         );
         assert!(err.is_err());
         let folder = write_skill_folder(
             &root,
             "demo",
-            &[TextFile { path: "SKILL.md".into(), content: "---\nname: demo\n---\n".into() }],
+            &[TextFile {
+                path: "SKILL.md".into(),
+                content: "---\nname: demo\n---\n".into(),
+            }],
             Conflict::Skip,
         )
         .unwrap();
@@ -750,14 +835,20 @@ mod tests {
         let again = write_skill_folder(
             &root,
             "demo",
-            &[TextFile { path: "SKILL.md".into(), content: "next".into() }],
+            &[TextFile {
+                path: "SKILL.md".into(),
+                content: "next".into(),
+            }],
             Conflict::Skip,
         );
         assert!(again.is_err());
         let renamed = write_skill_folder(
             &root,
             "demo",
-            &[TextFile { path: "SKILL.md".into(), content: "copy".into() }],
+            &[TextFile {
+                path: "SKILL.md".into(),
+                content: "copy".into(),
+            }],
             Conflict::Rename,
         )
         .unwrap();

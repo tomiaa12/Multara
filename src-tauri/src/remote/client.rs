@@ -59,7 +59,10 @@ fn connect_error(error: impl std::fmt::Display) -> String {
     {
         return tr!("无法解析主机地址");
     }
-    if lower.contains("network is unreachable") || lower.contains("no route to host") || lower.contains("10051") {
+    if lower.contains("network is unreachable")
+        || lower.contains("no route to host")
+        || lower.contains("10051")
+    {
         return tr!("网络不可达，请检查网络或地址");
     }
     tr!("无法连接主机")
@@ -98,7 +101,11 @@ impl Client {
     }
 
     fn snapshot(&self) -> HostConnStatus {
-        let (state, error) = self.status.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (state, error) = self
+            .status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
         HostConnStatus {
             host_id: self.host_id.clone(),
             state,
@@ -254,7 +261,12 @@ fn supervise(app: &AppHandle, client: &Arc<Client>) {
             break;
         };
         client.set_status(app, ConnState::Connecting, None);
-        match open(app, &host.address, host.port, Some(host.fingerprint.clone())) {
+        match open(
+            app,
+            &host.address,
+            host.port,
+            Some(host.fingerprint.clone()),
+        ) {
             Ok((mut stream, _)) => {
                 attempt = 0;
                 if let Ok(db) = app.state::<AppState>().lock_db() {
@@ -287,7 +299,12 @@ fn supervise(app: &AppHandle, client: &Arc<Client>) {
 
 fn on_frame(app: &AppHandle, client: &Client, frame: Frame) {
     match frame {
-        Frame::Res { id, ok, data, error } => {
+        Frame::Res {
+            id,
+            ok,
+            data,
+            error,
+        } => {
             let reply = if ok {
                 Ok(data.unwrap_or(Value::Null))
             } else {
@@ -322,9 +339,12 @@ fn open(
         .ok_or_else(|| tr!("无法解析主机地址"))?;
     let mut tcp = TcpStream::connect_timeout(&target, CONNECT_TIMEOUT).map_err(connect_error)?;
     tcp.set_nodelay(true).ok();
-    tcp.set_read_timeout(Some(CONNECT_TIMEOUT)).map_err(|_| tr!("连接超时"))?;
-    tcp.set_write_timeout(Some(frame::WRITE_TIMEOUT)).map_err(|_| tr!("连接超时"))?;
-    let mut tls = ClientConnection::new(config, tls::server_name()).map_err(|_| tr!("无法建立安全连接"))?;
+    tcp.set_read_timeout(Some(CONNECT_TIMEOUT))
+        .map_err(|_| tr!("连接超时"))?;
+    tcp.set_write_timeout(Some(frame::WRITE_TIMEOUT))
+        .map_err(|_| tr!("连接超时"))?;
+    let mut tls =
+        ClientConnection::new(config, tls::server_name()).map_err(|_| tr!("无法建立安全连接"))?;
     while tls.is_handshaking() {
         tls.complete_io(&mut tcp).map_err(|error| {
             if pinned && error.to_string().contains("fingerprint mismatch") {
@@ -334,7 +354,8 @@ fn open(
             }
         })?;
     }
-    tcp.set_read_timeout(Some(frame::READ_POLL)).map_err(|error| error.to_string())?;
+    tcp.set_read_timeout(Some(frame::READ_POLL))
+        .map_err(|error| error.to_string())?;
     let fingerprint = seen
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -374,7 +395,13 @@ pub fn pair(
     });
     let mut result: Option<Reply> = None;
     frame::run_loop(&mut stream, &outbound, &stop, true, |frame| {
-        if let Frame::Res { id: PAIR_REQUEST_ID, ok, data, error } = frame {
+        if let Frame::Res {
+            id: PAIR_REQUEST_ID,
+            ok,
+            data,
+            error,
+        } = frame
+        {
             result = Some(if ok {
                 Ok(data.unwrap_or(Value::Null))
             } else {
@@ -390,7 +417,10 @@ pub fn pair(
         .ok_or_else(|| tr!("等待主机确认超时"))?
         .map_err(|error| error.message)?;
     let expected_host_proof = pairing::host_proof(code, &host_fingerprint, &identity.fingerprint);
-    let host_proof = data.get("hostProof").and_then(Value::as_str).unwrap_or_default();
+    let host_proof = data
+        .get("hostProof")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     if !host_proof.eq_ignore_ascii_case(&expected_host_proof) {
         return Err(tr!("主机身份校验失败，配对已取消"));
     }

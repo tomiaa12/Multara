@@ -81,10 +81,7 @@ fn run_once(
                 let op = frame.get("op").and_then(Value::as_i64).unwrap_or(-1);
                 let kind = frame.get("t").and_then(Value::as_str).unwrap_or("");
                 if op != 11 {
-                    crate::diag::write(&format!(
-                        "QQ {} op={op} t={kind}",
-                        installation.id
-                    ));
+                    crate::diag::write(&format!("QQ {} op={op} t={kind}", installation.id));
                 }
                 match op {
                     10 => {
@@ -148,10 +145,7 @@ fn run_once(
                                 ));
                             }
                         } else if !kind.is_empty() {
-                            crate::diag::write(&format!(
-                                "QQ {} 忽略事件 {kind}",
-                                installation.id
-                            ));
+                            crate::diag::write(&format!("QQ {} 忽略事件 {kind}", installation.id));
                         }
                     }
                     9 => {
@@ -189,10 +183,11 @@ fn identify(token: &str) -> Value {
 }
 
 fn resume_or_identify(installation_id: &str, token: &str) -> Value {
-    let saved = sessions()
-        .lock()
-        .ok()
-        .and_then(|sessions| sessions.get(installation_id).map(|item| (item.session_id.clone(), item.seq)));
+    let saved = sessions().lock().ok().and_then(|sessions| {
+        sessions
+            .get(installation_id)
+            .map(|item| (item.session_id.clone(), item.seq))
+    });
     if let Some((session_id, seq)) = saved {
         json!({
             "op": 6,
@@ -301,7 +296,14 @@ pub fn probe(app_id: &str, secret: &str) -> Result<(String, String), String> {
     let me = get_json(&token, "/users/@me")?;
     let (id, name, avatar) = bot_fields(&me, app_id);
     stash_avatar(app_id, &avatar);
-    Ok((id, if name.is_empty() { "QQ".to_string() } else { name }))
+    Ok((
+        id,
+        if name.is_empty() {
+            "QQ".to_string()
+        } else {
+            name
+        },
+    ))
 }
 
 pub fn cached_avatar(app_id: &str) -> String {
@@ -338,9 +340,13 @@ fn access_token(app_id: &str, secret: &str) -> Result<String, String> {
         20,
     )
     .map_err(|error| link::scrub(error, secret))?;
-    let value: Value = serde_json::from_str(&response.body)
-        .map_err(|_| tr!("QQ 返回了无法解析的内容"))?;
-    if let Some(code) = value.get("code").and_then(Value::as_i64).filter(|code| *code != 0) {
+    let value: Value =
+        serde_json::from_str(&response.body).map_err(|_| tr!("QQ 返回了无法解析的内容"))?;
+    if let Some(code) = value
+        .get("code")
+        .and_then(Value::as_i64)
+        .filter(|code| *code != 0)
+    {
         return Err(tr!("QQ 拒绝了凭据（{code}）", code = code.to_string()));
     }
     let token = value
@@ -404,8 +410,7 @@ fn parse_api(status: u16, body: &str) -> Result<Value, String> {
     if !(200..300).contains(&status) {
         return Err(tr!("QQ 请求失败（{status}）", status = status.to_string()));
     }
-    let value: Value =
-        serde_json::from_str(body).map_err(|_| tr!("QQ 返回了无法解析的内容"))?;
+    let value: Value = serde_json::from_str(body).map_err(|_| tr!("QQ 返回了无法解析的内容"))?;
     let code = value
         .get("err_code")
         .or_else(|| value.get("code"))
@@ -469,7 +474,9 @@ fn bot_fields(value: &Value, fallback_id: &str) -> (String, String, String) {
 }
 
 fn has_avatar(avatar: &Option<String>) -> bool {
-    avatar.as_deref().is_some_and(|value| value.starts_with("https://"))
+    avatar
+        .as_deref()
+        .is_some_and(|value| value.starts_with("https://"))
 }
 
 fn https_avatar(raw: &str) -> String {
@@ -485,9 +492,8 @@ fn https_avatar(raw: &str) -> String {
         return String::new();
     };
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let qq_image = host == "thirdqq.qlogo.cn"
-        || host.ends_with(".qlogo.cn")
-        || host.ends_with(".gtimg.cn");
+    let qq_image =
+        host == "thirdqq.qlogo.cn" || host.ends_with(".qlogo.cn") || host.ends_with(".gtimg.cn");
     if raw.starts_with("https://") || qq_image {
         format!("https://{rest}")
     } else {
@@ -540,7 +546,10 @@ pub fn decode_event(frame: &Value, installation_id: &str) -> Option<InboundMessa
             (ChatType::P2p, sender, sender)
         }
         "GROUP_AT_MESSAGE_CREATE" => {
-            let chat = data.get("group_openid").and_then(Value::as_str).unwrap_or("");
+            let chat = data
+                .get("group_openid")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let sender = data
                 .pointer("/author/member_openid")
                 .or_else(|| data.pointer("/author/id"))
@@ -553,7 +562,12 @@ pub fn decode_event(frame: &Value, installation_id: &str) -> Option<InboundMessa
     if chat_id.is_empty() || sender_id.is_empty() {
         return None;
     }
-    let mut text = data.get("content").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let mut text = data
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
     if text.is_empty() {
         text = data
             .pointer("/attachments/0/asr_refer_text")
@@ -565,7 +579,11 @@ pub fn decode_event(frame: &Value, installation_id: &str) -> Option<InboundMessa
     if text.is_empty() {
         return None;
     }
-    let message_id = data.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+    let message_id = data
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     if message_id.is_empty() {
         return None;
     }

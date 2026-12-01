@@ -317,8 +317,14 @@ fn classify_failure(detail: &str, hooks_path: &str) -> Failure {
     if detail.contains("MODULE_NOT_FOUND") || detail.contains("Cannot find module") {
         return Failure::LocalHook {
             hook: "commit-msg".to_string(),
-            offending: detail.lines().find(|line| line.contains("Cannot find module"))
-                .or_else(|| detail.lines().find(|line| line.contains("MODULE_NOT_FOUND")))
+            offending: detail
+                .lines()
+                .find(|line| line.contains("Cannot find module"))
+                .or_else(|| {
+                    detail
+                        .lines()
+                        .find(|line| line.contains("MODULE_NOT_FOUND"))
+                })
                 .unwrap_or("Cannot find module")
                 .trim()
                 .to_string(),
@@ -586,7 +592,11 @@ husky - commit-msg hook exited with code 1 (error)";
         )
         .unwrap();
         fs::create_dir_all(worktree.join(".husky")).unwrap();
-        fs::write(worktree.join("package.json"), "{\"name\":\"app\",\"version\":\"2\"}\n").unwrap();
+        fs::write(
+            worktree.join("package.json"),
+            "{\"name\":\"app\",\"version\":\"2\"}\n",
+        )
+        .unwrap();
         fs::write(worktree.join("pnpm-lock.yaml"), "lock: merge\n").unwrap();
         fs::write(
             worktree.join(".husky/commit-msg"),

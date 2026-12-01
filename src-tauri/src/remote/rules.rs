@@ -156,7 +156,10 @@ fn workspace(
     write: bool,
     paths: &[Option<&str>],
 ) -> Result<(), RemoteError> {
-    check_access(scope::workspace_access(db, ctx, id).map_err(internal)?, write)?;
+    check_access(
+        scope::workspace_access(db, ctx, id).map_err(internal)?,
+        write,
+    )?;
     let info = scope::workspace_info(db, id)
         .map_err(internal)?
         .ok_or_else(not_found)?;
@@ -186,7 +189,10 @@ fn agent(ctx: &DeviceCtx, id: &str) -> Result<(), RemoteError> {
     if scope::agent_in_scope(&ctx.group, id) {
         Ok(())
     } else {
-        Err(RemoteError::new("forbidden", tr!("这个智能体不在你的授权范围内")))
+        Err(RemoteError::new(
+            "forbidden",
+            tr!("这个智能体不在你的授权范围内"),
+        ))
     }
 }
 
@@ -249,7 +255,12 @@ fn on(mut plan: Plan, kind: &'static str, id: &str) -> Plan {
 }
 
 /// 白名单：不在这里的命令一律拒绝。权限、资源范围、路径在这里一次校验完。
-pub fn authorize(db: &Connection, ctx: &DeviceCtx, cmd: &str, args: &Value) -> Result<Plan, RemoteError> {
+pub fn authorize(
+    db: &Connection,
+    ctx: &DeviceCtx,
+    cmd: &str,
+    args: &Value,
+) -> Result<Plan, RemoteError> {
     let ws = |write: bool, paths: &[&str]| -> Result<String, RemoteError> {
         let id = required(args, "workspaceId")?;
         let values: Vec<Option<&str>> = paths.iter().map(|path| arg(args, path)).collect();
@@ -298,7 +309,11 @@ pub fn authorize(db: &Connection, ctx: &DeviceCtx, cmd: &str, args: &Value) -> R
         "delete_project" => {
             let id = required(args, "projectId")?;
             project(db, ctx, id)?;
-            on(plan(Perm::ProjectDelete, Post::ProjectDeleted(id.to_string())), "project", id)
+            on(
+                plan(Perm::ProjectDelete, Post::ProjectDeleted(id.to_string())),
+                "project",
+                id,
+            )
         }
 
         "create_chat_session" => {
@@ -348,7 +363,11 @@ pub fn authorize(db: &Connection, ctx: &DeviceCtx, cmd: &str, args: &Value) -> R
         "plan_action" => {
             let id = required(args, "input.sessionId")?;
             session(db, ctx, id, true)?;
-            let run_session = session_of(scope::session_of_run, db, required(args, "input.planRunId")?)?;
+            let run_session = session_of(
+                scope::session_of_run,
+                db,
+                required(args, "input.planRunId")?,
+            )?;
             if run_session != id {
                 return Err(not_found());
             }
@@ -369,7 +388,11 @@ pub fn authorize(db: &Connection, ctx: &DeviceCtx, cmd: &str, args: &Value) -> R
             plan(Perm::TaskCreate, Post::None)
         }
         "load_attachment_preview" => {
-            let id = session_of(scope::session_of_attachment, db, required(args, "attachmentId")?)?;
+            let id = session_of(
+                scope::session_of_attachment,
+                db,
+                required(args, "attachmentId")?,
+            )?;
             session(db, ctx, &id, false)?;
             plan(Perm::TaskRead, Post::None)
         }
@@ -384,17 +407,31 @@ pub fn authorize(db: &Connection, ctx: &DeviceCtx, cmd: &str, args: &Value) -> R
         }
         "stop_run" => {
             let run_id = required(args, "runId")?;
-            session(db, ctx, &session_of(scope::session_of_run, db, run_id)?, false)?;
+            session(
+                db,
+                ctx,
+                &session_of(scope::session_of_run, db, run_id)?,
+                false,
+            )?;
             let perm = own_or_manage(ctx, owns_run(db, ctx, run_id), Perm::TaskCreate)?;
             on(plan(perm, Post::None), "run", run_id)
         }
         "resolve_permission" => {
             let run_id = required(args, "runId")?;
-            session(db, ctx, &session_of(scope::session_of_run, db, run_id)?, false)?;
+            session(
+                db,
+                ctx,
+                &session_of(scope::session_of_run, db, run_id)?,
+                false,
+            )?;
             let perm = own_or_manage(ctx, owns_run(db, ctx, run_id), Perm::TaskCreate)?;
             on(plan(perm, Post::None), "run", run_id)
         }
-        "update_task_status" | "update_task_meta" | "acknowledge_task_review" | "delete_task" | "update_task" => {
+        "update_task_status"
+        | "update_task_meta"
+        | "acknowledge_task_review"
+        | "delete_task"
+        | "update_task" => {
             let task_id = required(args, "taskId")?;
             let perm = task(db, ctx, task_id)?;
             if let Some(id) = arg(args, "agentId") {
@@ -413,14 +450,25 @@ pub fn authorize(db: &Connection, ctx: &DeviceCtx, cmd: &str, args: &Value) -> R
             let id = session_of(scope::session_of_message, db, required(args, "messageId")?)?;
             session(db, ctx, &id, true)?;
             let workspace_id = ws(true, &["filePath"])?;
-            on(plan(Perm::FileWrite, Post::None), "workspace", &workspace_id)
+            on(
+                plan(Perm::FileWrite, Post::None),
+                "workspace",
+                &workspace_id,
+            )
         }
         "save_file_baseline" | "delete_file_baseline" => {
             let workspace_id = ws(true, &["filePath"])?;
-            on(plan(Perm::FileWrite, Post::None), "workspace", &workspace_id)
+            on(
+                plan(Perm::FileWrite, Post::None),
+                "workspace",
+                &workspace_id,
+            )
         }
 
-        "list_workspace_tree" | "list_quick_open_files" | "list_workspace_directory" | "read_workspace_file"
+        "list_workspace_tree"
+        | "list_quick_open_files"
+        | "list_workspace_directory"
+        | "read_workspace_file"
         | "search_workspace" => {
             ws(false, &["path"])?;
             plan(Perm::FileRead, Post::None)
@@ -439,17 +487,31 @@ pub fn authorize(db: &Connection, ctx: &DeviceCtx, cmd: &str, args: &Value) -> R
             plan(Perm::FileRead, Post::None)
         }
         "explorer_git_ignored" => {
-            workspace(db, ctx, required(args, "workspaceId")?, false, &strings(args, "paths"))?;
+            workspace(
+                db,
+                ctx,
+                required(args, "workspaceId")?,
+                false,
+                &strings(args, "paths"),
+            )?;
             plan(Perm::FileRead, Post::None)
         }
         "explorer_create_entry" | "explorer_write_file" | "explorer_restore_entry" => {
             let workspace_id = ws(true, &["path"])?;
-            on(plan(Perm::FileWrite, Post::None), "workspace", &workspace_id)
+            on(
+                plan(Perm::FileWrite, Post::None),
+                "workspace",
+                &workspace_id,
+            )
         }
         "explorer_delete_entries" => {
             let workspace_id = required(args, "workspaceId")?;
             workspace(db, ctx, workspace_id, true, &strings(args, "paths"))?;
-            on(plan(Perm::FileDelete, Post::None), "workspace", workspace_id)
+            on(
+                plan(Perm::FileDelete, Post::None),
+                "workspace",
+                workspace_id,
+            )
         }
         // 来源为空表示主机本机的绝对路径（系统剪贴板、拖入），远程不允许。
         "explorer_transfer_entries" => {
@@ -459,43 +521,86 @@ pub fn authorize(db: &Connection, ctx: &DeviceCtx, cmd: &str, args: &Value) -> R
                 .into_iter()
                 .flatten()
                 .try_for_each(|op| {
-                    workspace(db, ctx, required(op, "sourceWorkspaceId")?, moving, &[arg(op, "source")])?;
-                    workspace(db, ctx, required(op, "targetWorkspaceId")?, true, &[arg(op, "target")])
+                    workspace(
+                        db,
+                        ctx,
+                        required(op, "sourceWorkspaceId")?,
+                        moving,
+                        &[arg(op, "source")],
+                    )?;
+                    workspace(
+                        db,
+                        ctx,
+                        required(op, "targetWorkspaceId")?,
+                        true,
+                        &[arg(op, "target")],
+                    )
                 })?;
             plan(Perm::FileWrite, Post::None)
         }
         "write_workspace_file" | "create_workspace_file" | "create_workspace_directory" => {
             let workspace_id = ws(true, &["path"])?;
-            on(plan(Perm::FileWrite, Post::None), "workspace", &workspace_id)
+            on(
+                plan(Perm::FileWrite, Post::None),
+                "workspace",
+                &workspace_id,
+            )
         }
         "rename_workspace_entry" => {
             let workspace_id = ws(true, &["from", "to"])?;
-            on(plan(Perm::FileWrite, Post::None), "workspace", &workspace_id)
+            on(
+                plan(Perm::FileWrite, Post::None),
+                "workspace",
+                &workspace_id,
+            )
         }
         "delete_workspace_entry" => {
             let workspace_id = ws(true, &["path"])?;
-            on(plan(Perm::FileDelete, Post::None), "workspace", &workspace_id)
+            on(
+                plan(Perm::FileDelete, Post::None),
+                "workspace",
+                &workspace_id,
+            )
         }
 
         "list_project_git_status" => {
             project(db, ctx, required(args, "projectId")?)?;
             plan(Perm::GitRead, Post::None)
         }
-        "git_log_workspace" | "git_head_file" | "git_index_file" | "git_blame_file" | "git_blame_line"
-        | "git_revision_file" | "git_compare_refs_workspace" | "git_commit_files" | "git_merge_preview" => {
+        "git_log_workspace"
+        | "git_head_file"
+        | "git_index_file"
+        | "git_blame_file"
+        | "git_blame_line"
+        | "git_revision_file"
+        | "git_compare_refs_workspace"
+        | "git_commit_files"
+        | "git_merge_preview" => {
             ws(false, &["path"])?;
             plan(Perm::GitRead, Post::None)
         }
-        "git_stage_files" | "git_stage_contents" | "git_stage_repository" | "git_commit_workspace"
-        | "git_switch_workspace_branch" | "git_rename_workspace_branch" | "git_merge_workspace_branch"
-        | "git_fetch_workspace" | "git_pull_workspace" | "git_abort_workspace_merge" | "git_graph_commit_action"
+        "git_stage_files"
+        | "git_stage_contents"
+        | "git_stage_repository"
+        | "git_commit_workspace"
+        | "git_switch_workspace_branch"
+        | "git_rename_workspace_branch"
+        | "git_merge_workspace_branch"
+        | "git_fetch_workspace"
+        | "git_pull_workspace"
+        | "git_abort_workspace_merge"
+        | "git_graph_commit_action"
         | "generate_git_commit_message" => {
             let workspace_id = ws(true, &["path"])?;
             on(plan(Perm::GitWrite, Post::None), "workspace", &workspace_id)
         }
         "git_discard_files" => {
             let workspace_id = ws(true, &[])?;
-            on(plan(Perm::FileDelete, Post::None), "workspace", &workspace_id)
+            on(
+                plan(Perm::FileDelete, Post::None),
+                "workspace",
+                &workspace_id,
+            )
         }
         "git_push_workspace" | "git_sync_workspace" | "git_set_branch_upstream" => {
             let workspace_id = ws(true, &[])?;
@@ -506,7 +611,9 @@ pub fn authorize(db: &Connection, ctx: &DeviceCtx, cmd: &str, args: &Value) -> R
                 .and_then(Value::as_array)
                 .into_iter()
                 .flatten()
-                .try_for_each(|input| workspace(db, ctx, required(input, "workspaceId")?, true, &[]))?;
+                .try_for_each(|input| {
+                    workspace(db, ctx, required(input, "workspaceId")?, true, &[])
+                })?;
             plan(Perm::GitWrite, Post::None)
         }
         "generate_branch_name" => plan(Perm::GitWrite, Post::None),
@@ -515,7 +622,11 @@ pub fn authorize(db: &Connection, ctx: &DeviceCtx, cmd: &str, args: &Value) -> R
             workspace(db, ctx, workspace_id, true, &[])?;
             agent(ctx, required(args, "input.chatTargetId")?)?;
             let pushes = args.pointer("/input/push").and_then(Value::as_bool) == Some(true);
-            let perm = if pushes { Perm::GitPush } else { Perm::GitWrite };
+            let perm = if pushes {
+                Perm::GitPush
+            } else {
+                Perm::GitWrite
+            };
             on(plan(perm, Post::OwnSession), "workspace", workspace_id)
         }
         "git_pull_merge_session" | "git_finish_merge_session" | "git_abort_merge_session" => {
@@ -545,8 +656,15 @@ pub fn authorize(db: &Connection, ctx: &DeviceCtx, cmd: &str, args: &Value) -> R
             on(plan(Perm::Terminal, Post::None), "terminal", id)
         }
         // 主机配置类页面：分组勾选后只读开放，对应的写命令不在白名单里。
-        "list_workflows" | "get_workflow" | "list_workflow_runs" | "get_workflow_run" | "get_workflow_node_values"
-        | "get_workflow_node_log" | "list_workflow_events" | "list_node_templates" | "list_workflow_templates" => {
+        "list_workflows"
+        | "get_workflow"
+        | "list_workflow_runs"
+        | "get_workflow_run"
+        | "get_workflow_node_values"
+        | "get_workflow_node_log"
+        | "list_workflow_events"
+        | "list_node_templates"
+        | "list_workflow_templates" => {
             page(ctx, store::PAGE_WORKFLOWS)?;
             plan(Perm::ProjectRead, Post::None)
         }
@@ -577,7 +695,12 @@ fn set_session_origin(db: &Connection, session_id: &str, key: &str) -> Result<()
 }
 
 /// 执行后的副作用与结果过滤。列表结果一律在主机端按授权裁剪后再返回。
-pub fn post_process(db: &Connection, ctx: &DeviceCtx, post: &Post, value: Value) -> Result<Value, String> {
+pub fn post_process(
+    db: &Connection,
+    ctx: &DeviceCtx,
+    post: &Post,
+    value: Value,
+) -> Result<Value, String> {
     let filter = || Filter::new(db, ctx);
     Ok(match post {
         Post::None => value,
@@ -639,7 +762,8 @@ pub fn post_process(db: &Connection, ctx: &DeviceCtx, post: &Post, value: Value)
                 items
                     .into_iter()
                     .filter(|item| {
-                        arg(item, "id").is_some_and(|id| super::terminals::owned_by(id, &ctx.device.id))
+                        arg(item, "id")
+                            .is_some_and(|id| super::terminals::owned_by(id, &ctx.device.id))
                     })
                     .collect(),
             ),
@@ -733,7 +857,11 @@ mod tests {
             group: store::Group {
                 id: "g".into(),
                 name: "g".into(),
-                perms: ALL_PERMS.iter().copied().filter(|perm| role.allows(*perm)).collect(),
+                perms: ALL_PERMS
+                    .iter()
+                    .copied()
+                    .filter(|perm| role.allows(*perm))
+                    .collect(),
                 builtin: false,
                 all_projects: false,
                 all_agents: true,
@@ -750,7 +878,10 @@ mod tests {
     }
 
     fn code(result: Result<Plan, RemoteError>) -> String {
-        result.err().map(|error| error.code).unwrap_or_else(|| "ok".into())
+        result
+            .err()
+            .map(|error| error.code)
+            .unwrap_or_else(|| "ok".into())
     }
 
     #[test]
@@ -758,8 +889,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = database(&dir.path().to_string_lossy());
         let owner = ctx(Role::Owner, false);
-        for cmd in ["save_settings", "add_workspace", "save_automation", "read_external_file", "open_external_url", "import_catalog"] {
-            assert_eq!(code(authorize(&db, &owner, cmd, &json!({}))), "not_allowed", "{cmd}");
+        for cmd in [
+            "save_settings",
+            "add_workspace",
+            "save_automation",
+            "read_external_file",
+            "open_external_url",
+            "import_catalog",
+        ] {
+            assert_eq!(
+                code(authorize(&db, &owner, cmd, &json!({}))),
+                "not_allowed",
+                "{cmd}"
+            );
         }
     }
 
@@ -769,13 +911,64 @@ mod tests {
         let db = database(&dir.path().to_string_lossy());
         let viewer = ctx(Role::Viewer, false);
         let developer = ctx(Role::Developer, false);
-        assert_eq!(code(authorize(&db, &viewer, "export_catalog", &json!({ "kind": "agents" }))), "ok");
-        assert_eq!(code(authorize(&db, &viewer, "export_catalog", &json!({ "kind": "squads" }))), "ok");
-        assert_eq!(code(authorize(&db, &viewer, "export_catalog", &json!({ "kind": "skills" }))), "ok");
-        assert_eq!(code(authorize(&db, &viewer, "export_catalog", &json!({ "kind": "mcp" }))), "forbidden");
-        assert_eq!(code(authorize(&db, &developer, "export_catalog", &json!({ "kind": "mcp" }))), "ok");
-        assert_eq!(code(authorize(&db, &developer, "export_catalog", &json!({ "kind": "nope" }))), "bad_args");
-        assert_eq!(code(authorize(&db, &developer, "import_catalog", &json!({}))), "not_allowed");
+        assert_eq!(
+            code(authorize(
+                &db,
+                &viewer,
+                "export_catalog",
+                &json!({ "kind": "agents" })
+            )),
+            "ok"
+        );
+        assert_eq!(
+            code(authorize(
+                &db,
+                &viewer,
+                "export_catalog",
+                &json!({ "kind": "squads" })
+            )),
+            "ok"
+        );
+        assert_eq!(
+            code(authorize(
+                &db,
+                &viewer,
+                "export_catalog",
+                &json!({ "kind": "skills" })
+            )),
+            "ok"
+        );
+        assert_eq!(
+            code(authorize(
+                &db,
+                &viewer,
+                "export_catalog",
+                &json!({ "kind": "mcp" })
+            )),
+            "forbidden"
+        );
+        assert_eq!(
+            code(authorize(
+                &db,
+                &developer,
+                "export_catalog",
+                &json!({ "kind": "mcp" })
+            )),
+            "ok"
+        );
+        assert_eq!(
+            code(authorize(
+                &db,
+                &developer,
+                "export_catalog",
+                &json!({ "kind": "nope" })
+            )),
+            "bad_args"
+        );
+        assert_eq!(
+            code(authorize(&db, &developer, "import_catalog", &json!({}))),
+            "not_allowed"
+        );
     }
 
     #[test]
@@ -785,14 +978,50 @@ mod tests {
         let viewer = ctx(Role::Viewer, false);
         let developer = ctx(Role::Developer, false);
         let list = json!({ "workspaceId": "w1", "path": "src" });
-        assert_eq!(code(authorize(&db, &viewer, "explorer_list_directory", &list)), "ok");
-        assert_eq!(code(authorize(&db, &viewer, "explorer_git_ignored", &json!({ "workspaceId": "w1", "paths": ["a"] }))), "ok");
-        assert_eq!(code(authorize(&db, &viewer, "explorer_create_entry", &list)), "forbidden");
-        assert_eq!(code(authorize(&db, &developer, "explorer_create_entry", &list)), "ok");
-        assert_eq!(code(authorize(&db, &developer, "explorer_delete_entries", &json!({ "workspaceId": "w1", "paths": ["../x"] }))), "forbidden");
+        assert_eq!(
+            code(authorize(&db, &viewer, "explorer_list_directory", &list)),
+            "ok"
+        );
+        assert_eq!(
+            code(authorize(
+                &db,
+                &viewer,
+                "explorer_git_ignored",
+                &json!({ "workspaceId": "w1", "paths": ["a"] })
+            )),
+            "ok"
+        );
+        assert_eq!(
+            code(authorize(&db, &viewer, "explorer_create_entry", &list)),
+            "forbidden"
+        );
+        assert_eq!(
+            code(authorize(&db, &developer, "explorer_create_entry", &list)),
+            "ok"
+        );
+        assert_eq!(
+            code(authorize(
+                &db,
+                &developer,
+                "explorer_delete_entries",
+                &json!({ "workspaceId": "w1", "paths": ["../x"] })
+            )),
+            "forbidden"
+        );
         let from_host = json!({ "operations": [{ "source": "C:/secret", "targetWorkspaceId": "w1", "target": "a" }], "copy": true });
-        assert_eq!(code(authorize(&db, &developer, "explorer_transfer_entries", &from_host)), "bad_args");
-        assert_eq!(code(authorize(&db, &developer, "explorer_absolute_path", &list)), "not_allowed");
+        assert_eq!(
+            code(authorize(
+                &db,
+                &developer,
+                "explorer_transfer_entries",
+                &from_host
+            )),
+            "bad_args"
+        );
+        assert_eq!(
+            code(authorize(&db, &developer, "explorer_absolute_path", &list)),
+            "not_allowed"
+        );
     }
 
     #[test]
@@ -801,9 +1030,23 @@ mod tests {
         let db = database(&dir.path().to_string_lossy());
         let mut custom = ctx(Role::Viewer, false);
         custom.group.perms = vec![Perm::FileRead, Perm::Terminal];
-        assert_eq!(code(authorize(&db, &custom, "explorer_list_directory", &json!({ "workspaceId": "w1" }))), "ok");
-        assert_eq!(code(authorize(&db, &custom, "terminal_profiles", &json!({}))), "ok");
-        assert_eq!(code(authorize(&db, &custom, "bootstrap", &json!({}))), "forbidden");
+        assert_eq!(
+            code(authorize(
+                &db,
+                &custom,
+                "explorer_list_directory",
+                &json!({ "workspaceId": "w1" })
+            )),
+            "ok"
+        );
+        assert_eq!(
+            code(authorize(&db, &custom, "terminal_profiles", &json!({}))),
+            "ok"
+        );
+        assert_eq!(
+            code(authorize(&db, &custom, "bootstrap", &json!({}))),
+            "forbidden"
+        );
     }
 
     #[test]
@@ -814,16 +1057,44 @@ mod tests {
         let args = json!({ "workflowId": "w1", "automationId": "a1" });
         assert_eq!(code(authorize(&db, &viewer, "list_workflows", &args)), "ok");
         assert_eq!(code(authorize(&db, &viewer, "get_workflow", &args)), "ok");
-        assert_eq!(code(authorize(&db, &viewer, "list_automation_runs", &args)), "not_allowed");
-        assert_eq!(code(authorize(&db, &viewer, "get_run_statistics", &json!({ "projectId": "p1" }))), "not_allowed");
+        assert_eq!(
+            code(authorize(&db, &viewer, "list_automation_runs", &args)),
+            "not_allowed"
+        );
+        assert_eq!(
+            code(authorize(
+                &db,
+                &viewer,
+                "get_run_statistics",
+                &json!({ "projectId": "p1" })
+            )),
+            "not_allowed"
+        );
         let mut stats = ctx(Role::Viewer, false);
         stats.group.pages.push(store::PAGE_STATS.into());
-        let statistics = |project: Value| code(authorize(&db, &stats, "get_run_statistics", &json!({ "days": 30, "projectId": project })));
+        let statistics = |project: Value| {
+            code(authorize(
+                &db,
+                &stats,
+                "get_run_statistics",
+                &json!({ "days": 30, "projectId": project }),
+            ))
+        };
         assert_eq!(statistics(json!("p1")), "ok");
         assert_eq!(statistics(json!("p2")), "not_found");
         assert_eq!(statistics(Value::Null), "bad_args");
-        for cmd in ["save_workflow_draft", "publish_workflow", "start_workflow_run", "save_automation", "run_automation"] {
-            assert_eq!(code(authorize(&db, &ctx(Role::Owner, false), cmd, &args)), "not_allowed", "{cmd}");
+        for cmd in [
+            "save_workflow_draft",
+            "publish_workflow",
+            "start_workflow_run",
+            "save_automation",
+            "run_automation",
+        ] {
+            assert_eq!(
+                code(authorize(&db, &ctx(Role::Owner, false), cmd, &args)),
+                "not_allowed",
+                "{cmd}"
+            );
         }
     }
 
@@ -832,18 +1103,35 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = database(&dir.path().to_string_lossy());
         let runner = ctx(Role::Runner, false);
-        let read = |id: &str| code(authorize(&db, &runner, "list_chat_messages", &json!({ "sessionId": id })));
+        let read = |id: &str| {
+            code(authorize(
+                &db,
+                &runner,
+                "list_chat_messages",
+                &json!({ "sessionId": id }),
+            ))
+        };
         assert_eq!(read("mine"), "ok");
         assert_eq!(read("local"), "ok");
         assert_eq!(read("outside"), "not_found");
         assert_eq!(read("peer"), "not_found");
         let shared = ctx(Role::Runner, true);
         assert_eq!(
-            code(authorize(&db, &shared, "list_chat_messages", &json!({ "sessionId": "peer" }))),
+            code(authorize(
+                &db,
+                &shared,
+                "list_chat_messages",
+                &json!({ "sessionId": "peer" })
+            )),
             "ok"
         );
         assert_eq!(
-            code(authorize(&db, &shared, "send_message", &json!({ "sessionId": "peer", "content": "x" }))),
+            code(authorize(
+                &db,
+                &shared,
+                "send_message",
+                &json!({ "sessionId": "peer", "content": "x" })
+            )),
             "read_only"
         );
     }
@@ -853,12 +1141,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = database(&dir.path().to_string_lossy());
         let runner = ctx(Role::Runner, false);
-        let send = |id: &str| code(authorize(&db, &runner, "send_message", &json!({ "sessionId": id, "content": "x" })));
+        let send = |id: &str| {
+            code(authorize(
+                &db,
+                &runner,
+                "send_message",
+                &json!({ "sessionId": id, "content": "x" }),
+            ))
+        };
         assert_eq!(send("mine"), "ok");
         assert_eq!(send("local"), "read_only");
         let developer = ctx(Role::Developer, false);
         assert_eq!(
-            code(authorize(&db, &developer, "send_message", &json!({ "sessionId": "local", "content": "x" }))),
+            code(authorize(
+                &db,
+                &developer,
+                "send_message",
+                &json!({ "sessionId": "local", "content": "x" })
+            )),
             "ok"
         );
     }
@@ -869,20 +1169,40 @@ mod tests {
         let db = database(&dir.path().to_string_lossy());
         let viewer = ctx(Role::Viewer, false);
         assert_eq!(
-            code(authorize(&db, &viewer, "send_message", &json!({ "sessionId": "mine", "content": "x" }))),
+            code(authorize(
+                &db,
+                &viewer,
+                "send_message",
+                &json!({ "sessionId": "mine", "content": "x" })
+            )),
             "forbidden"
         );
         assert_eq!(
-            code(authorize(&db, &viewer, "read_workspace_file", &json!({ "workspaceId": "w1", "path": "a.txt" }))),
+            code(authorize(
+                &db,
+                &viewer,
+                "read_workspace_file",
+                &json!({ "workspaceId": "w1", "path": "a.txt" })
+            )),
             "ok"
         );
         assert_eq!(
-            code(authorize(&db, &viewer, "read_workspace_file", &json!({ "workspaceId": "w1", "path": "../x" }))),
+            code(authorize(
+                &db,
+                &viewer,
+                "read_workspace_file",
+                &json!({ "workspaceId": "w1", "path": "../x" })
+            )),
             "forbidden"
         );
         let developer = ctx(Role::Developer, false);
         assert_eq!(
-            code(authorize(&db, &developer, "terminal_open", &json!({ "cwd": dir.path() }))),
+            code(authorize(
+                &db,
+                &developer,
+                "terminal_open",
+                &json!({ "cwd": dir.path() })
+            )),
             "forbidden"
         );
     }
@@ -892,17 +1212,53 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = database(&dir.path().to_string_lossy());
         let developer = ctx(Role::Developer, false);
-        assert_eq!(code(authorize(&db, &developer, "stop_run", &json!({ "runId": "run-mine" }))), "ok");
-        assert_eq!(code(authorize(&db, &developer, "stop_run", &json!({ "runId": "run-local" }))), "forbidden");
+        assert_eq!(
+            code(authorize(
+                &db,
+                &developer,
+                "stop_run",
+                &json!({ "runId": "run-mine" })
+            )),
+            "ok"
+        );
+        assert_eq!(
+            code(authorize(
+                &db,
+                &developer,
+                "stop_run",
+                &json!({ "runId": "run-local" })
+            )),
+            "forbidden"
+        );
         let owner = ctx(Role::Owner, false);
-        assert_eq!(code(authorize(&db, &owner, "stop_run", &json!({ "runId": "run-local" }))), "ok");
+        assert_eq!(
+            code(authorize(
+                &db,
+                &owner,
+                "stop_run",
+                &json!({ "runId": "run-local" })
+            )),
+            "ok"
+        );
     }
 
     #[test]
     fn approval_hash_ignores_key_order() {
-        let left = args_hash("git_push_workspace", &json!({ "workspaceId": "w", "skipVerify": false }));
-        let right = args_hash("git_push_workspace", &json!({ "skipVerify": false, "workspaceId": "w" }));
+        let left = args_hash(
+            "git_push_workspace",
+            &json!({ "workspaceId": "w", "skipVerify": false }),
+        );
+        let right = args_hash(
+            "git_push_workspace",
+            &json!({ "skipVerify": false, "workspaceId": "w" }),
+        );
         assert_eq!(left, right);
-        assert_ne!(left, args_hash("git_push_workspace", &json!({ "workspaceId": "x", "skipVerify": false })));
+        assert_ne!(
+            left,
+            args_hash(
+                "git_push_workspace",
+                &json!({ "workspaceId": "x", "skipVerify": false })
+            )
+        );
     }
 }

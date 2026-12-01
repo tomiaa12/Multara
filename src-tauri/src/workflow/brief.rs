@@ -27,7 +27,11 @@ pub struct StepText {
 }
 
 pub fn agent_brief(input: &BriefInput<'_>) -> String {
-    let title = if input.node.title.trim().is_empty() { input.node.id.as_str() } else { input.node.title.as_str() };
+    let title = if input.node.title.trim().is_empty() {
+        input.node.id.as_str()
+    } else {
+        input.node.title.as_str()
+    };
     let mut out = String::new();
     out.push_str(&tr!(
         "[工作流节点] {workflow} › {node}（第 {iteration} 轮，第 {attempt} 次尝试）",
@@ -98,7 +102,9 @@ pub fn agent_brief(input: &BriefInput<'_>) -> String {
         out.push_str("\n## ");
         out.push_str(&tr!("完成后选择下一步"));
         out.push('\n');
-        out.push_str(&tr!("只能选下面已有的一个节点，用命令提交。选错或不提交，这一步失败。"));
+        out.push_str(&tr!(
+            "只能选下面已有的一个节点，用命令提交。选错或不提交，这一步失败。"
+        ));
         out.push('\n');
         for (id, label) in input.allowed_next {
             out.push_str(&format!("- {id}：{label}\n"));
@@ -112,13 +118,30 @@ pub fn agent_brief(input: &BriefInput<'_>) -> String {
     if !input.allow_tasks {
         out.push_str(&format!("- {}\n", tr!("不要 @ 其他智能体，不要创建任务。")));
     }
-    if input.node.workspaces.iter().any(|usage| usage.access == WorkspaceAccess::Write) {
-        out.push_str(&format!("- {}\n", tr!("不要 git commit / push，提交由工作流负责。")));
+    if input
+        .node
+        .workspaces
+        .iter()
+        .any(|usage| usage.access == WorkspaceAccess::Write)
+    {
+        out.push_str(&format!(
+            "- {}\n",
+            tr!("不要 git commit / push，提交由工作流负责。")
+        ));
     }
-    out.push_str(&format!("- {}\n", tr!("做不到时：`multara node fail --reason \"…\"`")));
-    out.push_str(&format!("- {}\n", tr!("最后一条正文要留下回答本身，它会交给下一步。不要只用一句收尾把回答盖掉。")));
+    out.push_str(&format!(
+        "- {}\n",
+        tr!("做不到时：`multara node fail --reason \"…\"`")
+    ));
+    out.push_str(&format!(
+        "- {}\n",
+        tr!("最后一条正文要留下回答本身，它会交给下一步。不要只用一句收尾把回答盖掉。")
+    ));
     if input.human_confirm {
-        out.push_str(&format!("- {}\n", tr!("这一步需要人工确认。做完后停住，不要自己进入下一步。")));
+        out.push_str(&format!(
+            "- {}\n",
+            tr!("这一步需要人工确认。做完后停住，不要自己进入下一步。")
+        ));
     }
     out
 }
@@ -132,7 +155,11 @@ fn value_text(value: &Value) -> String {
 }
 
 pub fn workspace_line(slot: &str, access: WorkspaceAccess, path: &str, branch: &str) -> String {
-    let access = if access == WorkspaceAccess::Write { tr!("可写") } else { tr!("只读") };
+    let access = if access == WorkspaceAccess::Write {
+        tr!("可写")
+    } else {
+        tr!("只读")
+    };
     if branch.is_empty() {
         format!("- {slot}（{access}）：{path}")
     } else {
@@ -160,7 +187,10 @@ mod tests {
             attempt: 0,
             task: "检查实现",
             run_inputs: &json!({ "topic": "升级风险" }),
-            steps: &[StepText { title: "开发".into(), content: "已改完".into() }],
+            steps: &[StepText {
+                title: "开发".into(),
+                content: "已改完".into(),
+            }],
             allowed_next: &[("end", "结束"), ("dev", "开发")],
             route: "auto",
             loop_note: Some("第 2 轮。失败原因：测试没过".into()),

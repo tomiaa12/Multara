@@ -118,7 +118,10 @@ fn check(schema: &Value, value: &Value, path: &str, errors: &mut Vec<String>) {
     }
     if let Some(options) = schema.get("enum").and_then(Value::as_array) {
         if !options.contains(value) {
-            errors.push(format!("{path}: must be one of {}", Value::Array(options.clone())));
+            errors.push(format!(
+                "{path}: must be one of {}",
+                Value::Array(options.clone())
+            ));
         }
     }
     if let Some(expected) = schema.get("const") {
@@ -255,7 +258,11 @@ mod tests {
     #[test]
     fn builtin_refs() {
         let schema = json!({ "$ref": "builtin:prd-spec" });
-        assert!(validate(&schema, &json!({ "title": "x", "goals": [], "acceptance": [] })).is_ok());
+        assert!(validate(
+            &schema,
+            &json!({ "title": "x", "goals": [], "acceptance": [] })
+        )
+        .is_ok());
         assert!(validate(&schema, &json!({ "title": "" })).is_err());
     }
 

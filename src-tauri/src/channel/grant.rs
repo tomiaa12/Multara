@@ -112,7 +112,9 @@ pub fn runtime_note(grant: &ChannelGrant) -> String {
             ));
         }
     }
-    for key in ["comment", "readDocs", "editDocs", "readBase", "history", "react", "upload"] {
+    for key in [
+        "comment", "readDocs", "editDocs", "readBase", "history", "react", "upload",
+    ] {
         if !grant.channel_allowed(key) {
             denied.push(key.to_string());
         }
@@ -129,7 +131,8 @@ mod tests {
 
     #[test]
     fn old_config_still_requires_pairing_and_allows_everything() {
-        let config: ChannelConfig = serde_json::from_str(r#"{"appId":"cli_x","pairingCode":"123456"}"#).unwrap();
+        let config: ChannelConfig =
+            serde_json::from_str(r#"{"appId":"cli_x","pairingCode":"123456"}"#).unwrap();
         assert!(config.pairing_required);
         assert!(config.default_grant.create_task);
         assert!(config.default_grant.projects_unrestricted);

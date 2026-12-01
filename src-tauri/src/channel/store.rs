@@ -433,7 +433,10 @@ pub const CHANNEL_SESSION_IDLE: chrono::Duration = chrono::Duration::hours(2);
 
 /// 上一条消息距今已超过静默时间。没有消息时不算过期，避免刚建好的空会话被拆掉。
 pub fn channel_session_expired(last_message_at: Option<&str>, now: chrono::DateTime<Utc>) -> bool {
-    let Some(raw) = last_message_at.map(str::trim).filter(|value| !value.is_empty()) else {
+    let Some(raw) = last_message_at
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
         return false;
     };
     let Ok(at) = chrono::DateTime::parse_from_rfc3339(raw) else {

@@ -28,7 +28,9 @@ pub fn claim(terminal_id: &str, device_id: &str) {
 }
 
 pub fn owned_by(terminal_id: &str, device_id: &str) -> bool {
-    owners().get(terminal_id).is_some_and(|owner| owner == device_id)
+    owners()
+        .get(terminal_id)
+        .is_some_and(|owner| owner == device_id)
 }
 
 pub fn owner(terminal_id: &str) -> Option<String> {

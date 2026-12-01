@@ -470,15 +470,15 @@ pub fn list_channel_allowed_users(
         .map(|user| {
             let permissions = store::user_grant(&user);
             ChannelUserView {
-            name_error: name_errors.get(&user.channel_user_id).cloned(),
-            channel_user_id: user.channel_user_id,
-            display_name: user.display_name,
-            role: user.role,
-            created_at: user.created_at,
-            note: user.note,
-            target_type: user.target_type,
-            target_id: user.target_id,
-            permissions,
+                name_error: name_errors.get(&user.channel_user_id).cloned(),
+                channel_user_id: user.channel_user_id,
+                display_name: user.display_name,
+                role: user.role,
+                created_at: user.created_at,
+                note: user.note,
+                target_type: user.target_type,
+                target_id: user.target_id,
+                permissions,
             }
         })
         .collect())
@@ -747,4 +747,39 @@ pub async fn poll_weixin_login(
 #[tauri::command]
 pub async fn submit_weixin_verify_code(session_id: String, code: String) -> Result<(), String> {
     super::weixin::submit_code(&session_id, &code)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeishuPersonalInput {
+    pub name: String,
+    pub region: Option<String>,
+    #[serde(default)]
+    pub group_enabled: bool,
+}
+
+#[tauri::command]
+pub async fn begin_feishu_personal(
+    input: FeishuPersonalInput,
+    app: AppHandle,
+) -> Result<super::feishu::personal::PersonalView, String> {
+    crate::commands::off_main(app, move |_state| {
+        super::feishu::personal::begin(
+            &input.name,
+            input.region.as_deref().unwrap_or("feishu"),
+            input.group_enabled,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn poll_feishu_personal(
+    session_id: String,
+    app: AppHandle,
+) -> Result<super::feishu::personal::PersonalView, String> {
+    crate::commands::off_main(app.clone(), move |_state| {
+        super::feishu::personal::poll(&app, &session_id)
+    })
+    .await
 }

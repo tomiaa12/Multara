@@ -63,7 +63,8 @@ pub fn cache_for(path: &str) -> Cache {
 
 /// 没有扩展名的未知路径按前端路由处理（hash 路由下基本只有 `/`）。
 fn spa_fallback(path: &str) -> bool {
-    !path.starts_with(HASHED_ASSETS_PREFIX) && !path.rsplit('/').next().unwrap_or_default().contains('.')
+    !path.starts_with(HASHED_ASSETS_PREFIX)
+        && !path.rsplit('/').next().unwrap_or_default().contains('.')
 }
 
 /// index.html 内联 `<script>` 的 CSP 哈希（开发态 Tauri 不提供 CSP 头时用）。
@@ -82,7 +83,10 @@ pub fn inline_script_hashes(html: &str) -> Vec<String> {
         };
         let content = &body[..close];
         if !tag.contains(" src=") && !content.trim().is_empty() {
-            hashes.push(format!("'sha256-{}'", STANDARD.encode(Sha256::digest(content.as_bytes()))));
+            hashes.push(format!(
+                "'sha256-{}'",
+                STANDARD.encode(Sha256::digest(content.as_bytes()))
+            ));
         }
         rest = &body[close + SCRIPT_CLOSE.len()..];
     }
@@ -111,7 +115,13 @@ fn index(ctx: &WebCtx) -> Response {
     };
     let html = String::from_utf8_lossy(&asset.bytes);
     let mut script_sources = inline_script_hashes(&html);
-    script_sources.extend(asset.csp_header.as_deref().map(script_sources_from_csp).unwrap_or_default());
+    script_sources.extend(
+        asset
+            .csp_header
+            .as_deref()
+            .map(script_sources_from_csp)
+            .unwrap_or_default(),
+    );
     Response {
         content_type: Some(format!("{HTML_MIME}; charset=utf-8")),
         script_sources,
@@ -147,7 +157,10 @@ mod tests {
     #[test]
     fn normalizes_and_blocks_traversal() {
         assert_eq!(normalize_path("/").as_deref(), Some("/"));
-        assert_eq!(normalize_path("/assets//a.js").as_deref(), Some("/assets/a.js"));
+        assert_eq!(
+            normalize_path("/assets//a.js").as_deref(),
+            Some("/assets/a.js")
+        );
         assert_eq!(normalize_path("/a%20b.js").as_deref(), Some("/a b.js"));
         assert!(normalize_path("/../secret").is_none());
         assert!(normalize_path("/%2e%2e/secret").is_none());
@@ -174,7 +187,11 @@ mod tests {
         assert_eq!(hashes.len(), 1);
         let expected = format!("'sha256-{}'", STANDARD.encode(Sha256::digest(b"a()")));
         assert_eq!(hashes[0], expected);
-        let csp = "default-src 'self'; script-src 'self' 'nonce-123' 'sha256-abc'; style-src 'self'";
-        assert_eq!(script_sources_from_csp(csp), vec!["'nonce-123'".to_string(), "'sha256-abc'".to_string()]);
+        let csp =
+            "default-src 'self'; script-src 'self' 'nonce-123' 'sha256-abc'; style-src 'self'";
+        assert_eq!(
+            script_sources_from_csp(csp),
+            vec!["'nonce-123'".to_string(), "'sha256-abc'".to_string()]
+        );
     }
 }

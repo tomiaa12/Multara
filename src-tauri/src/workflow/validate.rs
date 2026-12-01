@@ -33,7 +33,15 @@ struct Out {
 }
 
 impl Out {
-    fn push(&mut self, severity: &'static str, code: &'static str, node: Option<&str>, edge: Option<&str>, field: Option<&str>, message: String) {
+    fn push(
+        &mut self,
+        severity: &'static str,
+        code: &'static str,
+        node: Option<&str>,
+        edge: Option<&str>,
+        field: Option<&str>,
+        message: String,
+    ) {
         self.items.push(Diagnostic {
             severity,
             code,
@@ -43,7 +51,13 @@ impl Out {
             message,
         });
     }
-    fn error(&mut self, code: &'static str, node: Option<&str>, edge: Option<&str>, message: String) {
+    fn error(
+        &mut self,
+        code: &'static str,
+        node: Option<&str>,
+        edge: Option<&str>,
+        message: String,
+    ) {
         self.push("error", code, node, edge, None, message);
     }
     fn error_at(&mut self, code: &'static str, node: Option<&str>, field: &str, message: String) {
@@ -58,9 +72,18 @@ pub fn has_errors(items: &[Diagnostic]) -> bool {
 pub fn validate(def: &WorkflowDef, lookup: &dyn Lookup) -> Vec<Diagnostic> {
     let mut out = Out { items: Vec::new() };
     let mut ids: HashSet<&str> = HashSet::new();
-    let triggers = def.nodes.iter().filter(|node| node.kind == NodeKind::Trigger).count();
+    let triggers = def
+        .nodes
+        .iter()
+        .filter(|node| node.kind == NodeKind::Trigger)
+        .count();
     if triggers != 1 {
-        out.error("trigger_count", None, None, tr!("一条工作流要有且只有一个开始"));
+        out.error(
+            "trigger_count",
+            None,
+            None,
+            tr!("一条工作流要有且只有一个开始"),
+        );
     }
     if !def.nodes.iter().any(|node| node.kind == NodeKind::Output) {
         out.error("missing_output", None, None, tr!("一条工作流要有一个结束"));
@@ -73,37 +96,82 @@ pub fn validate(def: &WorkflowDef, lookup: &dyn Lookup) -> Vec<Diagnostic> {
     let mut seen_inputs = HashSet::new();
     for input in &def.inputs {
         if !seen_inputs.insert(input.name.as_str()) {
-            out.error("input_name", None, None, tr!("收集项 {name} 重复了", name = input.name));
+            out.error(
+                "input_name",
+                None,
+                None,
+                tr!("收集项 {name} 重复了", name = input.name),
+            );
         }
     }
     for node in &def.nodes {
         if !is_valid_id(&node.id) {
-            out.error("node_id", Some(&node.id), None, tr!("节点 id 要以小写字母开头，只能包含小写字母、数字和下划线"));
+            out.error(
+                "node_id",
+                Some(&node.id),
+                None,
+                tr!("节点 id 要以小写字母开头，只能包含小写字母、数字和下划线"),
+            );
         }
         if !ids.insert(node.id.as_str()) {
-            out.error("node_id", Some(&node.id), None, tr!("节点 id {id} 重复了", id = node.id));
+            out.error(
+                "node_id",
+                Some(&node.id),
+                None,
+                tr!("节点 id {id} 重复了", id = node.id),
+            );
         }
         match node.kind {
             NodeKind::Agent => match config::<AgentConfig>(node) {
                 Ok(cfg) => {
                     if cfg.prompt.trim().is_empty() {
-                        out.error_at("agent_prompt", Some(&node.id), "config:prompt", tr!("写上这一步要做的事"));
+                        out.error_at(
+                            "agent_prompt",
+                            Some(&node.id),
+                            "config:prompt",
+                            tr!("写上这一步要做的事"),
+                        );
                     }
                     let id = cfg.target.id.trim();
                     if id.is_empty() {
-                        out.error_at("agent_target", Some(&node.id), "config:target", tr!("选择一个智能体或小队"));
+                        out.error_at(
+                            "agent_target",
+                            Some(&node.id),
+                            "config:target",
+                            tr!("选择一个智能体或小队"),
+                        );
                     } else if cfg.target.target_type == "squad" {
                         if !lookup.squad_exists(id) {
-                            out.error_at("agent_target", Some(&node.id), "config:target", tr!("小队不存在"));
+                            out.error_at(
+                                "agent_target",
+                                Some(&node.id),
+                                "config:target",
+                                tr!("小队不存在"),
+                            );
                         }
                     } else if !lookup.agent_exists(id) {
-                        out.error_at("agent_target", Some(&node.id), "config:target", tr!("智能体不存在"));
+                        out.error_at(
+                            "agent_target",
+                            Some(&node.id),
+                            "config:target",
+                            tr!("智能体不存在"),
+                        );
                     }
                     if cfg.context != "previous" && cfg.context != "all" {
-                        out.error_at("agent_context", Some(&node.id), "config:context", tr!("上下文只能是上一步，或从开始到现在"));
+                        out.error_at(
+                            "agent_context",
+                            Some(&node.id),
+                            "config:context",
+                            tr!("上下文只能是上一步，或从开始到现在"),
+                        );
                     }
                     if cfg.route != "auto" && cfg.route != "human" && cfg.route != "all" {
-                        out.error_at("agent_route", Some(&node.id), "config:route", tr!("多条出路可以都送下去，或由智能体选，或等人选"));
+                        out.error_at(
+                            "agent_route",
+                            Some(&node.id),
+                            "config:route",
+                            tr!("多条出路可以都送下去，或由智能体选，或等人选"),
+                        );
                     }
                 }
                 Err(error) => out.error("config", Some(&node.id), None, error),
@@ -112,7 +180,12 @@ pub fn validate(def: &WorkflowDef, lookup: &dyn Lookup) -> Vec<Diagnostic> {
         }
         for usage in &node.workspaces {
             if def.slot(&usage.slot).is_none() {
-                out.error("workspace", Some(&node.id), None, tr!("引用了未声明的工作区 {slot}", slot = usage.slot));
+                out.error(
+                    "workspace",
+                    Some(&node.id),
+                    None,
+                    tr!("引用了未声明的工作区 {slot}", slot = usage.slot),
+                );
             }
         }
     }
@@ -122,7 +195,12 @@ pub fn validate(def: &WorkflowDef, lookup: &dyn Lookup) -> Vec<Diagnostic> {
             out.error("edge_id", None, Some(&edge.id), tr!("连线 id 重复了"));
         }
         if def.node(&edge.source).is_none() || def.node(&edge.target).is_none() {
-            out.error("edge_dangling", None, Some(&edge.id), tr!("连线指向不存在的节点"));
+            out.error(
+                "edge_dangling",
+                None,
+                Some(&edge.id),
+                tr!("连线指向不存在的节点"),
+            );
             continue;
         }
         if edge.source == edge.target {
@@ -130,22 +208,39 @@ pub fn validate(def: &WorkflowDef, lookup: &dyn Lookup) -> Vec<Diagnostic> {
         }
         if let Some(limit) = edge.max_iterations {
             if !(1..=20).contains(&limit) {
-                out.error("loop_limit", None, Some(&edge.id), tr!("回边的轮数上限要在 1 到 20 之间"));
+                out.error(
+                    "loop_limit",
+                    None,
+                    Some(&edge.id),
+                    tr!("回边的轮数上限要在 1 到 20 之间"),
+                );
             }
         }
     }
     let graph = Graph::new(def);
     if let Err(cyclic) = graph.topo_order() {
-        out.error("cycle", None, None, tr!("去掉回边之后仍然有环：{nodes}", nodes = cyclic.join(", ")));
+        out.error(
+            "cycle",
+            None,
+            None,
+            tr!("去掉回边之后仍然有环：{nodes}", nodes = cyclic.join(", ")),
+        );
     }
     let ancestors = ancestor_map(&graph);
     for edge in &def.edges {
         if !edge.is_back() {
             continue;
         }
-        let ok = ancestors.get(edge.source.as_str()).is_some_and(|set| set.contains(&edge.target));
+        let ok = ancestors
+            .get(edge.source.as_str())
+            .is_some_and(|set| set.contains(&edge.target));
         if !ok {
-            out.error("back_edge", None, Some(&edge.id), tr!("回边只能指回上游节点"));
+            out.error(
+                "back_edge",
+                None,
+                Some(&edge.id),
+                tr!("回边只能指回上游节点"),
+            );
         }
     }
     if let Some(start) = def.trigger() {
@@ -161,7 +256,12 @@ pub fn validate(def: &WorkflowDef, lookup: &dyn Lookup) -> Vec<Diagnostic> {
         }
         for node in &def.nodes {
             if !reachable.contains(node.id.as_str()) {
-                out.error("unreachable", Some(&node.id), None, tr!("从开始走不到这个节点"));
+                out.error(
+                    "unreachable",
+                    Some(&node.id),
+                    None,
+                    tr!("从开始走不到这个节点"),
+                );
             }
         }
     }

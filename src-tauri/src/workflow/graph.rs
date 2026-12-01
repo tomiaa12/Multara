@@ -26,7 +26,8 @@ impl<'a> Graph<'a> {
         }
         let mut back_edges = Vec::new();
         for edge in &def.edges {
-            if !index.contains_key(edge.source.as_str()) || !index.contains_key(edge.target.as_str())
+            if !index.contains_key(edge.source.as_str())
+                || !index.contains_key(edge.target.as_str())
             {
                 continue;
             }
@@ -38,7 +39,10 @@ impl<'a> Graph<'a> {
                 .entry(edge.source.as_str())
                 .or_default()
                 .push(edge);
-            forward_in.entry(edge.target.as_str()).or_default().push(edge);
+            forward_in
+                .entry(edge.target.as_str())
+                .or_default()
+                .push(edge);
         }
         Graph {
             def,
@@ -65,11 +69,8 @@ impl<'a> Graph<'a> {
             }
         }
         // 稳定：按定义顺序出队
-        let mut queue: VecDeque<&str> = ids
-            .iter()
-            .copied()
-            .filter(|id| indegree[id] == 0)
-            .collect();
+        let mut queue: VecDeque<&str> =
+            ids.iter().copied().filter(|id| indegree[id] == 0).collect();
         let mut order = Vec::new();
         while let Some(id) = queue.pop_front() {
             order.push(id);
@@ -90,10 +91,7 @@ impl<'a> Graph<'a> {
         if order.len() == ids.len() {
             Ok(order)
         } else {
-            let cyclic = ids
-                .into_iter()
-                .filter(|id| !order.contains(id))
-                .collect();
+            let cyclic = ids.into_iter().filter(|id| !order.contains(id)).collect();
             Err(cyclic)
         }
     }

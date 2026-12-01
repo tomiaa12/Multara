@@ -44,7 +44,10 @@ fn log() -> std::sync::MutexGuard<'static, VecDeque<ConnectionAttempt>> {
 }
 
 fn network_of(ip: Ipv4Addr, mask: Ipv4Addr) -> (Ipv4Addr, u32) {
-    (Ipv4Addr::from(u32::from(ip) & u32::from(mask)), u32::from(mask).count_ones())
+    (
+        Ipv4Addr::from(u32::from(ip) & u32::from(mask)),
+        u32::from(mask).count_ones(),
+    )
 }
 
 fn blocked_networks(db: &Connection) -> Vec<String> {
@@ -106,7 +109,10 @@ pub fn check(db: &Connection, ip: IpAddr) -> (bool, Option<String>) {
     if ip.is_loopback() {
         return (true, None);
     }
-    match local_networks(db).into_iter().find(|network| contains(&network.cidr, ip)) {
+    match local_networks(db)
+        .into_iter()
+        .find(|network| contains(&network.cidr, ip))
+    {
         Some(network) => (network.allowed, Some(network.cidr)),
         None => (allow_other(db), None),
     }
@@ -118,7 +124,11 @@ pub fn set_network_allowed(db: &Connection, cidr: &str, allowed: bool) -> Result
     if !allowed {
         blocked.push(cidr.to_string());
     }
-    store::set_setting(db, BLOCKED_NETWORKS_KEY, &serde_json::to_string(&blocked).map_err(|error| error.to_string())?)
+    store::set_setting(
+        db,
+        BLOCKED_NETWORKS_KEY,
+        &serde_json::to_string(&blocked).map_err(|error| error.to_string())?,
+    )
 }
 
 pub fn set_allow_other(db: &Connection, allowed: bool) -> Result<(), String> {
@@ -156,7 +166,10 @@ mod tests {
 
     #[test]
     fn network_of_masks_host_bits() {
-        let (network, prefix) = network_of(Ipv4Addr::new(192, 168, 191, 2), Ipv4Addr::new(255, 255, 255, 0));
+        let (network, prefix) = network_of(
+            Ipv4Addr::new(192, 168, 191, 2),
+            Ipv4Addr::new(255, 255, 255, 0),
+        );
         assert_eq!(network, Ipv4Addr::new(192, 168, 191, 0));
         assert_eq!(prefix, 24);
     }

@@ -51,6 +51,7 @@ const form = reactive({
   appToken: "",
   groupEnabled: false,
   enabled: true,
+  feishuMode: "app" as "app" | "personal",
 });
 const weixin = reactive({
   sessionId: "",
@@ -58,7 +59,13 @@ const weixin = reactive({
   status: "",
   code: "",
 });
+const personal = reactive({
+  sessionId: "",
+  qrSvg: "",
+  status: "",
+});
 let weixinPoll = 0;
+let personalPoll = 0;
 
 function userTargetValue(user: ChannelUser) {
   return user.targetType && user.targetId ? `${user.targetType}:${user.targetId}` : "";
@@ -147,6 +154,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   unmounted = true;
   weixinPoll += 1;
+  personalPoll += 1;
   unlistenPaired?.();
   unlistenPaired = null;
   unlistenProfile?.();
@@ -187,6 +195,8 @@ function edit(item?: ChannelInstallation) {
   weixin.status = "";
   weixin.code = "";
   weixinPoll += 1;
+  form.feishuMode = "app";
+  clearPersonal();
   form.enabled = item?.enabled ?? true;
   step.value = item ? "form" : "pick";
   showForm.value = true;
@@ -203,6 +213,8 @@ function choosePlatform(type: ChannelType) {
     weixin.status = "";
     weixin.code = "";
     weixinPoll += 1;
+    form.feishuMode = "app";
+    clearPersonal();
   } else if (!form.name.trim()) {
     form.name = channelSourceLabel(type);
   }
@@ -400,6 +412,22 @@ async function copyCode(item: ChannelInstallation) {
 }
 
 const weixinImage = computed(() => weixin.imageUrl.trim());
+const personalFeishu = computed(() =>
+  !form.id && (form.channelType === "feishu" || form.channelType === "lark") && form.feishuMode === "personal",
+);
+
+function clearPersonal() {
+  personal.sessionId = "";
+  personal.qrSvg = "";
+  personal.status = "";
+  personalPoll += 1;
+}
+
+function wait(ms: number, token: number) {
+  return new Promise<void>((resolve) => {
+    window.setTimeout(() => resolve(), ms);
+  }).then(() => token === personalPoll);
+}
 
 const pickerPlatforms: ChannelType[] = ["feishu", "slack", "dingtalk", "wecom", "telegram", "weixin", "qq"];
 
@@ -484,6 +512,43 @@ const credential = computed(() => {
       };
   }
 });
+
+async function startPersonal() {
+  error.value = "";
+  const token = ++personalPoll;
+  personal.qrSvg = "";
+  personal.status = "";
+  try {
+    const started = await backend.beginFeishuPersonal({
+      name: form.name.trim(),
+      region: form.channelType === "lark" ? "lark" : "feishu",
+      groupEnabled: form.groupEnabled,
+    });
+    if (token !== personalPoll || !showForm.value) return;
+    personal.sessionId = started.sessionId;
+    personal.qrSvg = started.qrSvg;
+    personal.status = started.status;
+    let interval = Math.max(2, started.pollIntervalSeconds || 5);
+    while (token === personalPoll && showForm.value && personal.status === "pending") {
+      if (!await wait(interval * 1000, token)) return;
+      const next = await backend.pollFeishuPersonal(personal.sessionId);
+      if (token !== personalPoll || !showForm.value) return;
+      personal.status = next.status;
+      interval = Math.max(2, next.pollIntervalSeconds || interval);
+      if (next.qrSvg) personal.qrSvg = next.qrSvg;
+      if (next.message && next.status !== "pending" && next.status !== "expired" && next.status !== "denied") {
+        error.value = next.message;
+      }
+      if (next.status === "confirmed") {
+        showForm.value = false;
+        await refresh();
+        return;
+      }
+    }
+  } catch (cause) {
+    if (token === personalPoll) error.value = String(cause).replace(/^Error:\s*/, "");
+  }
+}
 
 async function startWeixin() {
   error.value = "";
@@ -732,18 +797,33 @@ function projectOptions() {
           <label>{{ t("channels.name") }}<UiInput v-model="form.name" required :placeholder="t('channels.namePlaceholder')" /></label>
           <label v-if="form.channelType === 'feishu' || form.channelType === 'lark'">
             {{ t("channels.region") }}
-            <UiSelect v-model="form.channelType" :options="[{ value: 'feishu', label: t('channels.feishu') }, { value: 'lark', label: 'Lark' }]" />
+            <UiSelect v-model="form.channelType" :options="[{ value: 'feishu', label: t('channels.feishu') }, { value: 'lark', label: 'Lark' }]" @update:model-value="clearPersonal()" />
+          </label>
+          <label v-if="(form.channelType === 'feishu' || form.channelType === 'lark') && !form.id">
+            {{ t("channels.feishuMode") }}
+            <UiSelect
+              v-model="form.feishuMode"
+              :options="[{ value: 'app', label: t('channels.feishuApp') }, { value: 'personal', label: t('channels.feishuPersonal') }]"
+              @update:model-value="clearPersonal()"
+            />
           </label>
           <p class="channel-hint">{{ t("channels.userTargetHint") }}</p>
-          <label v-if="credential.showId">
+          <label v-if="credential.showId && !personalFeishu">
             {{ credential.idLabel }}
             <UiInput v-model="form.appId" :type="form.channelType === 'slack' ? 'password' : 'text'" :required="!form.id" :placeholder="credential.idPlaceholder" />
           </label>
-          <label v-if="credential.showSecret">
+          <label v-if="credential.showSecret && !personalFeishu">
             {{ credential.secretLabel }}
             <UiInput v-model="form.appSecret" type="password" :placeholder="form.id && !form.appSecret ? t('channels.secretUnchanged') : credential.secretPlaceholder" />
           </label>
-          <p class="channel-hint">{{ credential.hint }}</p>
+          <p class="channel-hint">{{ personalFeishu ? t("channels.setupHintPersonal") : credential.hint }}</p>
+          <div v-if="personalFeishu" class="weixin-login">
+            <UiButton type="button" :disabled="busy || !form.name.trim()" @click="startPersonal">{{ t("channels.personalScan") }}</UiButton>
+            <div v-if="personal.qrSvg" class="personal-qr" v-html="personal.qrSvg" />
+            <p v-if="personal.status === 'pending'">{{ t("channels.personalWaiting") }}</p>
+            <p v-if="personal.status === 'expired'">{{ t("channels.personalExpired") }}</p>
+            <p v-if="personal.status === 'denied'">{{ t("channels.personalDenied") }}</p>
+          </div>
           <div v-if="form.channelType === 'weixin'" class="weixin-login">
             <UiButton type="button" :disabled="busy || !form.name.trim()" @click="startWeixin">{{ t("channels.weixinScan") }}</UiButton>
             <img v-if="weixinImage" class="weixin-qr" :src="weixinImage" alt="" />
@@ -758,7 +838,7 @@ function projectOptions() {
         </div>
         <footer v-if="step === 'form'" class="channel-dialog-foot">
           <UiButton type="button" @click="showForm = false">{{ t("common.cancel") }}</UiButton>
-          <UiButton v-if="form.channelType !== 'weixin' || form.id" type="submit" variant="primary" :disabled="busy">{{ t("common.save") }}</UiButton>
+          <UiButton v-if="(form.channelType !== 'weixin' && !personalFeishu) || form.id" type="submit" variant="primary" :disabled="busy">{{ t("common.save") }}</UiButton>
         </footer>
       </form>
     </UiModal>
@@ -803,6 +883,8 @@ function projectOptions() {
 .channel-code code { font-size: 14px; letter-spacing: 2px; color: var(--text-primary); }
 .weixin-login { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .weixin-qr { width: 180px; height: 180px; object-fit: contain; background: white; border-radius: 8px; }
+.personal-qr { width: 180px; height: 180px; padding: 8px; background: white; border-radius: 8px; }
+.personal-qr :deep(svg) { width: 100%; height: 100%; display: block; }
 .channel-actions { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; align-self: center; justify-content: flex-end; }
 .channel-users-dialog { width: min(920px, 94vw); }
 .channel-user-time { white-space: nowrap; color: var(--color-text-secondary); }

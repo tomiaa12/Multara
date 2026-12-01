@@ -2596,6 +2596,33 @@ export async function submitWeixinVerifyCode(sessionId: string, code: string): P
   await invoke("submit_weixin_verify_code", { sessionId, code });
 }
 
+export interface FeishuPersonalView {
+  sessionId: string;
+  status: "pending" | "confirmed" | "expired" | "denied" | string;
+  qrSvg: string;
+  pollIntervalSeconds: number;
+  installationId?: string | null;
+  message?: string | null;
+}
+
+export async function beginFeishuPersonal(input: {
+  name: string;
+  region: "feishu" | "lark";
+  groupEnabled: boolean;
+}): Promise<FeishuPersonalView> {
+  if (!hasBackend()) {
+    return { sessionId: "preview", status: "pending", qrSvg: "", pollIntervalSeconds: 5 };
+  }
+  return invoke<FeishuPersonalView>("begin_feishu_personal", { input });
+}
+
+export async function pollFeishuPersonal(sessionId: string): Promise<FeishuPersonalView> {
+  if (!hasBackend()) {
+    return { sessionId, status: "expired", qrSvg: "", pollIntervalSeconds: 5 };
+  }
+  return invoke<FeishuPersonalView>("poll_feishu_personal", { sessionId });
+}
+
 export async function testChannelInstallation(
   id: string,
 ): Promise<Record<string, string>> {

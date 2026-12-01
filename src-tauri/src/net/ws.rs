@@ -96,11 +96,21 @@ pub fn parse_frame(
     if let Some(mask) = mask {
         apply_mask(&mut payload, mask);
     }
-    Ok(Some((offset + length, WsFrame { fin, opcode, payload })))
+    Ok(Some((
+        offset + length,
+        WsFrame {
+            fin,
+            opcode,
+            payload,
+        },
+    )))
 }
 
 /// 服务端读：取出缓冲区里下一条完整的单帧消息，拒绝未掩码、超限与分片。
-pub fn take_client_frame(buffer: &mut Vec<u8>, max_payload: usize) -> Result<Option<WsFrame>, FrameError> {
+pub fn take_client_frame(
+    buffer: &mut Vec<u8>,
+    max_payload: usize,
+) -> Result<Option<WsFrame>, FrameError> {
     let Some((consumed, frame)) = parse_frame(buffer, max_payload, true)? else {
         return Ok(None);
     };
@@ -201,10 +211,7 @@ pub fn client_handshake<S: Read + Write>(
         .trim()
         .to_string();
     if !status_line.starts_with("HTTP/1.1 101") && !status_line.starts_with("HTTP/1.0 101") {
-        return Err(tr!(
-            "长连接网关拒绝了握手：{status}",
-            status = status_line
-        ));
+        return Err(tr!("长连接网关拒绝了握手：{status}", status = status_line));
     }
     let header_end = response
         .windows(4)
@@ -321,7 +328,10 @@ mod tests {
 
     #[test]
     fn accept_key_matches_rfc_example() {
-        assert_eq!(accept_key("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+        assert_eq!(
+            accept_key("dGhlIHNhbXBsZSBub25jZQ=="),
+            "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+        );
         let response = upgrade_response(" dGhlIHNhbXBsZSBub25jZQ== ");
         assert!(response.starts_with("HTTP/1.1 101"));
         assert!(response.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"));
@@ -346,22 +356,37 @@ mod tests {
         let mut buffer = full[..full.len() - 1].to_vec();
         assert!(take_client_frame(&mut buffer, LIMIT).unwrap().is_none());
         buffer.push(full[full.len() - 1]);
-        assert_eq!(take_client_frame(&mut buffer, LIMIT).unwrap().unwrap().payload, b"hello");
+        assert_eq!(
+            take_client_frame(&mut buffer, LIMIT)
+                .unwrap()
+                .unwrap()
+                .payload,
+            b"hello"
+        );
     }
 
     #[test]
     fn server_rejects_unmasked_oversized_and_fragmented_frames() {
         let mut unmasked = encode_frame(OP_TEXT, b"x", false);
-        assert_eq!(take_client_frame(&mut unmasked, LIMIT).err(), Some(FrameError::Unmasked));
+        assert_eq!(
+            take_client_frame(&mut unmasked, LIMIT).err(),
+            Some(FrameError::Unmasked)
+        );
 
         // 只给出帧头就要能拒绝，不等整帧到达。
         let mut oversized = encode_frame(OP_TEXT, &vec![0; LIMIT + 1], true);
         oversized.truncate(8);
-        assert_eq!(take_client_frame(&mut oversized, LIMIT).err(), Some(FrameError::TooLarge));
+        assert_eq!(
+            take_client_frame(&mut oversized, LIMIT).err(),
+            Some(FrameError::TooLarge)
+        );
 
         let mut fragment = encode_frame(OP_TEXT, b"part", true);
         fragment[0] &= !FIN_BIT;
-        assert_eq!(take_client_frame(&mut fragment, LIMIT).err(), Some(FrameError::Fragmented));
+        assert_eq!(
+            take_client_frame(&mut fragment, LIMIT).err(),
+            Some(FrameError::Fragmented)
+        );
     }
 
     #[test]
@@ -371,7 +396,10 @@ mod tests {
         let (consumed, frame) = parse_frame(&encoded, LIMIT, false).unwrap().unwrap();
         assert_eq!(consumed, encoded.len());
         assert_eq!(frame.opcode, OP_CLOSE);
-        assert_eq!(u16::from_be_bytes([frame.payload[0], frame.payload[1]]), 4401);
+        assert_eq!(
+            u16::from_be_bytes([frame.payload[0], frame.payload[1]]),
+            4401
+        );
         assert_eq!(&frame.payload[2..], b"unpaired");
     }
 }

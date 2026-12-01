@@ -99,7 +99,8 @@ pub fn run_args(
         args.first().map(String::as_str),
         Some("canvas") | Some("terminal") | Some("surface")
     );
-    if args.is_empty() || args[0] == "-h" || (!owns_help && args.iter().any(|arg| arg == "--help")) {
+    if args.is_empty() || args[0] == "-h" || (!owns_help && args.iter().any(|arg| arg == "--help"))
+    {
         let _ = writeln!(stderr, "{}", help());
         return Ok(());
     }
@@ -111,10 +112,18 @@ pub fn run_args(
         }
     };
     // canvas / terminal 控制类子命令有自己的退出码约定，stdout 失败时也是 JSON
-    if matches!(args.first().map(String::as_str), Some("canvas") | Some("terminal") | Some("surface")) {
+    if matches!(
+        args.first().map(String::as_str),
+        Some("canvas") | Some("terminal") | Some("surface")
+    ) {
         let surface = args.first().map(String::as_str).unwrap_or("");
         let verb = args.get(1).map(String::as_str).unwrap_or("");
-        if let Err(error) = ensure_workflow_node_scope(&db, env::var("MULTARA_RUN_ID").ok().as_deref(), surface, verb) {
+        if let Err(error) = ensure_workflow_node_scope(
+            &db,
+            env::var("MULTARA_RUN_ID").ok().as_deref(),
+            surface,
+            verb,
+        ) {
             let _ = writeln!(stderr, "{error}");
             return Err(1);
         }
@@ -137,7 +146,11 @@ pub fn run_args(
             let _ = writeln!(stderr, "{line}");
         }
         let _ = writeln!(stdout, "{}", output.stdout);
-        return if output.code == 0 { Ok(()) } else { Err(output.code) };
+        return if output.code == 0 {
+            Ok(())
+        } else {
+            Err(output.code)
+        };
     }
     if args.first().map(String::as_str) == Some("terminal") {
         let output = crate::terminal_cli::run(args);
@@ -264,7 +277,13 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
         .chain(id.as_deref().filter(|_| resource == "project"))
         .map(str::to_string)
         .collect();
-    crate::remote::permission::ensure_cli_scope(db, run_id.as_deref(), resource, verb, &scoped_projects)?;
+    crate::remote::permission::ensure_cli_scope(
+        db,
+        run_id.as_deref(),
+        resource,
+        verb,
+        &scoped_projects,
+    )?;
     if resource == "node" || resource == "workflow" {
         return crate::workflow::cli::execute(args, db);
     }
@@ -571,9 +590,8 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
         ("runtime", "list") => ops::json(&runtime::detect()),
         ("session", "reply") => {
             let text = parsed.flag(&["text"]).ok_or_else(|| tr!("缺少 --text"))?;
-            let url = env::var("MULTARA_CTL").map_err(|_| {
-                tr!("没有可用的控制通道。这条命令只能在运行中的智能体里调用。")
-            })?;
+            let url = env::var("MULTARA_CTL")
+                .map_err(|_| tr!("没有可用的控制通道。这条命令只能在运行中的智能体里调用。"))?;
             let value = crate::canvas_cli::post(
                 &url,
                 "session.reply",
@@ -695,10 +713,15 @@ fn ensure_workflow_node_scope(
         return Ok(());
     };
     let session_id: Option<String> = db
-        .query_row("SELECT session_id FROM agent_runs WHERE id=?1", [run_id], |row| row.get(0))
+        .query_row(
+            "SELECT session_id FROM agent_runs WHERE id=?1",
+            [run_id],
+            |row| row.get(0),
+        )
         .optional()
         .map_err(|error| error.to_string())?;
-    let Some(session_id) = session_id.filter(|id| id.starts_with(crate::workflow::WF_NODE_PREFIX)) else {
+    let Some(session_id) = session_id.filter(|id| id.starts_with(crate::workflow::WF_NODE_PREFIX))
+    else {
         return Ok(());
     };
     if resource == "node" {
@@ -706,8 +729,10 @@ fn ensure_workflow_node_scope(
     }
     let foreign = matches!(
         (resource, verb),
-        ("task", "create" | "update" | "status" | "assign" | "comment")
-            | ("agent", "create" | "update")
+        (
+            "task",
+            "create" | "update" | "status" | "assign" | "comment"
+        ) | ("agent", "create" | "update")
             | ("squad", "create" | "update" | "member")
             | ("project", "create" | "update")
             | ("workspace", "add")
@@ -715,7 +740,20 @@ fn ensure_workflow_node_scope(
             | ("channel", "enable" | "disable")
             | ("session", "resume")
             | ("session", "reply")
-            | ("workflow", "run" | "create" | "rename" | "delete" | "enable" | "disable" | "publish" | "duplicate" | "node" | "edge" | "input")
+            | (
+                "workflow",
+                "run"
+                    | "create"
+                    | "rename"
+                    | "delete"
+                    | "enable"
+                    | "disable"
+                    | "publish"
+                    | "duplicate"
+                    | "node"
+                    | "edge"
+                    | "input"
+            )
             | ("feishu", "send")
             | ("canvas", _)
     );
@@ -740,9 +778,11 @@ fn node_allows_tasks(db: &Connection, session_id: &str) -> Result<bool, String> 
     let Some(node) = def.node(&node_run.node_id) else {
         return Ok(false);
     };
-    Ok(serde_json::from_value::<crate::workflow::model::AgentConfig>(node.config.clone())
-        .map(|config| config.allow_task_commands)
-        .unwrap_or(false))
+    Ok(
+        serde_json::from_value::<crate::workflow::model::AgentConfig>(node.config.clone())
+            .map(|config| config.allow_task_commands)
+            .unwrap_or(false),
+    )
 }
 
 fn add_workspace_cli(db: &Connection, parsed: &ParsedArgs) -> Result<String, String> {
@@ -971,11 +1011,9 @@ fn update_automation(db: &mut Connection, parsed: &ParsedArgs) -> Result<String,
         let timezone = parsed.flag(&["timezone"]).unwrap_or(DEFAULT_TIMEZONE);
         let next_run_at = next_schedule_run(expression, timezone)?;
         let enabled: bool = db
-            .query_row(
-                "SELECT enabled FROM automations WHERE id=?1",
-                [id],
-                |row| row.get(0),
-            )
+            .query_row("SELECT enabled FROM automations WHERE id=?1", [id], |row| {
+                row.get(0)
+            })
             .map_err(|error| error.to_string())?;
         db.execute(
             "UPDATE automations SET trigger_type='interval' WHERE id=?1",
@@ -1684,7 +1722,9 @@ mod tests {
         assert!(chrono::DateTime::parse_from_rfc3339(&next).is_ok());
         assert!(execute(&args("每天"), &mut db).is_err());
         let id: String = db
-            .query_row("SELECT id FROM automations WHERE name='日报'", [], |row| row.get(0))
+            .query_row("SELECT id FROM automations WHERE name='日报'", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         execute(
             &[
@@ -1795,18 +1835,38 @@ mod tests {
             [],
         )
         .unwrap();
-        assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "task", "create")
-            .unwrap_err()
-            .contains("没有允许"));
-        assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "workflow", "run").is_err());
-        assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "workflow", "node").is_err());
-        assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "workflow", "list").is_ok());
-        assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "session", "resume").is_err());
-        assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "session", "reply").is_err());
-        assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "feishu", "send").is_err());
-        assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "canvas", "open").is_err());
-        assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "terminal", "run").is_ok());
-        assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "surface", "list").is_ok());
+        assert!(
+            super::ensure_workflow_node_scope(&db, Some("node-run"), "task", "create")
+                .unwrap_err()
+                .contains("没有允许")
+        );
+        assert!(
+            super::ensure_workflow_node_scope(&db, Some("node-run"), "workflow", "run").is_err()
+        );
+        assert!(
+            super::ensure_workflow_node_scope(&db, Some("node-run"), "workflow", "node").is_err()
+        );
+        assert!(
+            super::ensure_workflow_node_scope(&db, Some("node-run"), "workflow", "list").is_ok()
+        );
+        assert!(
+            super::ensure_workflow_node_scope(&db, Some("node-run"), "session", "resume").is_err()
+        );
+        assert!(
+            super::ensure_workflow_node_scope(&db, Some("node-run"), "session", "reply").is_err()
+        );
+        assert!(
+            super::ensure_workflow_node_scope(&db, Some("node-run"), "feishu", "send").is_err()
+        );
+        assert!(
+            super::ensure_workflow_node_scope(&db, Some("node-run"), "canvas", "open").is_err()
+        );
+        assert!(
+            super::ensure_workflow_node_scope(&db, Some("node-run"), "terminal", "run").is_ok()
+        );
+        assert!(
+            super::ensure_workflow_node_scope(&db, Some("node-run"), "surface", "list").is_ok()
+        );
         assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "node", "output").is_ok());
         assert!(super::ensure_workflow_node_scope(&db, Some("node-run"), "task", "list").is_ok());
         db.execute(

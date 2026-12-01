@@ -222,7 +222,10 @@ fn macos_preferred_language() -> Option<String> {
 
 #[cfg(target_os = "macos")]
 fn macos_defaults_output(args: &[&str]) -> Option<String> {
-    let output = std::process::Command::new("defaults").args(args).output().ok()?;
+    let output = std::process::Command::new("defaults")
+        .args(args)
+        .output()
+        .ok()?;
     if !output.status.success() {
         return None;
     }
@@ -331,10 +334,7 @@ mod tests {
     #[test]
     fn parses_apple_languages_list() {
         let sample = "(\n    \"zh-Hans-CN\",\n    \"en-CN\"\n)\n";
-        assert_eq!(
-            first_apple_language(sample).as_deref(),
-            Some("zh-Hans-CN")
-        );
+        assert_eq!(first_apple_language(sample).as_deref(), Some("zh-Hans-CN"));
         assert_eq!(normalize("zh-Hans-CN"), "zh-CN");
     }
 }

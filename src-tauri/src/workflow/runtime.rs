@@ -29,17 +29,27 @@ pub struct AppHost {
 impl AppHost {
     pub fn new(app: &AppHandle, db: &Connection) -> Self {
         let git = db
-            .query_row("SELECT value FROM app_settings WHERE key='gitExecutable'", [], |row| row.get::<_, String>(0))
+            .query_row(
+                "SELECT value FROM app_settings WHERE key='gitExecutable'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
             .ok()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| "git".into());
         let mut secrets = BTreeMap::new();
         for item in store::secret_names(db).unwrap_or_default() {
-            if let Some(value) = crate::channel::secret::load(app, &format!("{SECRET_PREFIX}{}", item.name)) {
+            if let Some(value) =
+                crate::channel::secret::load(app, &format!("{SECRET_PREFIX}{}", item.name))
+            {
                 secrets.insert(item.name, value);
             }
         }
-        AppHost { app: app.clone(), git, secrets }
+        AppHost {
+            app: app.clone(),
+            git,
+            secrets,
+        }
     }
 
     fn app_data(&self) -> Option<PathBuf> {
@@ -65,10 +75,17 @@ fn git_output(git: &str, path: &str, args: &[&str]) -> Result<String, String> {
 }
 
 pub fn git_head(git: &str, path: &str) -> Option<String> {
-    git_output(git, path, &["rev-parse", "HEAD"]).ok().filter(|head| !head.is_empty())
+    git_output(git, path, &["rev-parse", "HEAD"])
+        .ok()
+        .filter(|head| !head.is_empty())
 }
 
-pub fn git_commit_all(git: &str, path: &str, message: &str, skip_verify: bool) -> Result<Option<String>, String> {
+pub fn git_commit_all(
+    git: &str,
+    path: &str,
+    message: &str,
+    skip_verify: bool,
+) -> Result<Option<String>, String> {
     if git_output(git, path, &["rev-parse", "--is-inside-work-tree"]).is_err() {
         return Ok(None);
     }
@@ -77,7 +94,16 @@ pub fn git_commit_all(git: &str, path: &str, message: &str, skip_verify: bool) -
     if status.trim().is_empty() {
         return Ok(None);
     }
-    let mut args = vec!["-c", "user.name=Multara Workflow", "-c", "user.email=workflow@multara.local", "commit", "-q", "-m", message];
+    let mut args = vec![
+        "-c",
+        "user.name=Multara Workflow",
+        "-c",
+        "user.email=workflow@multara.local",
+        "commit",
+        "-q",
+        "-m",
+        message,
+    ];
     // 用户自己配了身份就用用户的
     if git_output(git, path, &["config", "user.email"]).is_ok() {
         args.drain(0..4);
@@ -116,8 +142,17 @@ impl Host for AppHost {
         Ok(())
     }
 
-    fn prepare_slot(&self, db: &Connection, request: &SlotRequest<'_>) -> Result<PreparedSlot, String> {
-        let wanted = request.slot.workspace.as_deref().map(str::trim).filter(|name| !name.is_empty());
+    fn prepare_slot(
+        &self,
+        db: &Connection,
+        request: &SlotRequest<'_>,
+    ) -> Result<PreparedSlot, String> {
+        let wanted = request
+            .slot
+            .workspace
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty());
         let (source_id, work_path): (String, String) = db
             .query_row(
                 "SELECT id, work_path FROM workspaces
@@ -130,11 +165,18 @@ impl Host for AppHost {
             .map_err(|error| error.to_string())?
             .ok_or_else(|| tr!("需求里没有可用的工作区，请先给需求添加 Git 项目或文件夹"))?;
         if request.slot.isolation == Isolation::Direct {
-            return Ok(PreparedSlot { workspace_id: source_id, base_commit: self.git_head(&work_path) });
+            return Ok(PreparedSlot {
+                workspace_id: source_id,
+                base_commit: self.git_head(&work_path),
+            });
         }
         let app_data = self.app_data().ok_or_else(|| tr!("无法读取应用数据目录"))?;
         let create_branch = request.slot.isolation == Isolation::WorktreeNew;
-        let base_ref = request.slot.base_ref.as_deref().filter(|value| !value.trim().is_empty());
+        let base_ref = request
+            .slot
+            .base_ref
+            .as_deref()
+            .filter(|value| !value.trim().is_empty());
         let prepared = crate::workspace::prepare(
             &app_data,
             request.project_id,
@@ -163,10 +205,17 @@ impl Host for AppHost {
         if create_branch {
             crate::merge_flow::record_origin(db, item, base_ref, &self.git);
         }
-        Ok(PreparedSlot { workspace_id: item.id.clone(), base_commit: self.git_head(&item.work_path) })
+        Ok(PreparedSlot {
+            workspace_id: item.id.clone(),
+            base_commit: self.git_head(&item.work_path),
+        })
     }
 
-    fn create_fork(&self, db: &Connection, request: &ForkRequest<'_>) -> Result<PreparedSlot, String> {
+    fn create_fork(
+        &self,
+        db: &Connection,
+        request: &ForkRequest<'_>,
+    ) -> Result<PreparedSlot, String> {
         let (project_id, work_path): (String, String) = db
             .query_row(
                 "SELECT project_id, work_path FROM workspaces WHERE id=?1",
@@ -177,7 +226,15 @@ impl Host for AppHost {
         let head = self.git_head(&work_path);
         let app_data = self.app_data().ok_or_else(|| tr!("无法读取应用数据目录"))?;
         let prepared = crate::workspace::prepare(
-            &app_data, &project_id, &work_path, "worktree", None, &self.git, head.as_deref(), Some(&request.branch), true,
+            &app_data,
+            &project_id,
+            &work_path,
+            "worktree",
+            None,
+            &self.git,
+            head.as_deref(),
+            Some(&request.branch),
+            true,
         )?;
         let item = &prepared.workspace;
         db.execute(
@@ -194,14 +251,20 @@ impl Host for AppHost {
             error.to_string()
         })?;
         let _ = request.run_id;
-        Ok(PreparedSlot { workspace_id: item.id.clone(), base_commit: head })
+        Ok(PreparedSlot {
+            workspace_id: item.id.clone(),
+            base_commit: head,
+        })
     }
 }
 
 // ---------- 执行入口 ----------
 
 /// 拿锁、建 Host、调引擎、放锁后执行动作
-pub fn with_engine<T>(app: &AppHandle, f: impl FnOnce(&Connection, &AppHost) -> Result<(T, Vec<Action>), String>) -> Result<T, String> {
+pub fn with_engine<T>(
+    app: &AppHandle,
+    f: impl FnOnce(&Connection, &AppHost) -> Result<(T, Vec<Action>), String>,
+) -> Result<T, String> {
     let (value, actions) = {
         let state = app.state::<AppState>();
         let db = state.lock_db()?;
@@ -212,7 +275,10 @@ pub fn with_engine<T>(app: &AppHandle, f: impl FnOnce(&Connection, &AppHost) -> 
     Ok(value)
 }
 
-pub fn run_engine(app: &AppHandle, f: impl FnOnce(&Connection, &AppHost) -> Result<Vec<Action>, String>) -> Result<(), String> {
+pub fn run_engine(
+    app: &AppHandle,
+    f: impl FnOnce(&Connection, &AppHost) -> Result<Vec<Action>, String>,
+) -> Result<(), String> {
     with_engine(app, |db, host| f(db, host).map(|acts| ((), acts)))
 }
 
@@ -224,10 +290,22 @@ pub fn apply(app: &AppHandle, actions: Vec<Action>) {
             Action::Job(job) => spawn_job(app, job),
             Action::StopSession(session_id) => stop_session(app, &session_id),
             Action::KillJob(node_run_id) => kill_job(&node_run_id),
-            Action::RunChanged { run_id, workflow_id, status } => {
-                let _ = app.emit("workflow-run-changed", json!({ "runId": run_id, "workflowId": workflow_id, "status": status }));
+            Action::RunChanged {
+                run_id,
+                workflow_id,
+                status,
+            } => {
+                let _ = app.emit(
+                    "workflow-run-changed",
+                    json!({ "runId": run_id, "workflowId": workflow_id, "status": status }),
+                );
             }
-            Action::NodeChanged { run_id, node_run_id, node_id, status } => {
+            Action::NodeChanged {
+                run_id,
+                node_run_id,
+                node_id,
+                status,
+            } => {
                 let _ = app.emit("workflow-node-changed", json!({ "runId": run_id, "nodeRunId": node_run_id, "nodeId": node_id, "status": status }));
             }
             Action::SessionChanged(session_id) => {
@@ -238,8 +316,21 @@ pub fn apply(app: &AppHandle, actions: Vec<Action>) {
                 let app = app.clone();
                 thread::spawn(move || notify_feishu(&app, &session_id, &text));
             }
-            Action::RunFinished { run_id, status, trigger_source, trigger_ref, error } => {
-                on_run_finished(app, &run_id, &status, &trigger_source, trigger_ref.as_deref(), error.as_deref());
+            Action::RunFinished {
+                run_id,
+                status,
+                trigger_source,
+                trigger_ref,
+                error,
+            } => {
+                on_run_finished(
+                    app,
+                    &run_id,
+                    &status,
+                    &trigger_source,
+                    trigger_ref.as_deref(),
+                    error.as_deref(),
+                );
             }
         }
     }
@@ -256,7 +347,9 @@ pub fn on_agent_run_finished(app: &AppHandle, session_id: &str) {
     let session_id = session_id.to_string();
     let app = app.clone();
     thread::spawn(move || {
-        if let Err(error) = run_engine(&app, |db, host| engine::on_session_idle(db, host, &session_id)) {
+        if let Err(error) = run_engine(&app, |db, host| {
+            engine::on_session_idle(db, host, &session_id)
+        }) {
             crate::diag::write(&format!("workflow on_session_idle failed: {error}"));
         }
     });
@@ -281,7 +374,11 @@ fn stop_session(app: &AppHandle, session_id: &str) {
     let runs: Vec<String> = {
         let state = app.state::<AppState>();
         let Ok(db) = state.lock_db() else { return };
-        let Ok(mut statement) = db.prepare("SELECT id FROM agent_runs WHERE session_id=?1 AND status IN ('queued','running')") else { return };
+        let Ok(mut statement) = db.prepare(
+            "SELECT id FROM agent_runs WHERE session_id=?1 AND status IN ('queued','running')",
+        ) else {
+            return;
+        };
         statement
             .query_map([session_id], |row| row.get(0))
             .map(|rows| rows.filter_map(Result::ok).collect())
@@ -292,11 +389,20 @@ fn stop_session(app: &AppHandle, session_id: &str) {
     }
 }
 
-fn on_run_finished(app: &AppHandle, run_id: &str, status: &str, source: &str, trigger_ref: Option<&str>, error: Option<&str>) {
+fn on_run_finished(
+    app: &AppHandle,
+    run_id: &str,
+    status: &str,
+    source: &str,
+    trigger_ref: Option<&str>,
+    error: Option<&str>,
+) {
     if source != "automation" {
         return;
     }
-    let Some(automation_run_id) = trigger_ref else { return };
+    let Some(automation_run_id) = trigger_ref else {
+        return;
+    };
     let state = app.state::<AppState>();
     let Ok(db) = state.lock_db() else { return };
     let (automation_status, reason) = match status {
@@ -310,7 +416,15 @@ fn on_run_finished(app: &AppHandle, run_id: &str, status: &str, source: &str, tr
     );
     let _ = db.execute(
         "UPDATE webhook_deliveries SET status=?1, reason_code=?2 WHERE automation_run_id=?3",
-        params![if status == "succeeded" { "dispatched" } else { "failed" }, reason, automation_run_id],
+        params![
+            if status == "succeeded" {
+                "dispatched"
+            } else {
+                "failed"
+            },
+            reason,
+            automation_run_id
+        ],
     );
     let _ = run_id;
 }
@@ -320,10 +434,16 @@ fn notify_feishu(app: &AppHandle, session_id: &str, text: &str) {
         let state = app.state::<AppState>();
         let Ok(db) = state.lock_db() else { return };
         // 从飞书 /flow 启动的运行：发回发起的那个聊天
-        let origin = store::run_by_overview_session(&db, session_id).ok().flatten().and_then(|run| {
-            let channel = run.extra.get("channel")?;
-            Some((channel.get("installationId")?.as_str()?.to_string(), channel.get("chatId")?.as_str()?.to_string()))
-        });
+        let origin = store::run_by_overview_session(&db, session_id)
+            .ok()
+            .flatten()
+            .and_then(|run| {
+                let channel = run.extra.get("channel")?;
+                Some((
+                    channel.get("installationId")?.as_str()?.to_string(),
+                    channel.get("chatId")?.as_str()?.to_string(),
+                ))
+            });
         if let Some(origin) = origin {
             drop(db);
             if let Ok((_, api)) = crate::channel::feishu::api_for(app, &origin.0) {
@@ -358,7 +478,10 @@ fn jobs() -> &'static Mutex<HashMap<String, Arc<Mutex<Child>>>> {
 }
 
 fn kill_job(node_run_id: &str) {
-    let child = jobs().lock().ok().and_then(|mut map| map.remove(node_run_id));
+    let child = jobs()
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(node_run_id));
     if let Some(child) = child {
         if let Ok(mut child) = child.lock() {
             crate::executor::kill_process(&mut child);
@@ -370,8 +493,13 @@ fn spawn_job(app: &AppHandle, job: Job) {
     let app = app.clone();
     thread::spawn(move || {
         let node_run_id = job.node_run_id.clone();
-        let result = JobResult { outputs: Map::new(), error: Some(("unsupported".into(), tr!("这个节点类型已经删除"))) };
-        if let Err(error) = run_engine(&app, |db, host| engine::complete_job(db, host, &node_run_id, result)) {
+        let result = JobResult {
+            outputs: Map::new(),
+            error: Some(("unsupported".into(), tr!("这个节点类型已经删除"))),
+        };
+        if let Err(error) = run_engine(&app, |db, host| {
+            engine::complete_job(db, host, &node_run_id, result)
+        }) {
             crate::diag::write(&format!("workflow complete_job failed: {error}"));
         }
     });
@@ -390,15 +518,31 @@ pub fn delete_secret(app: &AppHandle, name: &str) {
 // ---------- 渠道指令 ----------
 
 /// 飞书里的 `/flow 工作流名 内容`、`/approve`、`/changes 原因`、`/reject`。返回要回复的文字；不是工作流指令时返回 None。
-pub fn channel_command(app: &AppHandle, installation_id: &str, chat_id: &str, command: &str, argument: &str) -> Option<String> {
+pub fn channel_command(
+    app: &AppHandle,
+    installation_id: &str,
+    chat_id: &str,
+    command: &str,
+    argument: &str,
+) -> Option<String> {
     match command {
-        "/flow" | "/workflow" => Some(channel_start(app, installation_id, chat_id, argument).unwrap_or_else(|error| error)),
-        "/approve" | "/changes" | "/reject" => Some(channel_decide(app, installation_id, chat_id, command, argument).unwrap_or_else(|error| error)),
+        "/flow" | "/workflow" => Some(
+            channel_start(app, installation_id, chat_id, argument).unwrap_or_else(|error| error),
+        ),
+        "/approve" | "/changes" | "/reject" => Some(
+            channel_decide(app, installation_id, chat_id, command, argument)
+                .unwrap_or_else(|error| error),
+        ),
         _ => None,
     }
 }
 
-fn channel_start(app: &AppHandle, installation_id: &str, chat_id: &str, argument: &str) -> Result<String, String> {
+fn channel_start(
+    app: &AppHandle,
+    installation_id: &str,
+    chat_id: &str,
+    argument: &str,
+) -> Result<String, String> {
     let (name, content) = match argument.split_once(char::is_whitespace) {
         Some((name, rest)) => (name.trim(), rest.trim()),
         None => (argument.trim(), ""),
@@ -417,26 +561,39 @@ fn channel_start(app: &AppHandle, installation_id: &str, chat_id: &str, argument
             .optional()
             .map_err(|error| error.to_string())?
             .ok_or_else(|| tr!("没有找到已发布的工作流「{name}」", name = name))?;
-        let version = store::latest_version(db, &workflow_id)?.ok_or_else(|| tr!("工作流还没有发布，请先发布"))?;
+        let version = store::latest_version(db, &workflow_id)?
+            .ok_or_else(|| tr!("工作流还没有发布，请先发布"))?;
         let def = store::definition(db, &workflow_id, version)?;
         let mut inputs = Map::new();
-        if let Some(port) = def.inputs.iter().find(|port| port.primary).or_else(|| def.inputs.first()) {
+        if let Some(port) = def
+            .inputs
+            .iter()
+            .find(|port| port.primary)
+            .or_else(|| def.inputs.first())
+        {
             inputs.insert(port.name.clone(), json!(content));
         }
-        let (run_id, acts) = engine::start_run(db, host, engine::StartRun {
-            workflow_id: &workflow_id,
-            version: None,
-            inputs: Value::Object(inputs),
-            source: "channel",
-            trigger_ref: Some(chat_id),
-            parent_node_run_id: None,
-            map_index: None,
-            extra: json!({ "channel": { "installationId": installation_id, "chatId": chat_id } }),
-            untrusted: true,
-        })?;
+        let (run_id, acts) = engine::start_run(
+            db,
+            host,
+            engine::StartRun {
+                workflow_id: &workflow_id,
+                version: None,
+                inputs: Value::Object(inputs),
+                source: "channel",
+                trigger_ref: Some(chat_id),
+                parent_node_run_id: None,
+                map_index: None,
+                extra: json!({ "channel": { "installationId": installation_id, "chatId": chat_id } }),
+                untrusted: true,
+            },
+        )?;
         let run = store::run(db, &run_id)?;
         let text = if run.status == "skipped" {
-            tr!("工作流「{name}」已有运行在进行，这次没有启动。", name = name)
+            tr!(
+                "工作流「{name}」已有运行在进行，这次没有启动。",
+                name = name
+            )
         } else {
             tr!("已开始工作流「{name}」。", name = name)
         };
@@ -444,7 +601,13 @@ fn channel_start(app: &AppHandle, installation_id: &str, chat_id: &str, argument
     })
 }
 
-fn channel_decide(_app: &AppHandle, _installation_id: &str, _chat_id: &str, _command: &str, _comment: &str) -> Result<String, String> {
+fn channel_decide(
+    _app: &AppHandle,
+    _installation_id: &str,
+    _chat_id: &str,
+    _command: &str,
+    _comment: &str,
+) -> Result<String, String> {
     Err(tr!("人工确认改在智能体步骤里完成，这些命令已经不用了。"))
 }
 

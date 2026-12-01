@@ -203,9 +203,18 @@ fn is_secret_flag(arg: &str) -> bool {
         return false;
     }
     let name = arg.trim_start_matches('-').to_ascii_lowercase();
-    ["key", "token", "secret", "password", "passwd", "auth", "credential", "cookie"]
-        .iter()
-        .any(|needle| name.contains(needle))
+    [
+        "key",
+        "token",
+        "secret",
+        "password",
+        "passwd",
+        "auth",
+        "credential",
+        "cookie",
+    ]
+    .iter()
+    .any(|needle| name.contains(needle))
 }
 
 fn mask_bare_secret(arg: &str) -> String {
@@ -238,10 +247,7 @@ pub(crate) fn clip_prompt(prompt: &str) -> (String, usize, bool) {
 }
 
 #[tauri::command]
-pub async fn list_session_raw_runs(
-    session_id: String,
-    app: AppHandle,
-) -> Result<Value, String> {
+pub async fn list_session_raw_runs(session_id: String, app: AppHandle) -> Result<Value, String> {
     let data = crate::commands::off_main(app, move |state| {
         let db = state.lock_db()?;
         build_session_raw(&db, &session_id)
@@ -291,23 +297,29 @@ fn build_run_detail(
         .next()
         .ok_or_else(|| tr!("运行不存在"))?;
     let session_id = db
-        .query_row("SELECT session_id FROM agent_runs WHERE id=?1", [run_id], |row| {
-            row.get::<_, String>(0)
-        })
+        .query_row(
+            "SELECT session_id FROM agent_runs WHERE id=?1",
+            [run_id],
+            |row| row.get::<_, String>(0),
+        )
         .map_err(|_| tr!("运行不存在"))?;
     let (invocation, user_message_id) = load_invocation(db, run_id)?;
-    let user_message = load_user_message(db, &session_id, run.turn_id.as_deref(), user_message_id.as_deref())?;
+    let user_message = load_user_message(
+        db,
+        &session_id,
+        run.turn_id.as_deref(),
+        user_message_id.as_deref(),
+    )?;
     let assistant_messages = load_run_messages(db, run_id)?;
-    let event_count =
-        db.query_row("SELECT COUNT(*) FROM run_events WHERE run_id=?1", [run_id], |row| {
-            row.get::<_, i64>(0)
-        })
+    let event_count = db
+        .query_row(
+            "SELECT COUNT(*) FROM run_events WHERE run_id=?1",
+            [run_id],
+            |row| row.get::<_, i64>(0),
+        )
         .unwrap_or(0);
-    let page_limit = limit
-        .unwrap_or(EVENT_PAGE_DEFAULT)
-        .clamp(1, EVENT_PAGE_MAX) as usize;
-    let (events, has_more, next_after_seq) =
-        load_events_page(db, run_id, after_seq, page_limit)?;
+    let page_limit = limit.unwrap_or(EVENT_PAGE_DEFAULT).clamp(1, EVENT_PAGE_MAX) as usize;
+    let (events, has_more, next_after_seq) = load_events_page(db, run_id, after_seq, page_limit)?;
     Ok(RawRunDetail {
         run,
         invocation,
@@ -554,7 +566,10 @@ fn load_events_page(
     if has_more {
         events.truncate(limit);
     }
-    let next_after_seq = events.last().map(|event| event.seq).or(Some(after_seq).filter(|seq| *seq >= 0));
+    let next_after_seq = events
+        .last()
+        .map(|event| event.seq)
+        .or(Some(after_seq).filter(|seq| *seq >= 0));
     Ok((events, has_more, next_after_seq))
 }
 
@@ -637,11 +652,20 @@ mod tests {
         assert_eq!(data.runs.len(), 1);
         let invocation = data.runs[0].invocation.as_ref().expect("invocation");
         assert_eq!(invocation.program, "cursor-agent");
-        assert_eq!(invocation.args, strings(&["-p", "查一下", "--token", "***"]));
-        assert_eq!(invocation.prompt_chars, "完整 prompt".chars().count() as i64);
+        assert_eq!(
+            invocation.args,
+            strings(&["-p", "查一下", "--token", "***"])
+        );
+        assert_eq!(
+            invocation.prompt_chars,
+            "完整 prompt".chars().count() as i64
+        );
         let detail = super::build_run_detail(&db, "r", -1, None).unwrap();
         assert_eq!(
-            detail.invocation.as_ref().and_then(|item| item.prompt.as_deref()),
+            detail
+                .invocation
+                .as_ref()
+                .and_then(|item| item.prompt.as_deref()),
             Some("完整 prompt")
         );
     }

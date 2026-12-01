@@ -213,7 +213,9 @@ impl WorkflowDef {
     }
 
     pub fn trigger(&self) -> Option<&NodeDef> {
-        self.nodes.iter().find(|node| node.kind == NodeKind::Trigger)
+        self.nodes
+            .iter()
+            .find(|node| node.kind == NodeKind::Trigger)
     }
 
     pub fn slot(&self, key: &str) -> Option<&WorkspaceSlotDef> {
@@ -275,9 +277,17 @@ fn default_sources() -> Vec<String> {
 }
 
 pub fn config<T: serde::de::DeserializeOwned>(node: &NodeDef) -> Result<T, String> {
-    let raw = if node.config.is_null() { json!({}) } else { node.config.clone() };
+    let raw = if node.config.is_null() {
+        json!({})
+    } else {
+        node.config.clone()
+    };
     serde_json::from_value(raw).map_err(|error| {
-        tr!("节点 {node} 的配置无效：{error}", node = node.id, error = error)
+        tr!(
+            "节点 {node} 的配置无效：{error}",
+            node = node.id,
+            error = error
+        )
     })
 }
 

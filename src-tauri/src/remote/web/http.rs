@@ -37,7 +37,9 @@ pub struct Request {
 
 impl Request {
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.get(&name.to_ascii_lowercase()).map(String::as_str)
+        self.headers
+            .get(&name.to_ascii_lowercase())
+            .map(String::as_str)
     }
 
     fn header_has_token(&self, name: &str, token: &str) -> bool {
@@ -49,7 +51,8 @@ impl Request {
     }
 
     pub fn is_websocket_upgrade(&self) -> bool {
-        self.header_has_token("connection", "upgrade") && self.header_has_token("upgrade", "websocket")
+        self.header_has_token("connection", "upgrade")
+            && self.header_has_token("upgrade", "websocket")
     }
 
     pub fn keep_alive(&self) -> bool {
@@ -84,7 +87,9 @@ pub fn read_request<R: BufRead>(reader: &mut R) -> Result<Option<Request>, u16> 
     match reader.fill_buf() {
         Ok([]) => return Ok(None),
         Ok(_) => {}
-        Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => return Ok(None),
+        Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+            return Ok(None)
+        }
         Err(_) => return Ok(None),
     }
     let mut budget = MAX_HEAD_BYTES;
@@ -95,7 +100,10 @@ pub fn read_request<R: BufRead>(reader: &mut R) -> Result<Option<Request>, u16> 
     if method.is_empty() || !target.starts_with('/') {
         return Err(STATUS_BAD_REQUEST);
     }
-    let path = target.split_once('?').map_or(target, |(path, _)| path).to_string();
+    let path = target
+        .split_once('?')
+        .map_or(target, |(path, _)| path)
+        .to_string();
     let target = target.to_string();
     let mut headers = HashMap::new();
     loop {
@@ -119,7 +127,9 @@ pub fn read_request<R: BufRead>(reader: &mut R) -> Result<Option<Request>, u16> 
         return Err(STATUS_PAYLOAD_TOO_LARGE);
     }
     let mut body = vec![0; length];
-    reader.read_exact(&mut body).map_err(|_| STATUS_BAD_REQUEST)?;
+    reader
+        .read_exact(&mut body)
+        .map_err(|_| STATUS_BAD_REQUEST)?;
     Ok(Some(Request {
         method,
         path,
@@ -139,7 +149,11 @@ pub fn scheme(https: bool) -> &'static str {
 
 /// 防 DNS 重绑定：Host 必须是本机已放行网段上的地址或本机环回，端口为网页端口。
 pub fn host_allowed(host: &str, port: u16, https: bool, addresses: &[String]) -> bool {
-    let default_port = if https { HTTPS_DEFAULT_PORT } else { HTTP_DEFAULT_PORT };
+    let default_port = if https {
+        HTTPS_DEFAULT_PORT
+    } else {
+        HTTP_DEFAULT_PORT
+    };
     let (name, host_port) = match host.rsplit_once(':') {
         Some((name, value)) => match value.parse::<u16>() {
             Ok(value) => (name, value),
@@ -149,7 +163,8 @@ pub fn host_allowed(host: &str, port: u16, https: bool, addresses: &[String]) ->
     };
     let name = name.to_ascii_lowercase();
     host_port == port
-        && (LOCAL_HOSTS.contains(&name.as_str()) || addresses.iter().any(|address| address == &name))
+        && (LOCAL_HOSTS.contains(&name.as_str())
+            || addresses.iter().any(|address| address == &name))
 }
 
 /// 防跨站：Origin 必须等于本站来源。
@@ -250,7 +265,11 @@ pub fn write_response<W: Write>(
     keep_alive: bool,
     head_only: bool,
 ) -> std::io::Result<()> {
-    let mut head = format!("HTTP/1.1 {} {}\r\n", response.status, reason(response.status));
+    let mut head = format!(
+        "HTTP/1.1 {} {}\r\n",
+        response.status,
+        reason(response.status)
+    );
     let csp = content_security_policy(host, &response.script_sources);
     for (name, value) in [
         ("Content-Security-Policy", csp.as_str()),
@@ -259,7 +278,10 @@ pub fn write_response<W: Write>(
         ("Referrer-Policy", "no-referrer"),
         ("Cross-Origin-Resource-Policy", "same-origin"),
         ("Cache-Control", response.cache.header()),
-        ("Connection", if keep_alive { "keep-alive" } else { "close" }),
+        (
+            "Connection",
+            if keep_alive { "keep-alive" } else { "close" },
+        ),
     ] {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
@@ -290,25 +312,72 @@ mod tests {
 
     #[test]
     fn host_must_be_an_allowed_address_on_the_web_port() {
-        assert!(host_allowed("192.168.1.20:43131", PORT, false, &addresses()));
+        assert!(host_allowed(
+            "192.168.1.20:43131",
+            PORT,
+            false,
+            &addresses()
+        ));
         assert!(host_allowed("localhost:43131", PORT, false, &addresses()));
         assert!(host_allowed("127.0.0.1:43131", PORT, true, &addresses()));
-        assert!(!host_allowed("192.168.1.20:43130", PORT, false, &addresses()));
-        assert!(!host_allowed("192.168.1.21:43131", PORT, false, &addresses()));
-        assert!(!host_allowed("evil.example:43131", PORT, false, &addresses()));
+        assert!(!host_allowed(
+            "192.168.1.20:43130",
+            PORT,
+            false,
+            &addresses()
+        ));
+        assert!(!host_allowed(
+            "192.168.1.21:43131",
+            PORT,
+            false,
+            &addresses()
+        ));
+        assert!(!host_allowed(
+            "evil.example:43131",
+            PORT,
+            false,
+            &addresses()
+        ));
         assert!(!host_allowed("192.168.1.20", PORT, false, &addresses()));
         assert!(!host_allowed("192.168.1.20:x", PORT, false, &addresses()));
-        assert!(host_allowed("192.168.1.20", HTTP_DEFAULT_PORT, false, &addresses()));
-        assert!(host_allowed("192.168.1.20", HTTPS_DEFAULT_PORT, true, &addresses()));
-        assert!(!host_allowed("192.168.1.20", HTTPS_DEFAULT_PORT, false, &addresses()));
+        assert!(host_allowed(
+            "192.168.1.20",
+            HTTP_DEFAULT_PORT,
+            false,
+            &addresses()
+        ));
+        assert!(host_allowed(
+            "192.168.1.20",
+            HTTPS_DEFAULT_PORT,
+            true,
+            &addresses()
+        ));
+        assert!(!host_allowed(
+            "192.168.1.20",
+            HTTPS_DEFAULT_PORT,
+            false,
+            &addresses()
+        ));
     }
 
     #[test]
     fn origin_must_match_scheme_and_host() {
         let host = "192.168.1.20:43131";
-        assert!(origin_allowed(Some("http://192.168.1.20:43131"), host, false));
-        assert!(!origin_allowed(Some("https://192.168.1.20:43131"), host, false));
-        assert!(origin_allowed(Some("https://192.168.1.20:43131"), host, true));
+        assert!(origin_allowed(
+            Some("http://192.168.1.20:43131"),
+            host,
+            false
+        ));
+        assert!(!origin_allowed(
+            Some("https://192.168.1.20:43131"),
+            host,
+            false
+        ));
+        assert!(origin_allowed(
+            Some("https://192.168.1.20:43131"),
+            host,
+            true
+        ));
         assert!(!origin_allowed(Some("http://evil.example"), host, false));
         assert!(!origin_allowed(Some("null"), host, false));
         assert!(!origin_allowed(None, host, false));
@@ -330,22 +399,40 @@ mod tests {
         assert_eq!(second.path, "/");
         assert!(read_request(&mut reader).unwrap().is_none());
 
-        let huge = format!("GET / HTTP/1.1\r\nX: {}\r\n\r\n", "a".repeat(MAX_HEAD_BYTES));
-        assert_eq!(read_request(&mut Cursor::new(huge.into_bytes())).err(), Some(STATUS_HEADERS_TOO_LARGE));
+        let huge = format!(
+            "GET / HTTP/1.1\r\nX: {}\r\n\r\n",
+            "a".repeat(MAX_HEAD_BYTES)
+        );
+        assert_eq!(
+            read_request(&mut Cursor::new(huge.into_bytes())).err(),
+            Some(STATUS_HEADERS_TOO_LARGE)
+        );
         let chunked = "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n";
-        assert_eq!(read_request(&mut Cursor::new(chunked.as_bytes().to_vec())).err(), Some(STATUS_LENGTH_REQUIRED));
-        let big_body = format!("POST / HTTP/1.1\r\nContent-Length: {}\r\n\r\n", MAX_BODY_BYTES + 1);
-        assert_eq!(read_request(&mut Cursor::new(big_body.into_bytes())).err(), Some(STATUS_PAYLOAD_TOO_LARGE));
+        assert_eq!(
+            read_request(&mut Cursor::new(chunked.as_bytes().to_vec())).err(),
+            Some(STATUS_LENGTH_REQUIRED)
+        );
+        let big_body = format!(
+            "POST / HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
+            MAX_BODY_BYTES + 1
+        );
+        assert_eq!(
+            read_request(&mut Cursor::new(big_body.into_bytes())).err(),
+            Some(STATUS_PAYLOAD_TOO_LARGE)
+        );
     }
 
     #[test]
     fn responses_carry_security_headers() {
         let mut out = Vec::new();
-        let response = Response::json(STATUS_OK, serde_json::json!({ "ok": true })).with_cookie("a=b".into());
+        let response =
+            Response::json(STATUS_OK, serde_json::json!({ "ok": true })).with_cookie("a=b".into());
         write_response(&mut out, &response, "192.168.1.20:43131", false, false).unwrap();
         let text = String::from_utf8(out).unwrap();
         assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
-        assert!(text.contains("connect-src 'self' ws://192.168.1.20:43131 wss://192.168.1.20:43131;"));
+        assert!(
+            text.contains("connect-src 'self' ws://192.168.1.20:43131 wss://192.168.1.20:43131;")
+        );
         assert!(text.contains("frame-ancestors 'none'"));
         assert!(text.contains("X-Frame-Options: DENY\r\n"));
         assert!(text.contains("X-Content-Type-Options: nosniff\r\n"));

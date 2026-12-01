@@ -74,17 +74,27 @@ pub fn lookup(db: &Connection, token: Option<&str>) -> Result<Session, String> {
     let Some(token) = token else {
         return Ok(Session::None);
     };
-    Ok(match store::device_by_fingerprint(db, &fingerprint(token))? {
-        None => Session::None,
-        Some(device) if expired(&device, Utc::now()) => Session::Expired(device),
-        Some(device) => Session::Paired(device),
-    })
+    Ok(
+        match store::device_by_fingerprint(db, &fingerprint(token))? {
+            None => Session::None,
+            Some(device) if expired(&device, Utc::now()) => Session::Expired(device),
+            Some(device) => Session::Paired(device),
+        },
+    )
 }
 
 /// 删除设备并断开（过期、退出共用），`action` 写入审计。
 pub fn remove_device(ctx: &WebCtx, device_id: &str, action: &str) {
     if let Ok(db) = ctx.app.state::<AppState>().lock_db() {
-        store::audit_device(&db, device_id, action, None, None, "ok", serde_json::Value::Null);
+        store::audit_device(
+            &db,
+            device_id,
+            action,
+            None,
+            None,
+            "ok",
+            serde_json::Value::Null,
+        );
         let _ = store::delete_device(&db, device_id);
     }
     server::disconnect_device(device_id);
@@ -171,7 +181,10 @@ mod tests {
 
     #[test]
     fn parses_cookie_header() {
-        assert_eq!(token_from_cookie(Some("a=1; multara_web=tok; b=2")), Some("tok"));
+        assert_eq!(
+            token_from_cookie(Some("a=1; multara_web=tok; b=2")),
+            Some("tok")
+        );
         assert_eq!(token_from_cookie(Some("multara_web=tok")), Some("tok"));
         assert_eq!(token_from_cookie(Some("multara_web_x=tok; other=1")), None);
         assert_eq!(token_from_cookie(Some("multara_web=")), None);
@@ -181,7 +194,10 @@ mod tests {
     #[test]
     fn cookie_attributes_follow_protocol() {
         let http = set_cookie("t", false);
-        assert_eq!(http, "multara_web=t; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000");
+        assert_eq!(
+            http,
+            "multara_web=t; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000"
+        );
         assert!(set_cookie("t", true).ends_with("; Secure"));
         assert!(clear_cookie(false).contains("Max-Age=0"));
     }
@@ -218,10 +234,17 @@ mod tests {
         .unwrap();
         assert_eq!(device.kind, store::DEVICE_KIND_WEB);
         assert_eq!(device.user_agent, "Safari");
-        assert!(matches!(lookup(&db, Some(&token)).unwrap(), Session::Paired(_)));
+        assert!(matches!(
+            lookup(&db, Some(&token)).unwrap(),
+            Session::Paired(_)
+        ));
         assert!(matches!(lookup(&db, Some("other")).unwrap(), Session::None));
         assert!(matches!(lookup(&db, None).unwrap(), Session::None));
-        db.execute("UPDATE remote_devices SET last_seen_at=?1", [&stale]).unwrap();
-        assert!(matches!(lookup(&db, Some(&token)).unwrap(), Session::Expired(_)));
+        db.execute("UPDATE remote_devices SET last_seen_at=?1", [&stale])
+            .unwrap();
+        assert!(matches!(
+            lookup(&db, Some(&token)).unwrap(),
+            Session::Expired(_)
+        ));
     }
 }

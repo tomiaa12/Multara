@@ -119,10 +119,7 @@ fn app_data_dir() -> Result<PathBuf, TerminalCtlError> {
                 .and_then(|db| PathBuf::from(db).parent().map(Path::to_path_buf))
         })
         .ok_or_else(|| {
-            TerminalCtlError::new(
-                "terminal.app_not_running",
-                tr!("无法确定应用数据目录"),
-            )
+            TerminalCtlError::new("terminal.app_not_running", tr!("无法确定应用数据目录"))
         })
 }
 
@@ -317,13 +314,7 @@ mod tests {
 
     #[test]
     fn write_body_includes_id_and_text() {
-        let parsed = parse(&args(&[
-            "terminal",
-            "write",
-            "abc",
-            "--text",
-            "echo hi\n",
-        ]));
+        let parsed = parse(&args(&["terminal", "write", "abc", "--text", "echo hi\n"]));
         let body = request_body("write", &parsed).unwrap();
         assert_eq!(body["id"], "abc");
         assert_eq!(body["text"], "echo hi\n");

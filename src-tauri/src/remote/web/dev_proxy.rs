@@ -51,7 +51,9 @@ fn forward_from(addr: &str, target: &str) -> Response {
             ..Response::status(upstream.status)
         };
     }
-    let html = inject_web_client(&without_hmr_client(&String::from_utf8_lossy(&upstream.body)));
+    let html = inject_web_client(&without_hmr_client(&String::from_utf8_lossy(
+        &upstream.body,
+    )));
     Response {
         content_type: Some("text/html; charset=utf-8".into()),
         body: html.as_bytes().to_vec(),
@@ -76,13 +78,18 @@ fn accepted_target(target: &str) -> bool {
 
 fn is_html(content_type: &str, target: &str) -> bool {
     let path = target.split_once('?').map_or(target, |(path, _)| path);
-    content_type.to_ascii_lowercase().starts_with("text/html") || path == "/" || path.ends_with(".html")
+    content_type.to_ascii_lowercase().starts_with("text/html")
+        || path == "/"
+        || path.ends_with(".html")
 }
 
 /// 手机上的页面 origin 是网页访问端口，Vite 热更新会连错地址并盖住界面。桌面窗口仍直接开 1420。
 fn without_hmr_client(html: &str) -> String {
-    html.replace("<script type=\"module\" src=\"/@vite/client\"></script>", "")
-        .replace("<script type='module' src='/@vite/client'></script>", "")
+    html.replace(
+        "<script type=\"module\" src=\"/@vite/client\"></script>",
+        "",
+    )
+    .replace("<script type='module' src='/@vite/client'></script>", "")
 }
 
 fn inject_web_client(html: &str) -> String {
@@ -99,17 +106,27 @@ fn inject_web_client(html: &str) -> String {
 
 fn fetch(addr: &str, target: &str) -> Result<Upstream, String> {
     let mut stream = TcpStream::connect(addr).map_err(|error| error.to_string())?;
-    stream.set_read_timeout(Some(UPSTREAM_TIMEOUT)).map_err(|error| error.to_string())?;
-    stream.set_write_timeout(Some(UPSTREAM_TIMEOUT)).map_err(|error| error.to_string())?;
-    let request = format!("GET {target} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nAccept: */*\r\n\r\n");
-    stream.write_all(request.as_bytes()).map_err(|error| error.to_string())?;
+    stream
+        .set_read_timeout(Some(UPSTREAM_TIMEOUT))
+        .map_err(|error| error.to_string())?;
+    stream
+        .set_write_timeout(Some(UPSTREAM_TIMEOUT))
+        .map_err(|error| error.to_string())?;
+    let request = format!(
+        "GET {target} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nAccept: */*\r\n\r\n"
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|error| error.to_string())?;
     read_upstream(stream)
 }
 
 fn read_upstream(stream: TcpStream) -> Result<Upstream, String> {
     let mut reader = BufReader::new(stream);
     let mut status_line = String::new();
-    reader.read_line(&mut status_line).map_err(|error| error.to_string())?;
+    reader
+        .read_line(&mut status_line)
+        .map_err(|error| error.to_string())?;
     let status = status_line
         .split_whitespace()
         .nth(1)
@@ -121,7 +138,9 @@ fn read_upstream(stream: TcpStream) -> Result<Upstream, String> {
     let mut header_bytes = status_line.len();
     loop {
         let mut line = String::new();
-        reader.read_line(&mut line).map_err(|error| error.to_string())?;
+        reader
+            .read_line(&mut line)
+            .map_err(|error| error.to_string())?;
         if line.is_empty() {
             return Err("upstream closed".into());
         }
@@ -141,7 +160,9 @@ fn read_upstream(stream: TcpStream) -> Result<Upstream, String> {
             content_type = value.to_string();
         } else if name.eq_ignore_ascii_case("content-length") {
             length = value.parse().ok();
-        } else if name.eq_ignore_ascii_case("transfer-encoding") && value.to_ascii_lowercase().contains("chunked") {
+        } else if name.eq_ignore_ascii_case("transfer-encoding")
+            && value.to_ascii_lowercase().contains("chunked")
+        {
             chunked = true;
         }
     }
@@ -160,7 +181,11 @@ fn read_upstream(stream: TcpStream) -> Result<Upstream, String> {
         }
         body
     };
-    Ok(Upstream { status, content_type, body })
+    Ok(Upstream {
+        status,
+        content_type,
+        body,
+    })
 }
 
 fn read_exact(reader: &mut impl BufRead, length: usize) -> Result<Vec<u8>, String> {
@@ -168,7 +193,9 @@ fn read_exact(reader: &mut impl BufRead, length: usize) -> Result<Vec<u8>, Strin
         return Err("asset too large".into());
     }
     let mut body = vec![0; length];
-    reader.read_exact(&mut body).map_err(|error| error.to_string())?;
+    reader
+        .read_exact(&mut body)
+        .map_err(|error| error.to_string())?;
     Ok(body)
 }
 
@@ -176,7 +203,9 @@ fn read_chunks(reader: &mut impl BufRead) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
     loop {
         let mut line = String::new();
-        reader.read_line(&mut line).map_err(|error| error.to_string())?;
+        reader
+            .read_line(&mut line)
+            .map_err(|error| error.to_string())?;
         let size_text = line.trim_end_matches(['\r', '\n']);
         let size_text = size_text.split(';').next().unwrap_or("").trim();
         let size = usize::from_str_radix(size_text, 16).map_err(|_| "bad chunk".to_string())?;
@@ -189,9 +218,13 @@ fn read_chunks(reader: &mut impl BufRead) -> Result<Vec<u8>, String> {
         }
         let start = body.len();
         body.resize(next, 0);
-        reader.read_exact(&mut body[start..]).map_err(|error| error.to_string())?;
+        reader
+            .read_exact(&mut body[start..])
+            .map_err(|error| error.to_string())?;
         let mut crlf = [0; 2];
-        reader.read_exact(&mut crlf).map_err(|error| error.to_string())?;
+        reader
+            .read_exact(&mut crlf)
+            .map_err(|error| error.to_string())?;
     }
 }
 

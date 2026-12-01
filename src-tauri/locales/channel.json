@@ -767,6 +767,60 @@
     "ja": "AppID を入力してください",
     "ko": "AppID를 입력하세요"
   },
+  "飞书注册状态不可用": {
+    "en": "Feishu registration is unavailable",
+    "zh-TW": "飛書註冊狀態不可用",
+    "ja": "Feishu の登録状態を使えません",
+    "ko": "Feishu 등록 상태를 사용할 수 없습니다"
+  },
+  "二维码已失效，请重新生成": {
+    "en": "This QR code is no longer valid. Generate another one.",
+    "zh-TW": "QR Code 已失效，請重新產生",
+    "ja": "QR コードは無効です。もう一度生成してください",
+    "ko": "QR 코드가 더 이상 유효하지 않습니다. 다시 생성하세요"
+  },
+  "二维码已过期，请重新生成": {
+    "en": "The QR code expired. Generate another one.",
+    "zh-TW": "QR Code 已過期，請重新產生",
+    "ja": "QR コードの期限が切れました。もう一度生成してください",
+    "ko": "QR 코드가 만료되었습니다. 다시 생성하세요"
+  },
+  "已取消授权": {
+    "en": "Authorization was cancelled",
+    "zh-TW": "已取消授權",
+    "ja": "認可が取り消されました",
+    "ko": "인증이 취소되었습니다"
+  },
+  "飞书没有返回注册结果": {
+    "en": "Feishu did not return a registration result",
+    "zh-TW": "飛書沒有回傳註冊結果",
+    "ja": "Feishu が登録結果を返しませんでした",
+    "ko": "Feishu가 등록 결과를 반환하지 않았습니다"
+  },
+  "飞书注册返回无法解析": {
+    "en": "Feishu returned a registration response that could not be read",
+    "zh-TW": "飛書註冊回應無法解析",
+    "ja": "Feishu の登録応答を読み取れません",
+    "ko": "Feishu 등록 응답을 읽을 수 없습니다"
+  },
+  "飞书没有返回二维码": {
+    "en": "Feishu did not return a QR code",
+    "zh-TW": "飛書沒有回傳 QR Code",
+    "ja": "Feishu が QR コードを返しませんでした",
+    "ko": "Feishu가 QR 코드를 반환하지 않았습니다"
+  },
+  "飞书没有返回授权账号": {
+    "en": "Feishu did not return the authorizing account",
+    "zh-TW": "飛書沒有回傳授權帳號",
+    "ja": "Feishu が認可したアカウントを返しませんでした",
+    "ko": "Feishu가 승인한 계정을 반환하지 않았습니다"
+  },
+  "飞书注册失败：{detail}": {
+    "en": "Feishu registration failed: {detail}",
+    "zh-TW": "飛書註冊失敗：{detail}",
+    "ja": "Feishu の登録に失敗しました：{detail}",
+    "ko": "Feishu 등록 실패: {detail}"
+  },
   "这个集成用户不允许使用：{list}。不要调用这些能力。": {
     "en": "This integration user is not allowed to use: {list}. Do not use those capabilities.",
     "zh-TW": "這個整合使用者不允許使用：{list}。不要呼叫這些能力。",

@@ -31,9 +31,23 @@ fn failed(error: String) -> RemoteError {
     RemoteError::new("failed", error)
 }
 
-fn audit_admin(app: &AppHandle, ctx: &DeviceCtx, action: &str, target: (&str, &str), detail: Value) {
+fn audit_admin(
+    app: &AppHandle,
+    ctx: &DeviceCtx,
+    action: &str,
+    target: (&str, &str),
+    detail: Value,
+) {
     if let Ok(db) = app.state::<AppState>().lock_db() {
-        store::audit_device(&db, &ctx.device.id, action, None, Some(target), "ok", detail);
+        store::audit_device(
+            &db,
+            &ctx.device.id,
+            action,
+            None,
+            Some(target),
+            "ok",
+            detail,
+        );
     }
 }
 
@@ -58,7 +72,10 @@ pub fn require_admin(ctx: &DeviceCtx) -> Result<(), RemoteError> {
 }
 
 /// 远程确认前的分组校验；本机不受限。
-fn check_remote_group(db: &rusqlite::Connection, group_id: &str) -> Result<store::Group, RemoteError> {
+fn check_remote_group(
+    db: &rusqlite::Connection,
+    group_id: &str,
+) -> Result<store::Group, RemoteError> {
     let resolved = pairing::resolve_group_id(db, group_id).map_err(internal)?;
     let group = store::get_group(db, &resolved)
         .map_err(internal)?
@@ -84,7 +101,8 @@ pub fn pairing_confirm(
     let remote = match actor {
         Actor::Local => None,
         Actor::Device(ctx) => {
-            let info = pairing::pending_info(id).ok_or_else(|| RemoteError::new("not_found", tr!("配对请求已过期")))?;
+            let info = pairing::pending_info(id)
+                .ok_or_else(|| RemoteError::new("not_found", tr!("配对请求已过期")))?;
             let group = if accept {
                 let state = app.state::<AppState>();
                 let db = state.lock_db().map_err(internal)?;
@@ -110,13 +128,24 @@ pub fn pairing_confirm(
             "groupId": group.as_ref().map(|group| group.id.as_str()),
             "groupName": group.as_ref().map(|group| group.name.as_str()),
         });
-        audit_admin(app, ctx, "admin.pair_confirm", ("pairing", id), target.clone());
+        audit_admin(
+            app,
+            ctx,
+            "admin.pair_confirm",
+            ("pairing", id),
+            target.clone(),
+        );
         notify_host(app, ctx, "pair_confirm", target);
     }
     Ok(device)
 }
 
-pub fn approval_decide(app: &AppHandle, actor: Actor<'_>, id: &str, approve: bool) -> Result<(), RemoteError> {
+pub fn approval_decide(
+    app: &AppHandle,
+    actor: Actor<'_>,
+    id: &str,
+    approve: bool,
+) -> Result<(), RemoteError> {
     let approval = {
         let state = app.state::<AppState>();
         let db = state.lock_db().map_err(internal)?;
@@ -149,7 +178,13 @@ pub fn approval_decide(app: &AppHandle, actor: Actor<'_>, id: &str, approve: boo
             "summary": approval.summary,
             "deviceName": approval.device_name,
         });
-        audit_admin(app, ctx, "admin.approval_decide", ("approval", id), target.clone());
+        audit_admin(
+            app,
+            ctx,
+            "admin.approval_decide",
+            ("approval", id),
+            target.clone(),
+        );
         notify_host(app, ctx, "approval_decide", target);
     }
     Ok(())
@@ -222,11 +257,28 @@ mod tests {
 
     #[test]
     fn admin_commands_need_remote_admin() {
-        let developer: Vec<Perm> = ALL_PERMS.iter().copied().filter(|perm| Role::Developer.allows(*perm)).collect();
-        assert_eq!(require_admin(&ctx(developer)).unwrap_err().code, "forbidden");
-        let mut owner_without_admin: Vec<Perm> = ALL_PERMS.iter().copied().filter(|perm| Role::Owner.allows(*perm)).collect();
+        let developer: Vec<Perm> = ALL_PERMS
+            .iter()
+            .copied()
+            .filter(|perm| Role::Developer.allows(*perm))
+            .collect();
+        assert_eq!(
+            require_admin(&ctx(developer)).unwrap_err().code,
+            "forbidden"
+        );
+        let mut owner_without_admin: Vec<Perm> = ALL_PERMS
+            .iter()
+            .copied()
+            .filter(|perm| Role::Owner.allows(*perm))
+            .collect();
         owner_without_admin.retain(|perm| *perm != Perm::RemoteAdmin);
-        assert_eq!(require_admin(&ctx(owner_without_admin)).unwrap_err().perm.as_deref(), Some("remoteAdmin"));
+        assert_eq!(
+            require_admin(&ctx(owner_without_admin))
+                .unwrap_err()
+                .perm
+                .as_deref(),
+            Some("remoteAdmin")
+        );
         assert!(require_admin(&ctx(vec![Perm::RemoteAdmin])).is_ok());
         assert!(!Perm::RemoteAdmin.high_risk());
         assert!(!Role::Developer.allows(Perm::RemoteAdmin));
@@ -236,15 +288,30 @@ mod tests {
     fn remote_pairing_cannot_target_groups_with_remote_admin() {
         let db = database();
         let owner = store::get_group(&db, OWNER_GROUP).unwrap().unwrap();
-        assert!(owner.perms.contains(&Perm::RemoteAdmin), "内置管理员默认带远程管理");
-        assert_eq!(check_remote_group(&db, OWNER_GROUP).unwrap_err().code, "forbidden");
-        assert_eq!(check_remote_group(&db, "").unwrap().id, store::DEFAULT_GROUP_ID);
-        assert_eq!(check_remote_group(&db, "missing").unwrap_err().code, "bad_args");
+        assert!(
+            owner.perms.contains(&Perm::RemoteAdmin),
+            "内置管理员默认带远程管理"
+        );
+        assert_eq!(
+            check_remote_group(&db, OWNER_GROUP).unwrap_err().code,
+            "forbidden"
+        );
+        assert_eq!(
+            check_remote_group(&db, "").unwrap().id,
+            store::DEFAULT_GROUP_ID
+        );
+        assert_eq!(
+            check_remote_group(&db, "missing").unwrap_err().code,
+            "bad_args"
+        );
         let mut custom = owner.clone();
         custom.id = String::new();
         custom.name = "custom".into();
         let custom = store::save_group(&db, &custom).unwrap();
-        assert_eq!(check_remote_group(&db, &custom.id).unwrap_err().code, "forbidden");
+        assert_eq!(
+            check_remote_group(&db, &custom.id).unwrap_err().code,
+            "forbidden"
+        );
         let mut stripped = custom.clone();
         stripped.perms.retain(|perm| *perm != Perm::RemoteAdmin);
         store::save_group(&db, &stripped).unwrap();

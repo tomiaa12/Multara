@@ -4,9 +4,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::{
     admin::{self, Actor},
-    client, gateway,
+    client,
     frame::RemoteError,
-    identity, network, pairing,
+    gateway, identity, network, pairing,
     server::{self, HostStatus},
     store, terminals,
     web::{self, WebStatus},
@@ -46,7 +46,11 @@ pub async fn remote_host_set_enabled(enabled: bool, app: AppHandle) -> Result<Ho
         {
             let state = app.state::<AppState>();
             let db = state.lock_db()?;
-            store::set_setting(&db, store::HOST_ENABLED_KEY, if enabled { "true" } else { "false" })?;
+            store::set_setting(
+                &db,
+                store::HOST_ENABLED_KEY,
+                if enabled { "true" } else { "false" },
+            )?;
         }
         if enabled {
             server::listen(app)?;
@@ -82,7 +86,11 @@ pub async fn remote_host_set_port(port: u16, app: AppHandle) -> Result<HostStatu
 }
 
 #[tauri::command]
-pub async fn remote_host_set_network_allowed(cidr: String, allowed: bool, app: AppHandle) -> Result<HostStatus, String> {
+pub async fn remote_host_set_network_allowed(
+    cidr: String,
+    allowed: bool,
+    app: AppHandle,
+) -> Result<HostStatus, String> {
     off_main(app, move |app| {
         {
             let state = app.state::<AppState>();
@@ -96,7 +104,10 @@ pub async fn remote_host_set_network_allowed(cidr: String, allowed: bool, app: A
 }
 
 #[tauri::command]
-pub async fn remote_host_set_allow_other(allowed: bool, app: AppHandle) -> Result<HostStatus, String> {
+pub async fn remote_host_set_allow_other(
+    allowed: bool,
+    app: AppHandle,
+) -> Result<HostStatus, String> {
     off_main(app, move |app| {
         {
             let state = app.state::<AppState>();
@@ -146,8 +157,16 @@ pub async fn remote_pairing_confirm(
     app: AppHandle,
 ) -> Result<Option<store::Device>, String> {
     off_main(app, move |app| {
-        admin::pairing_confirm(app, Actor::Local, &id, accept, &name, &owner_note, &group_id)
-            .map_err(|error| error.message)
+        admin::pairing_confirm(
+            app,
+            Actor::Local,
+            &id,
+            accept,
+            &name,
+            &owner_note,
+            &group_id,
+        )
+        .map_err(|error| error.message)
     })
     .await
 }
@@ -256,11 +275,17 @@ pub async fn remote_device_remove(id: String, app: AppHandle) -> Result<(), Stri
 
 #[tauri::command]
 pub async fn remote_groups_list(app: AppHandle) -> Result<Vec<store::Group>, String> {
-    off_main(app, |app| store::list_groups(&*app.state::<AppState>().lock_db()?)).await
+    off_main(app, |app| {
+        store::list_groups(&*app.state::<AppState>().lock_db()?)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn remote_group_save(group: store::Group, app: AppHandle) -> Result<store::Group, String> {
+pub async fn remote_group_save(
+    group: store::Group,
+    app: AppHandle,
+) -> Result<store::Group, String> {
     off_main(app, move |app| {
         let (saved, devices) = {
             let state = app.state::<AppState>();
@@ -277,16 +302,29 @@ pub async fn remote_group_save(group: store::Group, app: AppHandle) -> Result<st
 
 #[tauri::command]
 pub async fn remote_group_delete(id: String, app: AppHandle) -> Result<(), String> {
-    off_main(app, move |app| store::delete_group(&*app.state::<AppState>().lock_db()?, &id)).await
+    off_main(app, move |app| {
+        store::delete_group(&*app.state::<AppState>().lock_db()?, &id)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn remote_approvals_list(pending_only: bool, app: AppHandle) -> Result<Vec<store::Approval>, String> {
-    off_main(app, move |app| store::list_approvals(&*app.state::<AppState>().lock_db()?, pending_only)).await
+pub async fn remote_approvals_list(
+    pending_only: bool,
+    app: AppHandle,
+) -> Result<Vec<store::Approval>, String> {
+    off_main(app, move |app| {
+        store::list_approvals(&*app.state::<AppState>().lock_db()?, pending_only)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn remote_approval_decide(id: String, approve: bool, app: AppHandle) -> Result<(), String> {
+pub async fn remote_approval_decide(
+    id: String,
+    approve: bool,
+    app: AppHandle,
+) -> Result<(), String> {
     off_main(app, move |app| {
         admin::approval_decide(app, Actor::Local, &id, approve).map_err(|error| error.message)
     })
@@ -316,7 +354,10 @@ pub async fn remote_web_set_https(https: bool, app: AppHandle) -> Result<WebStat
 }
 
 #[tauri::command]
-pub async fn remote_audit_query(query: store::AuditQuery, app: AppHandle) -> Result<Vec<store::AuditEntry>, String> {
+pub async fn remote_audit_query(
+    query: store::AuditQuery,
+    app: AppHandle,
+) -> Result<Vec<store::AuditEntry>, String> {
     off_main(app, move |app| {
         let state = app.state::<AppState>();
         let db = state.lock_db()?;
@@ -344,7 +385,10 @@ pub async fn remote_hosts_list(app: AppHandle) -> Result<Vec<HostView>, String> 
         Ok(hosts
             .into_iter()
             .map(|host| HostView {
-                status: statuses.iter().find(|status| status.host_id == host.id).cloned(),
+                status: statuses
+                    .iter()
+                    .find(|status| status.host_id == host.id)
+                    .cloned(),
                 host,
             })
             .collect())
@@ -367,7 +411,9 @@ pub async fn remote_host_pair(
     app: AppHandle,
 ) -> Result<store::Host, String> {
     off_main(app, move |app| {
-        let fingerprint = fingerprint.map(|value| value.trim().to_ascii_lowercase()).filter(|value| !value.is_empty());
+        let fingerprint = fingerprint
+            .map(|value| value.trim().to_ascii_lowercase())
+            .filter(|value| !value.is_empty());
         let device_name = {
             let trimmed = device_name.trim();
             if trimmed.is_empty() {
@@ -384,9 +430,21 @@ pub async fn remote_host_pair(
 }
 
 #[tauri::command]
-pub async fn remote_host_update(id: String, name: String, address: String, port: u16, app: AppHandle) -> Result<(), String> {
+pub async fn remote_host_update(
+    id: String,
+    name: String,
+    address: String,
+    port: u16,
+    app: AppHandle,
+) -> Result<(), String> {
     off_main(app, move |app| {
-        store::update_host(&*app.state::<AppState>().lock_db()?, &id, &name, &address, port)?;
+        store::update_host(
+            &*app.state::<AppState>().lock_db()?,
+            &id,
+            &name,
+            &address,
+            port,
+        )?;
         client::disconnect(&id);
         client::connect(app, &id);
         Ok(())
@@ -397,7 +455,10 @@ pub async fn remote_host_update(id: String, name: String, address: String, port:
 /// 连接成功后把占位主机名换成对方电脑名；用户手动改过的名字不会动。
 #[tauri::command]
 pub async fn remote_host_sync_name(id: String, name: String, app: AppHandle) -> Result<(), String> {
-    off_main(app, move |app| store::sync_host_name(&*app.state::<AppState>().lock_db()?, &id, &name)).await
+    off_main(app, move |app| {
+        store::sync_host_name(&*app.state::<AppState>().lock_db()?, &id, &name)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -428,7 +489,13 @@ pub async fn remote_invoke(
     app: AppHandle,
 ) -> Result<Value, RemoteError> {
     tauri::async_runtime::spawn_blocking(move || {
-        client::invoke(&app, &host_id, &cmd, args.unwrap_or(Value::Object(Default::default())), approval)
+        client::invoke(
+            &app,
+            &host_id,
+            &cmd,
+            args.unwrap_or(Value::Object(Default::default())),
+            approval,
+        )
     })
     .await
     .map_err(|error| RemoteError::new("internal", error.to_string()))?

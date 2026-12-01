@@ -136,11 +136,13 @@ fn watch_data(app: &AppHandle) {
         let Ok(db) = state.lock_db() else {
             return;
         };
-        db.update_hook(Some(move |_: rusqlite::hooks::Action, _: &str, table: &str, _: i64| {
-            if WATCHED_TABLES.contains(&table) {
-                let _ = sender.send(());
-            }
-        }));
+        db.update_hook(Some(
+            move |_: rusqlite::hooks::Action, _: &str, table: &str, _: i64| {
+                if WATCHED_TABLES.contains(&table) {
+                    let _ = sender.send(());
+                }
+            },
+        ));
     }
     let _ = thread::Builder::new()
         .name("multara-remote-data".into())
@@ -181,7 +183,9 @@ fn forward(app: &AppHandle, receiver: mpsc::Receiver<(&'static str, String)>) {
                 _ => payload
                     .as_str()
                     .or_else(|| arg(&payload, "sessionId"))
-                    .is_some_and(|id| cache.visible(app, &ctx, Key::Session(device_id.clone(), id.to_string()))),
+                    .is_some_and(|id| {
+                        cache.visible(app, &ctx, Key::Session(device_id.clone(), id.to_string()))
+                    }),
             };
             if !allowed {
                 continue;

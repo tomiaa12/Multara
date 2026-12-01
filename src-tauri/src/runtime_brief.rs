@@ -460,7 +460,12 @@ fn canvas_line(locale: &str) -> &'static str {
 }
 
 /// 这次运行是不是输入框左下角那位负责人。
-pub fn is_lead(parent_run: bool, workflow_session: bool, task_session: bool, session_agent: bool) -> bool {
+pub fn is_lead(
+    parent_run: bool,
+    workflow_session: bool,
+    task_session: bool,
+    session_agent: bool,
+) -> bool {
     !parent_run && !workflow_session && !task_session && session_agent
 }
 
@@ -487,12 +492,17 @@ pub fn session_is_lead(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let session_agent = match target.as_ref().map(|(kind, id)| (kind.as_str(), id.as_str())) {
+    let session_agent = match target
+        .as_ref()
+        .map(|(kind, id)| (kind.as_str(), id.as_str()))
+    {
         Some(("agent", id)) => id == agent_id,
         Some(("squad", id)) => db
-            .query_row("SELECT leader_agent_id FROM squads WHERE id=?1", [id], |row| {
-                row.get::<_, String>(0)
-            })
+            .query_row(
+                "SELECT leader_agent_id FROM squads WHERE id=?1",
+                [id],
+                |row| row.get::<_, String>(0),
+            )
             .optional()?
             .is_some_and(|leader| leader == agent_id),
         _ => false,
@@ -573,7 +583,7 @@ fn role_section(locale: &str, lead: Option<bool>) -> String {
                 _ => "角色在每次运行时判定：普通聊天由选中的智能体或小队队长负责；被委派的成员、任务与工作流执行者完成交付的工作。@ 只是点名候选人，不改变角色。步骤见 skill `multara-lead`。",
             };
             format!("{heading}\n{preview}")
-        },
+        }
     }
 }
 
@@ -642,20 +652,24 @@ multara surface browser back|forward|reload
         return surface.to_string();
     }
     let terminals = match locale {
-        "en" => "\
+        "en" => {
+            "\
 multara terminal list
 multara terminal read [id] [--start N] [--end N]
 multara terminal open [--cwd <path>] [--workspace <id>] [--new]
 multara terminal run --command \"...\" [--cwd <path>] [--workspace <id>] [--new]
 multara terminal write <id> --text \"...\"
-multara terminal focus [id]",
-        _ => "\
+multara terminal focus [id]"
+        }
+        _ => {
+            "\
 multara terminal list
 multara terminal read [id] [--start N] [--end N]
 multara terminal open [--cwd <path>] [--workspace <id>] [--new]
 multara terminal run --command \"...\" [--cwd <path>] [--workspace <id>] [--new]
 multara terminal write <id> --text \"...\"
-multara terminal focus [id]",
+multara terminal focus [id]"
+        }
     };
     format!("{terminals}\n{surface}")
 }
@@ -875,7 +889,14 @@ mod tests {
         assert!(assignee.contains("你是被指派的人"));
         assert!(!assignee.contains("你是负责人"));
         assert!(!assignee.contains("优先指派"));
-        let hint = mention_hint("zh-CN", &[("agent".into(), "docs".into()), ("agent".into(), "qa".into())], true);
+        let hint = mention_hint(
+            "zh-CN",
+            &[
+                ("agent".into(), "docs".into()),
+                ("agent".into(), "qa".into()),
+            ],
+            true,
+        );
         assert!(hint.contains("agent:docs"));
         assert!(hint.contains("agent:qa"));
     }
@@ -904,7 +925,10 @@ mod tests {
         assert!(!session_is_lead(&db, "squad", "miku", false).unwrap());
         assert!(!session_is_lead(&db, "task", "docs", false).unwrap());
         assert!(!session_is_lead(&db, "missing", "miku", false).unwrap());
-        for prefix in [crate::workflow::WF_NODE_PREFIX, crate::workflow::WF_RUN_PREFIX] {
+        for prefix in [
+            crate::workflow::WF_NODE_PREFIX,
+            crate::workflow::WF_RUN_PREFIX,
+        ] {
             let session = format!("{prefix}test");
             db.execute(
                 "INSERT INTO chat_sessions (id, title, target_type, target_id, created_at, updated_at)
@@ -913,7 +937,11 @@ mod tests {
             ).unwrap();
             assert!(!session_is_lead(&db, &session, "miku", false).unwrap());
         }
-        db.execute("UPDATE chat_sessions SET target_id='docs' WHERE id='chat'", []).unwrap();
+        db.execute(
+            "UPDATE chat_sessions SET target_id='docs' WHERE id='chat'",
+            [],
+        )
+        .unwrap();
         assert!(session_is_lead(&db, "chat", "docs", false).unwrap());
         assert!(!session_is_lead(&db, "chat", "miku", false).unwrap());
         assert!(!session_is_lead(&db, "chat", "docs", true).unwrap());
@@ -921,7 +949,10 @@ mod tests {
 
     #[test]
     fn mention_and_resume_prompts_do_not_override_the_run_role() {
-        let mentioned = [("agent".into(), "docs".into()), ("agent".into(), "qa".into())];
+        let mentioned = [
+            ("agent".into(), "docs".into()),
+            ("agent".into(), "qa".into()),
+        ];
         for locale in ["zh-CN", "zh-TW", "en", "ja", "ko"] {
             let owner = role_section(locale, Some(true));
             let assignee = role_section(locale, Some(false));
@@ -944,7 +975,8 @@ mod tests {
                 assert!(mention_hint(locale, &[], lead).is_empty());
             }
         }
-        let assigned = format!("{}\n{}",
+        let assigned = format!(
+            "{}\n{}",
             mention_hint("zh-CN", &mentioned, false),
             resume_role_reminder("zh-CN", false),
         );
@@ -1039,12 +1071,12 @@ mod tests {
                     has_project_workspace,
                     genui_enabled: true,
                     canvas_enabled: false,
-            terminal_enabled: false,
-            workflow_node: false,
+                    terminal_enabled: false,
+                    workflow_node: false,
                     locale,
                     lead: None,
-            memory_dir: "",
-            memory_excerpt: "",
+                    memory_dir: "",
+                    memory_excerpt: "",
                 });
                 assert!(brief.contains("```multara-questions"), "{locale}");
                 assert!(brief.contains("```multara-ui"), "{locale}");

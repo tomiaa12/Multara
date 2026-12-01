@@ -85,8 +85,16 @@ pub fn publish_result(db: &Connection, session_id: &str, status: &str) -> Result
     let task = existing_task(db, session_id)?.unwrap_or(task);
     // 旧的自动化记录只有 automation_runs，没有 agent_runs，上面收不了口。
     let task = if task.status == "in_progress" {
-        let next = if status == "completed" { "done" } else { "todo" };
-        let kind = if status == "completed" { "success" } else { "failed" };
+        let next = if status == "completed" {
+            "done"
+        } else {
+            "todo"
+        };
+        let kind = if status == "completed" {
+            "success"
+        } else {
+            "failed"
+        };
         db.execute(
             "UPDATE tasks SET status=?1, updated_at=?2, result_kind=?3 WHERE id=?4 AND status='in_progress'",
             params![next, now, kind, task.id],

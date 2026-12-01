@@ -565,9 +565,7 @@ mod tests {
     #[test]
     fn prices_cursor_auto_when_the_stream_never_names_a_model() {
         let mut acc = UsageAccumulator::new("auto", "cursor");
-        acc.ingest(
-            r#"{"type":"result","usage":{"inputTokens":1000,"outputTokens":200}}"#,
-        );
+        acc.ingest(r#"{"type":"result","usage":{"inputTokens":1000,"outputTokens":200}}"#);
         assert!(acc.finalize().cost_usd > 0.0);
     }
 

@@ -59,7 +59,9 @@ fn map_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
         result_kind: row.get(12)?,
         result_reason: row.get::<_, String>(13).unwrap_or_default(),
         changed_file_count: row.get::<_, i64>(14).unwrap_or(0),
-        changed_files: parse_changed_files(row.get::<_, String>(15).unwrap_or_else(|_| "[]".into())),
+        changed_files: parse_changed_files(
+            row.get::<_, String>(15).unwrap_or_else(|_| "[]".into()),
+        ),
         review: row.get(16)?,
     })
 }
@@ -395,8 +397,13 @@ pub struct ParentFollowup {
 
 #[derive(Clone, Copy)]
 enum FollowupScope<'a> {
-    Parent { task_id: &'a str },
-    Origin { session_id: &'a str, agent_id: &'a str },
+    Parent {
+        task_id: &'a str,
+    },
+    Origin {
+        session_id: &'a str,
+        agent_id: &'a str,
+    },
 }
 
 /// 子任务全部收口后，给父任务负责人或来源会话负责人再排一轮，汇总结果。
@@ -455,7 +462,9 @@ pub fn maybe_resume_parent(
             &parent_agent,
             Some(&parent_title),
             Some((&child_id, &child_title)),
-            FollowupScope::Parent { task_id: &parent_id },
+            FollowupScope::Parent {
+                task_id: &parent_id,
+            },
             now,
         )?;
         return Ok(Some(ParentFollowup {
@@ -550,7 +559,9 @@ pub fn maybe_resume_after_run(
             session_id,
             agent_id,
             Some(&task_title),
-            finished.as_ref().map(|(id, title)| (id.as_str(), title.as_str())),
+            finished
+                .as_ref()
+                .map(|(id, title)| (id.as_str(), title.as_str())),
             scope,
             now,
         )?;
@@ -574,14 +585,19 @@ pub fn maybe_resume_after_run(
     if unreported == 0 {
         return Ok(None);
     }
-    let scope = FollowupScope::Origin { session_id, agent_id };
+    let scope = FollowupScope::Origin {
+        session_id,
+        agent_id,
+    };
     let finished = latest_closed_child(db, scope)?;
     let resume_run_id = resume_followup(
         db,
         session_id,
         agent_id,
         None,
-        finished.as_ref().map(|(id, title)| (id.as_str(), title.as_str())),
+        finished
+            .as_ref()
+            .map(|(id, title)| (id.as_str(), title.as_str())),
         scope,
         now,
     )?;
@@ -606,7 +622,10 @@ fn latest_closed_child(
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional(),
-        FollowupScope::Origin { session_id, agent_id } => db
+        FollowupScope::Origin {
+            session_id,
+            agent_id,
+        } => db
             .query_row(
                 "SELECT id, title FROM tasks
                  WHERE origin_session_id=?1 AND origin_agent_id=?2
@@ -637,7 +656,10 @@ fn resume_followup(
             [task_id],
             |row| row.get(0),
         ),
-        FollowupScope::Origin { session_id, agent_id } => db.query_row(
+        FollowupScope::Origin {
+            session_id,
+            agent_id,
+        } => db.query_row(
             "SELECT COUNT(*) FROM tasks
              WHERE origin_session_id=?1 AND origin_agent_id=?2
                AND status IN ('backlog', 'todo', 'in_progress', 'blocked')",
@@ -675,7 +697,10 @@ fn resume_followup(
                AND followup_reported_at IS NULL",
             params![now, task_id],
         ),
-        FollowupScope::Origin { session_id, agent_id } => db.execute(
+        FollowupScope::Origin {
+            session_id,
+            agent_id,
+        } => db.execute(
             "UPDATE tasks SET followup_reported_at=?1
              WHERE origin_session_id=?2 AND origin_agent_id=?3
                AND status IN ('done', 'cancelled')
@@ -711,7 +736,10 @@ fn resume_followup(
                 .map_err(|error| error.to_string())?;
             rows
         }
-        FollowupScope::Origin { session_id, agent_id } => {
+        FollowupScope::Origin {
+            session_id,
+            agent_id,
+        } => {
             let mut statement = db
                 .prepare(
                     "SELECT id, title, status, agent_id FROM tasks
@@ -805,7 +833,10 @@ fn resume_followup(
                      WHERE parent_task_id=?1 AND followup_reported_at=?2",
                     params![task_id, now],
                 ),
-                FollowupScope::Origin { session_id, agent_id } => db.execute(
+                FollowupScope::Origin {
+                    session_id,
+                    agent_id,
+                } => db.execute(
                     "UPDATE tasks SET followup_reported_at=NULL
                      WHERE origin_session_id=?1 AND origin_agent_id=?2 AND followup_reported_at=?3",
                     params![session_id, agent_id, now],
@@ -1204,7 +1235,10 @@ pub(crate) fn settle_terminal(db: &Connection, session_id: &str, now: &str) -> R
     Ok(())
 }
 
-fn latest_settled_run(db: &Connection, session_id: &str) -> Result<Option<(String, String)>, String> {
+fn latest_settled_run(
+    db: &Connection,
+    session_id: &str,
+) -> Result<Option<(String, String)>, String> {
     db.query_row(
         "SELECT id, status FROM agent_runs
          WHERE session_id=?1 AND status IN ('completed', 'failed', 'stopped')
@@ -1279,18 +1313,17 @@ pub(crate) fn refine_migrated_reviews(db: &Connection) -> Result<(), String> {
         )
         .map_err(|error| error.to_string())?;
     let rows = statement
-        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
         .map_err(|error| error.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
     for (task_id, session_id) in rows {
         let files = crate::snapshot_db::latest_changed_files_for_session(db, &session_id)?;
         if files.is_empty() {
-            db.execute(
-                "UPDATE tasks SET review=NULL WHERE id=?1",
-                [&task_id],
-            )
-            .map_err(|error| error.to_string())?;
+            db.execute("UPDATE tasks SET review=NULL WHERE id=?1", [&task_id])
+                .map_err(|error| error.to_string())?;
         } else {
             db.execute(
                 "UPDATE tasks SET changed_file_count=?1, changed_files_json=?2 WHERE id=?3",
@@ -1322,7 +1355,12 @@ pub fn assign(db: &Connection, task_id: &str, agent_id: &str) -> Result<Task, St
     get(db, task_id)
 }
 
-pub fn comment(db: &Connection, task_id: &str, text: &str, author_agent_id: Option<&str>) -> Result<(), String> {
+pub fn comment(
+    db: &Connection,
+    task_id: &str,
+    text: &str,
+    author_agent_id: Option<&str>,
+) -> Result<(), String> {
     let text = text.trim();
     if text.is_empty() {
         return Err(tr!("评论不能为空"));
@@ -1335,7 +1373,9 @@ pub fn comment(db: &Connection, task_id: &str, text: &str, author_agent_id: Opti
         )
         .map_err(|_| tr!("任务不存在"))?;
     let now = Utc::now().to_rfc3339();
-    let author = author_agent_id.map(str::trim).filter(|value| !value.is_empty());
+    let author = author_agent_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
     db.execute(
         "INSERT INTO messages
          (id, session_id, role, content, agent_id, message_kind, quick_actions_json, created_at)
@@ -1666,7 +1706,10 @@ mod tests {
             .unwrap();
         super::settle_finished(&db).unwrap();
         assert_eq!(super::get(&db, &a.id).unwrap().status, "done");
-        assert_eq!(super::get(&db, &a.id).unwrap().result_kind.as_deref(), Some("success"));
+        assert_eq!(
+            super::get(&db, &a.id).unwrap().result_kind.as_deref(),
+            Some("success")
+        );
     }
 
     #[test]
@@ -1776,11 +1819,8 @@ mod tests {
             [&child.session_id],
         )
         .unwrap();
-        db.execute(
-            "UPDATE tasks SET status='done' WHERE id=?1",
-            [&child.id],
-        )
-        .unwrap();
+        db.execute("UPDATE tasks SET status='done' WHERE id=?1", [&child.id])
+            .unwrap();
 
         let first = super::maybe_resume_parent(&db, &child.session_id, "t2")
             .unwrap()
