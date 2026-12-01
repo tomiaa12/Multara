@@ -28,3 +28,21 @@ export function mergeById<T extends { id: string }>(previous: T[], next: T[]): T
   });
   return changed ? merged : previous;
 }
+
+/** 在原数组上增删改，不换数组本身。任务多一条就 push 一条，页面不用整列换新。 */
+export function patchById<T extends { id: string }>(previous: T[], next: T[]): void {
+  const rawPrevious = toRaw(previous);
+  const nextIds = new Set(next.map((item) => item.id));
+  for (let index = rawPrevious.length - 1; index >= 0; index -= 1) {
+    if (!nextIds.has(rawPrevious[index].id)) previous.splice(index, 1);
+  }
+  const indexById = new Map(previous.map((item, index) => [item.id, index]));
+  for (const item of next) {
+    const index = indexById.get(item.id);
+    if (index === undefined) {
+      previous.push(item);
+      continue;
+    }
+    if (!sameValue(toRaw(previous[index]), item)) previous.splice(index, 1, item);
+  }
+}

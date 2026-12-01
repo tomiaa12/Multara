@@ -79,6 +79,7 @@ import { startSurfaceCtlWatch } from "./stores/surface-ctl";
 import { startTerminalCtlWatch } from "./stores/terminal-ctl";
 import TaskCreateDialog from "./views/TaskCreateDialog.vue";
 import RemoteApprovalWait from "./components/remote/RemoteApprovalWait.vue";
+import RemoteDisconnectDialog from "./components/remote/RemoteDisconnectDialog.vue";
 import RemoteHostSwitcher from "./components/remote/RemoteHostSwitcher.vue";
 import RemotePairingDialog from "./components/remote/RemotePairingDialog.vue";
 import RemoteStatusItem from "./components/remote/RemoteStatusItem.vue";
@@ -752,6 +753,7 @@ onBeforeUnmount(() => {
       :request="confirmRequest"
       @resolve="finishConfirmDialog"
     />
+    <RemoteDisconnectDialog />
     <TaskCreateDialog
       v-if="store.taskCreateOpen"
       :initial-status="store.taskCreateStatus"

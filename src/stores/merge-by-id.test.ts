@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeById } from "./merge-by-id";
+import { mergeById, patchById } from "./merge-by-id";
 
 describe("mergeById", () => {
   it("returns the previous array when nothing changed", () => {
@@ -15,6 +15,13 @@ describe("mergeById", () => {
     expect(merged[0]).toBe(previous[1]);
     expect(merged[1]).toEqual({ id: "a", title: "A2" });
     expect(merged.map((item) => item.id)).toEqual(["b", "a", "c"]);
+  });
+
+  it("patches one added row without replacing the array", () => {
+    const previous = [{ id: "a", title: "A" }];
+    patchById(previous, [{ id: "a", title: "A" }, { id: "b", title: "B" }]);
+    expect(previous.map((item) => item.id)).toEqual(["a", "b"]);
+    expect(previous[0]).toEqual({ id: "a", title: "A" });
   });
 
   it("detects removals", () => {

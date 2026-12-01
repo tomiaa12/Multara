@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import type { RemoteConnState, RemoteHello, RemoteHost, RemoteHostConnStatus, RemotePage, RemotePerm } from "../domain/remote";
 import { pendingSource } from "../components/remote/pending-source";
 import { adminActionMessage, type RemoteAdminActionEvent } from "../components/remote/remote-admin-toast";
@@ -9,7 +9,7 @@ import { onAppEvent, onLocalEvent } from "../dev/dev-events";
 import { t } from "../i18n";
 import { notifyDesktop } from "../utils/desktop-notify";
 import * as remote from "../services/remote-backend";
-import { remoteHostId } from "../services/remote-target";
+import { remoteHostId, switchHost } from "../services/remote-target";
 import { inTauri, isWebClient } from "../services/runtime-env";
 import { RECONNECTED_EVENT, webTransport, type WebTransportState } from "../services/web-transport";
 import { useAppStore } from "./app";
@@ -38,6 +38,8 @@ export const useRemoteStore = defineStore("remote", () => {
   const me = ref<RemoteHello | null>(null);
   /** 主机端待处理的审批、配对确认总数。 */
   const pendingCount = ref(0);
+  /** 控制端曾在线后断开：不整页刷新，等用户选择切回本机或自己刷新。 */
+  const disconnectPrompt = ref(false);
 
   const currentHost = computed(() => hosts.value.find((host) => host.id === hostId) ?? null);
   const connState = computed<RemoteConnState>(() => {
@@ -113,11 +115,29 @@ export const useRemoteStore = defineStore("remote", () => {
     if (!host || !status) return;
     host.status = status;
     if (status.hostId !== hostId || status.state !== ONLINE) return;
-    // 断线期间主机上的变化用现有加载逻辑整页补齐。
-    if (wasOnline) window.location.reload();
-    wasOnline = true;
     void loadMe().then(loadPending);
   }
+
+  function stayOnLocal() {
+    disconnectPrompt.value = false;
+    switchHost(null);
+  }
+
+  function reloadPage() {
+    window.location.reload();
+  }
+
+  watch(connState, (state) => {
+    if (!isRemote) return;
+    if (state === ONLINE) {
+      const resume = disconnectPrompt.value;
+      disconnectPrompt.value = false;
+      wasOnline = true;
+      if (resume) void useAppStore().syncFromHost().catch((cause) => console.error("[remote] sync failed", cause));
+      return;
+    }
+    if (wasOnline && (state === "offline" || state === "error")) disconnectPrompt.value = true;
+  });
 
   /** 待处理数随事件刷新；事件只推给本机或带 remoteAdmin 的设备，其余设备收不到也不会请求。 */
   function watchPending() {
@@ -133,7 +153,10 @@ export const useRemoteStore = defineStore("remote", () => {
   }
 
   function watchHostData() {
-    void onAppEvent("remote-permissions-changed", () => window.location.reload());
+    void onAppEvent("remote-permissions-changed", () => {
+      void loadMe();
+      void useAppStore().syncFromHost().catch((cause) => console.error("[remote] sync failed", cause));
+    });
     void onAppEvent("remote-data-changed", () => {
       void useAppStore().syncFromHost().catch((cause) => console.error("[remote] sync failed", cause));
     });
@@ -145,6 +168,8 @@ export const useRemoteStore = defineStore("remote", () => {
     started = true;
     if (webClient) {
       await loadMe();
+      wasOnline = connState.value === ONLINE;
+      if (!wasOnline && (connState.value === "offline" || connState.value === "error")) disconnectPrompt.value = true;
       watchHostData();
       watchPending();
       void loadPending();
@@ -155,6 +180,9 @@ export const useRemoteStore = defineStore("remote", () => {
     await Promise.all([loadHosts(), loadMe()]);
     await loadPending();
     wasOnline = connState.value === ONLINE;
+    if (isRemote && !wasOnline && (connState.value === "offline" || connState.value === "error")) {
+      disconnectPrompt.value = true;
+    }
     void onLocalEvent<RemoteHostConnStatus>("remote-host-status", ({ payload }) => onHostStatus(payload));
     watchPending();
     if (isRemote) {
@@ -170,6 +198,9 @@ export const useRemoteStore = defineStore("remote", () => {
     hosts,
     me,
     pendingCount,
+    disconnectPrompt,
+    stayOnLocal,
+    reloadPage,
     currentHost,
     connState,
     can,

@@ -42,6 +42,10 @@ const parts: Record<Locale, MessageCatalog> = {
     "remote.conn.error": "连接失败",
 
     "remote.lock.offline": "与主机断开连接，暂不可操作",
+    "remote.disconnect.title": "与主机断开连接",
+    "remote.disconnect.detail": "恢复之前，这边的操作不会送到主机。",
+    "remote.disconnect.local": "切到本机",
+    "remote.disconnect.reload": "刷新",
     "remote.lock.need": "需要「{perm}」权限（当前角色：{group}）",
 
     "remote.perm.project": "访问某个需求",
@@ -255,6 +259,10 @@ const parts: Record<Locale, MessageCatalog> = {
     "remote.conn.error": "連線失敗",
 
     "remote.lock.offline": "與主機中斷連線，暫時無法操作",
+    "remote.disconnect.title": "與主機中斷連線",
+    "remote.disconnect.detail": "恢復之前，這邊的操作不會送到主機。",
+    "remote.disconnect.local": "切到本機",
+    "remote.disconnect.reload": "重新整理",
     "remote.lock.need": "需要「{perm}」權限（目前角色：{group}）",
 
     "remote.perm.project": "存取某個需求",
@@ -468,6 +476,10 @@ const parts: Record<Locale, MessageCatalog> = {
     "remote.conn.error": "Connection failed",
 
     "remote.lock.offline": "Disconnected from the host",
+    "remote.disconnect.title": "Disconnected from the host",
+    "remote.disconnect.detail": "Nothing you do here will reach the host until the connection is back.",
+    "remote.disconnect.local": "Switch to this computer",
+    "remote.disconnect.reload": "Reload",
     "remote.lock.need": "Requires “{perm}” (current role: {group})",
 
     "remote.perm.project": "Access a requirement",
@@ -681,6 +693,10 @@ const parts: Record<Locale, MessageCatalog> = {
     "remote.conn.error": "接続失敗",
 
     "remote.lock.offline": "ホストから切断されているため操作できません",
+    "remote.disconnect.title": "ホストから切断されました",
+    "remote.disconnect.detail": "復旧するまで、こちらの操作はホストに送られません。",
+    "remote.disconnect.local": "このパソコンに切り替える",
+    "remote.disconnect.reload": "再読み込み",
     "remote.lock.need": "「{perm}」権限が必要です（現在のロール：{group}）",
 
     "remote.perm.project": "要件へのアクセス",
@@ -894,6 +910,10 @@ const parts: Record<Locale, MessageCatalog> = {
     "remote.conn.error": "연결 실패",
 
     "remote.lock.offline": "호스트와 연결이 끊겨 작업할 수 없습니다",
+    "remote.disconnect.title": "호스트와 연결이 끊겼습니다",
+    "remote.disconnect.detail": "다시 연결되기 전에는 여기의 작업이 호스트로 전달되지 않습니다.",
+    "remote.disconnect.local": "이 컴퓨터로 전환",
+    "remote.disconnect.reload": "새로고침",
     "remote.lock.need": "「{perm}」 권한이 필요합니다(현재 역할: {group})",
 
     "remote.perm.project": "요구사항 접근",

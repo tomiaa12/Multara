@@ -24,7 +24,7 @@ import { boardStatusFromRun } from "../views/task-board";
 import { setFileIconTheme } from "../file-icons";
 import { useDiffStore } from "./diff";
 import { sourceHasActiveMerge } from "../components/scm/merge-targets";
-import { mergeById } from "./merge-by-id";
+import { mergeById, patchById } from "./merge-by-id";
 import { executeReask } from "./reask";
 import { applyAssistantChunk } from "../domain/assistant-text";
 import { hasAwaitingQuestion } from "../components/chat/question-state";
@@ -1052,21 +1052,36 @@ export const useAppStore = defineStore("app", () => {
     data.value.workspaces = mergeById(data.value.workspaces, next.workspaces);
   }
 
-  /** 远程模式：主机端数据变化后重新拉一次列表；运行中的状态和消息另有事件推送，这里不碰。 */
+  /** 远程模式：主机端数据变化后按 id 补进现有列表。运行中的状态和消息另有事件推送，这里不碰。 */
+  let hostSync: Promise<void> | null = null;
+  let hostSyncAgain = false;
   async function syncFromHost() {
     if (!data.value) return;
-    const next = await backend.bootstrap();
-    if (!data.value) return;
-    data.value.projects = mergeById(data.value.projects, next.projects);
-    data.value.workspaces = mergeById(data.value.workspaces, next.workspaces);
-    data.value.agents = mergeById(data.value.agents, next.agents);
-    data.value.squads = mergeById(data.value.squads, next.squads);
-    data.value.sessions = mergeById(data.value.sessions, next.sessions);
-    data.value.tasks = mergeById(data.value.tasks, next.tasks);
-    data.value.inbox = mergeById(data.value.inbox, next.inbox);
-    data.value.automations = mergeById(data.value.automations, next.automations);
-    data.value.mergeSessions = next.mergeSessions;
-    data.value.stats = next.stats;
+    if (hostSync) {
+      hostSyncAgain = true;
+      return hostSync;
+    }
+    hostSync = (async () => {
+      do {
+        hostSyncAgain = false;
+        if (!data.value) return;
+        const next = await backend.bootstrap();
+        if (!data.value) return;
+        patchById(data.value.projects, next.projects);
+        patchById(data.value.workspaces, next.workspaces);
+        patchById(data.value.agents, next.agents);
+        patchById(data.value.squads, next.squads);
+        patchById(data.value.sessions, next.sessions);
+        patchById(data.value.tasks, next.tasks);
+        patchById(data.value.inbox, next.inbox);
+        patchById(data.value.automations, next.automations);
+        patchById(data.value.mergeSessions, next.mergeSessions);
+        Object.assign(data.value.stats, next.stats);
+      } while (hostSyncAgain);
+    })().finally(() => {
+      hostSync = null;
+    });
+    return hostSync;
   }
 
   /** CLI（如对话里 `multara agent create`）只写库，需主动拉回前端缓存。 */
