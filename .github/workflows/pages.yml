@@ -2,14 +2,8 @@ name: Docs
 
 on:
   push:
-    branches:
-      - main
-    paths:
-      - "docs/**"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "package.json"
-      - ".github/workflows/pages.yml"
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
