@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
-import { useRoute, withBase } from "vitepress"
+import { withBase } from "vitepress"
 import { RELEASES_URL, REPO_URL } from "../../site"
 import ProviderLogo from "../../../../src/components/ProviderLogo.vue"
 import WindowChrome from "./WindowChrome.vue"
@@ -18,9 +18,6 @@ const tickerCopies = [0, 1]
 const tickerDuration = `${brands.length * TICKER_SECONDS_PER_BRAND}s`
 
 const text = computed(() => siteCopy(locale.value))
-const navItems = computed(() => [
-  { text: text.value.nav.download, link: "/download/" },
-])
 const features = computed(() => [
   {
     id: "agents",
@@ -185,12 +182,6 @@ function onFrameTransition(event: TransitionEvent) {
 }
 
 onBeforeUnmount(() => window.clearTimeout(closeTimer))
-
-const route = useRoute()
-
-function current(link: string) {
-  return route.path === link || route.path.startsWith(link)
-}
 </script>
 
 <template>
@@ -206,20 +197,8 @@ function current(link: string) {
         <img :src="withBase('/icon.png')" width="28" height="28" alt="" />
         Multara
       </a>
-      <nav class="nav-links">
-        <a
-          v-for="item in navItems"
-          :key="item.link"
-          :href="withBase(item.link)"
-          :class="{ on: current(item.link) }"
-          :aria-current="current(item.link) ? 'page' : undefined"
-        >
-          {{ item.text }}
-        </a>
-      </nav>
       <div class="nav-actions">
         <a class="ghost" :href="REPO_URL">GitHub</a>
-        <a class="solid" :href="withBase('/download/')">{{ text.download }}</a>
         <LangSwitch />
       </div>
     </header>
@@ -231,8 +210,7 @@ function current(link: string) {
           <h1>{{ text.heroTitle }}<br /><span>{{ text.heroTitleEm }}</span></h1>
           <p class="lead">{{ text.lead }}</p>
           <div class="cta">
-            <a class="solid" :href="withBase('/download/')">{{ text.downloadApp }}</a>
-            <a class="ghost" :href="withBase('/workbench/')">{{ text.seeWorkbench }}</a>
+            <a class="solid" :href="RELEASES_URL">{{ text.downloadApp }}</a>
           </div>
         </div>
         <div
