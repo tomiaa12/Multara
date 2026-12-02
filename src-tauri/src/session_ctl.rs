@@ -24,6 +24,14 @@ impl SessionCtlError {
     }
 }
 
+fn flag_bool(args: &Value, key: &str) -> bool {
+    match args.get(key) {
+        Some(Value::Bool(value)) => *value,
+        Some(Value::String(value)) => value == "true" || value == "1",
+        _ => false,
+    }
+}
+
 fn text(args: &Value, key: &str) -> Option<String> {
     args.get(key)
         .and_then(Value::as_str)
@@ -50,10 +58,20 @@ pub fn dispatch(
     }
     let text = text(args, "text")
         .ok_or_else(|| SessionCtlError::new("session.invalid_args", tr!("缺少 --text")))?;
-    let outside = match args.get("outside") {
-        Some(Value::Bool(value)) => *value,
-        Some(Value::String(value)) => value == "true" || value == "1",
-        _ => false,
+    let outside = flag_bool(args, "outside");
+    let comment = flag_bool(args, "comment");
+    if outside && comment {
+        return Err(SessionCtlError::new(
+            "session.invalid_args",
+            tr!("不能同时使用 --outside 和 --comment"),
+        ));
+    }
+    let delivery = if comment {
+        crate::ops::session::ReplyDelivery::Comment
+    } else if outside {
+        crate::ops::session::ReplyDelivery::Outside
+    } else {
+        crate::ops::session::ReplyDelivery::Notify
     };
     let now = chrono::Utc::now().to_rfc3339();
     let result = {
@@ -61,7 +79,7 @@ pub fn dispatch(
         let db = state
             .lock_db()
             .map_err(|error| SessionCtlError::new("session.internal", error))?;
-        crate::ops::session::reply(&db, &ctx.run_id, &text, &now, outside)
+        crate::ops::session::reply(&db, &ctx.run_id, &text, &now, delivery)
             .map_err(|error| SessionCtlError::new("session.failed", error))?
     };
     let _ = app.emit("session-messages-changed", result.session_id.clone());

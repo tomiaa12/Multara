@@ -598,6 +598,7 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
                 &serde_json::json!({
                     "text": text,
                     "outside": parsed.flags.contains_key("outside"),
+                    "comment": parsed.flags.contains_key("comment"),
                 }),
                 std::time::Duration::from_secs(20),
             )

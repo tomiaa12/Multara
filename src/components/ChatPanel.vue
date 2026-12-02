@@ -33,9 +33,10 @@ import ChatMessageItem from "./ChatMessageItem.vue";
 import AssignmentStack from "./chat/AssignmentStack.vue";
 import {
   assignmentReplies,
+  cardRunningAgentIds,
   foldedAssignmentReplyIds,
-  isLeaderAssignment,
   openAssignmentAssigneeIds,
+  sessionCardOwnerId,
 } from "./chat/message-speaker";
 import ChatSessionList, { type SessionListRow } from "./chat/ChatSessionList.vue";
 import { bodyIsResizing } from "../editor/layout-pause";
@@ -501,9 +502,10 @@ const liveAnchor = computed(() => {
   if (Number.isFinite(created) && created > 0 && created <= liveClock.value + 1000) return created;
   return liveAnchorFallback.value ?? liveClock.value;
 });
-const assignmentReplyMap = computed(() => assignmentReplies(displayMessages.value));
-const foldedReplyIds = computed(() => foldedAssignmentReplyIds(displayMessages.value));
-const cardAssigneeIds = computed(() => openAssignmentAssigneeIds(displayMessages.value));
+const cardOwnerId = computed(() => sessionCardOwnerId(session.value, store.data?.squads ?? []));
+const assignmentReplyMap = computed(() => assignmentReplies(displayMessages.value, cardOwnerId.value));
+const foldedReplyIds = computed(() => foldedAssignmentReplyIds(displayMessages.value, cardOwnerId.value));
+const cardAssigneeIds = computed(() => openAssignmentAssigneeIds(displayMessages.value, cardOwnerId.value));
 const footerWorkingAgents = computed(() =>
   workingAgents.value.filter((item) => !cardAssigneeIds.value.has(item.id)),
 );
@@ -514,19 +516,20 @@ function repliesOf(message: ChatMessage) {
 }
 
 function cardWorking(message: ChatMessage) {
-  const assigneeId = message.audienceId;
-  if (!assigneeId) return null;
   const replies = repliesOf(message);
+  const participants = cardRunningAgentIds(message, replies);
+  if (!participants.length) return null;
   const running = Object.values(store.runStates).find((event) =>
     event.sessionId === message.sessionId
-    && event.agentId === assigneeId
+    && event.agentId
+    && participants.includes(event.agentId)
     && (event.status === "queued" || event.status === "running"),
   );
   if (!running) return null;
-  const memberReply = [...replies].reverse().find((item) => item.agentId === assigneeId);
+  const memberReply = [...replies].reverse().find((item) => item.agentId === running.agentId);
   // 中途回报之后队员还在同一轮里跑：工作行留在这张卡片底部。负责人插话不把卡片标成结束。
   if (memberReply?.runId && memberReply.runId !== running.runId) return null;
-  const found = store.data?.agents.find((item) => item.id === assigneeId);
+  const found = store.data?.agents.find((item) => item.id === running.agentId);
   const elapsed = Math.max(0, Math.floor((liveClock.value - liveAnchor.value) / 1000));
   const idleSeconds = Math.max(0, (liveClock.value - (running.lastEventAtMs ?? liveAnchor.value)) / 1000);
   // 卡片里要显示队员正在做什么（跑命令 / 读文件），不能只拿空时间线一直停在「启动中」。
@@ -2166,7 +2169,7 @@ defineExpose({
             >
               <span>{{ t("chat.newMessagesDivider") }}</span>
             </div>
-            <AssignmentStack v-if="isLeaderAssignment(message)" :working="cardWorking(message)">
+            <AssignmentStack v-if="assignmentReplyMap.has(message.id)" :working="cardWorking(message)">
               <ChatMessageItem
                 :data-message-id="message.id"
                 :message="message"

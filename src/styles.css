@@ -6760,6 +6760,8 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
 .scm-graph-workspace-wrap {
   display: flex;
   flex: 0 1 auto;
+  align-items: center;
+  height: 22px;
   min-width: 0;
   max-width: min(220px, 48%);
   margin-left: 8px;
@@ -6774,20 +6776,30 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
   box-sizing: border-box;
   width: auto;
   max-width: 100%;
-  height: auto;
+  height: 22px;
   min-height: 22px;
-  max-height: none;
-  padding: 1px 4px 1px 6px;
+  max-height: 22px;
+  padding: 0 2px 0 4px;
+  gap: 2px;
   align-items: center;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 22px;
+  letter-spacing: var(--letter-spacing-caps);
 }
 .scm-graph-workspace.scm-inspect-branch-picker.ds-select .ds-select-value,
 .scm-graph-workspace .scm-inspect-branch-value {
   flex: 0 1 auto;
+  height: 22px;
+  line-height: 22px;
 }
 .scm-graph-workspace .scm-inspect-branch-project {
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.2;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: 22px;
+  letter-spacing: inherit;
   text-transform: none;
 }
 .scm-graph-workspace .scm-inspect-branch-ref {
@@ -16141,9 +16153,17 @@ body.is-dragging-terminal-tab * {
   background: var(--color-selection);
   color: var(--color-text-strong);
 }
-.terminal-host, .terminal-body .xterm { height: 100%; }
+/* 格子高度由 xterm 按行数写成内联样式。宿主若跟着内容长高，往下拖面板时 Fit 仍量到旧高度，底部被裁掉。 */
+.terminal-host {
+  position: absolute;
+  inset: 0;
+}
 /* FitAddon 会扣除 .xterm 自身的 padding 计算行列数，所以内边距加在这里而不是外层容器 */
-.terminal-body .xterm { box-sizing: border-box; padding: var(--spacing-1-5) 0 0 var(--spacing-3); }
+.terminal-body .xterm {
+  height: 100%;
+  box-sizing: border-box;
+  padding: var(--spacing-1-5) 0 0 var(--spacing-3);
+}
 /* xterm.css 默认给 viewport 纯黑背景，会在底部露出一条黑边；背景统一由主题色接管 */
 .terminal-body .xterm-viewport { background-color: transparent !important; }
 .terminal-placeholder { margin: var(--spacing-3); }
@@ -16169,12 +16189,14 @@ body.is-dragging-terminal-tab * {
   height: 100%;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 .terminal-pane {
   position: relative;
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 .terminal-pane.active { z-index: 1; }
 .terminal-split-resize {

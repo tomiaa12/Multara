@@ -527,11 +527,17 @@
     "ja": "[参照自動化] {name}（id `{id}`）：`multara automation get {id}` で確認します。作成は `multara automation create --name <名前> --agent-id <エージェントid> --prompt <内容> --project-id <プロジェクトid> [--schedule <5フィールドCron>] [--timezone <IANA>] [--enabled true|false]`。変更は `multara automation update {id}` で、--name --prompt --agent-id --project-id --enabled --schedule --timezone を指定できます。手動のみにするには `--manual` を付けます",
     "ko": "[참조 자동화] {name} (id `{id}`): `multara automation get {id}`로 확인하세요. 만들 때는 `multara automation create --name <이름> --agent-id <에이전트 id> --prompt <내용> --project-id <프로젝트 id> [--schedule <5필드 Cron>] [--timezone <IANA>] [--enabled true|false]`를 사용합니다. 수정은 `multara automation update {id}`이며 --name --prompt --agent-id --project-id --enabled --schedule --timezone를 바꿀 수 있습니다. 수동만으로 바꾸려면 `--manual`을 붙이세요"
   },
-  "只有遇到问题（做不下去、结果不对、缺信息、需要负责人决定），或已经有可以交代的结果而这一轮还要继续时，才用 `multara session reply --text \"…\"` 告诉负责人。正在查、正在跑命令、还在看，都不要发。结束后仍给出最终回答。": {
-    "en": "Tell the lead with `multara session reply --text \"…\"` only when you are blocked (you cannot continue, the result is wrong, information is missing, or the lead must decide) or you already have a result worth handing over while this turn continues. Do not send one while you are still looking, running a command, or reading. Still give the final answer when you finish.",
-    "zh-TW": "只有遇到問題（做不下去、結果不對、缺資訊、需要負責人決定），或已經有可以交代的結果而這一輪還要繼續時，才用 `multara session reply --text \"…\"` 告訴負責人。正在查、正在跑命令、還在看，都不要發。結束後仍給出最終回答。",
-    "ja": "`multara session reply --text \"…\"` で担当者に知らせるのは、問題があるとき（先に進めない、結果が違う、情報が足りない、担当者の判断が必要）か、この往復を続けながら渡せる結果がすでに出たときだけです。調べている途中、コマンド実行中、読んでいる最中は送らないでください。終わったら最終回答も出してください。",
-    "ko": "`multara session reply --text \"…\"`로 담당자에게 알리는 것은 문제가 있을 때(더 진행할 수 없음, 결과가 틀림, 정보가 빠짐, 담당자의 결정이 필요함)나, 이 턴을 계속하면서 넘길 결과가 이미 나왔을 때만입니다. 조회 중, 명령 실행 중, 읽는 중에는 보내지 마세요. 끝나면 최종 답도 남기세요."
+  "只有需要负责人知道或做决定时，才用 `multara session reply --text \"…\"` 告诉他：做不下去、结果不对、缺信息，或已经有可以交代的结果而这一轮还要继续。只在卡片里留一句、不叫他，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、还在看，都不要发。结束后仍给出最终回答。": {
+    "en": "Use `multara session reply --text \"…\"` only when the lead needs to know or decide: you cannot continue, the result is wrong, information is missing, or you already have a result worth handing over while this turn continues. To leave a note on the card without waking them, use `multara session reply --comment --text \"…\"`. Do not send either while you are still looking, running a command, or reading. Still give the final answer when you finish.",
+    "zh-TW": "只有需要負責人知道或做決定時，才用 `multara session reply --text \"…\"` 告訴他：做不下去、結果不對、缺資訊，或已經有可以交代的結果而這一輪還要繼續。只在卡片裡留一句、不叫他，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、還在看，都不要發。結束後仍給出最終回答。",
+    "ja": "担当者に知らせるか判断を仰ぐときだけ `multara session reply --text \"…\"` を使ってください。先に進めない、結果が違う、情報が足りない、またはこの往復を続けながら渡せる結果がすでに出たときです。起こさずにカードへ一言残すだけなら `multara session reply --comment --text \"…\"` を使ってください。調べている途中、コマンド実行中、読んでいる最中はどちらも送らないでください。終わったら最終回答も出してください。",
+    "ko": "담당자가 알아야 하거나 결정해야 할 때만 `multara session reply --text \"…\"`를 쓰세요. 더 진행할 수 없거나, 결과가 틀리거나, 정보가 빠지거나, 이 턴을 계속하면서 넘길 결과가 이미 나왔을 때입니다. 깨우지 않고 카드에 한 줄만 남기려면 `multara session reply --comment --text \"…\"`를 쓰세요. 조회 중, 명령 실행 중, 읽는 중에는 둘 다 보내지 마세요. 끝나면 최종 답도 남기세요."
+  },
+  "不能同时使用 --outside 和 --comment": {
+    "en": "Do not pass --outside and --comment together",
+    "zh-TW": "不能同時使用 --outside 和 --comment",
+    "ja": "--outside と --comment は同時に使えません",
+    "ko": "--outside 와 --comment 는 함께 쓸 수 없습니다"
   },
   "你 @ 的成员发来一条中间进展（他还在运行，完成后还会再回你）：\n\n{text}\n\n默认不要回复：正文留空，一个字都不要写。不要写 @对方，也不要写「无补充」「本轮不回复」。这里出现 @ 会再发一条消息给他，把他重新触发起来。\n\n只有要他改做法或补信息时才写正文，界面会替你 @ 他。只在卡片里留一句、不触发对方，用「评论：」开头，正文里不要写 @。要给用户的总结，调用 `multara session reply --outside --text \"...\"`，自己的正文留空。不要自己接手他的部分，也不要因为这条进展重新派活。": {
     "en": "Someone you @mentioned sent a progress update (they are still running and will reply again when finished):\n\n{text}\n\nStay silent by default: leave the text empty and write nothing. Do not write @name, and do not write \"nothing to add\" or \"no reply this turn\". An @ here sends them another message and wakes them again.\n\nWrite text only when they should change approach or add something; the UI will @ them for you. To leave one note on the card without waking them, start with「评论：」 and do not write @ in it. For a summary to the user, run `multara session reply --outside --text \"...\"` and leave your own text empty. Do not take over their part, and do not assign the work again because of this update.",
@@ -562,5 +568,35 @@
     "zh-TW": "這次執行的中途回報已達上限",
     "ja": "この実行の途中報告は上限に達しました",
     "ko": "이 실행의 중간 보고가 한도에 도달했습니다"
+  },
+  "你在这张卡片里接手这件事。按下面的要求做，把结果写在回复里。": {
+    "en": "You are taking this on inside the card. Do what is asked below and put the result in your reply.",
+    "zh-TW": "你在這張卡片裡接手這件事。按下面的要求做，把結果寫在回覆裡。",
+    "ja": "このカードの中でこの仕事を引き受けます。下の依頼どおりに行い、結果は返信に書いてください。",
+    "ko": "이 카드 안에서 이 일을 맡습니다. 아래 요청대로 하고 결과는 답장에 쓰세요."
+  },
+  "这张卡片是你和对方的一段对话。要对方继续，另起一段 @ 对方，把要做的事写在这一段里；不 @ 就不会叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、还在看，都不要发。": {
+    "en": "This card is a conversation between you and the other party. To have them continue, start a new paragraph that @s them and contains the whole request; without an @ they are not woken. To leave one note without waking them, use `multara session reply --comment --text \"…\"`. Do not send either while you are still looking, running a command, or reading.",
+    "zh-TW": "這張卡片是你和對方的一段對話。要對方繼續，另起一段 @ 對方，把要做的事寫在這一段裡；不 @ 就不會叫起對方。只在卡片裡留一句、不叫對方，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、還在看，都不要發。",
+    "ja": "このカードは相手との会話です。続けてほしいときは段落を改めて @ し、依頼をその段落に書きます。@ がなければ相手は起きません。起こさずに一言残すだけなら`multara session reply --comment --text \"…\"` を使います。調べている途中、コマンド実行中、読んでいる最中は送らないでください。",
+    "ko": "이 카드는 상대와의 대화입니다. 상대가 계속해야 하면 문단을 바꿔 @하고, 할 일을 그 문단에 쓰세요. @가 없으면 상대는 깨지 않습니다. 깨우지 않고 한 줄만 남기려면 `multara session reply --comment --text \"…\"`를 쓰세요. 조회 중, 명령 실행 중, 읽는 중에는 보내지 마세요."
+  },
+  "对方的要求：": {
+    "en": "Their request:",
+    "zh-TW": "對方的要求：",
+    "ja": "相手の依頼：",
+    "ko": "상대의 요청:"
+  },
+  "这是同一张卡片里的下一条消息。对方 @ 了你：\n\n{instruction}\n\n要对方继续，另起一段 @ 对方，把要做的事写在这一段里。不 @ 就不会再叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。要给用户的话，调用 `multara session reply --outside --text \"...\"`。": {
+    "en": "This is the next message on the same card. They @mentioned you:\n\n{instruction}\n\nTo have them continue, start a new paragraph that @s them and contains the whole request. Without an @ they are not woken. To leave one note without waking them, use `multara session reply --comment --text \"…\"`. For the user, run `multara session reply --outside --text \"...\"`.",
+    "zh-TW": "這是同一張卡片裡的下一條訊息。對方 @ 了你：\n\n{instruction}\n\n要對方繼續，另起一段 @ 對方，把要做的事寫在這一段裡。不 @ 就不會再叫起對方。只在卡片裡留一句、不叫對方，用 `multara session reply --comment --text \"…\"`。要給使用者的話，呼叫 `multara session reply --outside --text \"...\"`。",
+    "ja": "これは同じカードの次のメッセージです。相手があなたを @ しました：\n\n{instruction}\n\n相手に続けてほしいときは段落を改めて @ し、依頼をその段落に書きます。@ がなければ相手は起きません。起こさずに一言残すだけなら`multara session reply --comment --text \"…\"` を使います。ユーザーへの言葉は `multara session reply --outside --text \"...\"` を呼びます。",
+    "ko": "같은 카드의 다음 메시지입니다. 상대가 당신을 @했습니다:\n\n{instruction}\n\n상대가 계속해야 하면 문단을 바꿔 @하고, 할 일을 그 문단에 쓰세요. @가 없으면 상대는 깨지 않습니다. 깨우지 않고 한 줄만 남기려면 `multara session reply --comment --text \"…\"`를 씁니다. 사용자에게 할 말은 `multara session reply --outside --text \"...\"`를 호출하세요."
+  },
+  "这是同一张卡片里的下一条消息。对方 @ 了你：\n\n{text}\n\n要对方继续，另起一段 @ 对方，把要做的事写在这一段里。不 @ 就不会再叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。要给用户的话，调用 `multara session reply --outside --text \"...\"`，自己的正文留空。": {
+    "en": "This is the next message on the same card. They @mentioned you:\n\n{text}\n\nTo have them continue, start a new paragraph that @s them and contains the whole request. Without an @ they are not woken. To leave one note without waking them, use `multara session reply --comment --text \"…\"`. For the user, run `multara session reply --outside --text \"...\"` and leave your own text empty.",
+    "zh-TW": "這是同一張卡片裡的下一條訊息。對方 @ 了你：\n\n{text}\n\n要對方繼續，另起一段 @ 對方，把要做的事寫在這一段裡。不 @ 就不會再叫起對方。只在卡片裡留一句、不叫對方，用 `multara session reply --comment --text \"…\"`。要給使用者的話，呼叫 `multara session reply --outside --text \"...\"`，自己的正文留空。",
+    "ja": "これは同じカードの次のメッセージです。相手があなたを @ しました：\n\n{text}\n\n相手に続けてほしいときは段落を改めて @ し、依頼をその段落に書きます。@ がなければ相手は起きません。起こさずに一言残すだけなら`multara session reply --comment --text \"…\"` を使います。ユーザーへの言葉は `multara session reply --outside --text \"...\"` を呼び、自分の本文は空にしてください。",
+    "ko": "같은 카드의 다음 메시지입니다. 상대가 당신을 @했습니다:\n\n{text}\n\n상대가 계속해야 하면 문단을 바꿔 @하고, 할 일을 그 문단에 쓰세요. @가 없으면 상대는 깨지 않습니다. 깨우지 않고 한 줄만 남기려면 `multara session reply --comment --text \"…\"`를 씁니다. 사용자에게 할 말은 `multara session reply --outside --text \"...\"`를 호출하고 자신의 본문은 비우세요."
   }
 }

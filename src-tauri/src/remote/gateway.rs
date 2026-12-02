@@ -364,6 +364,25 @@ fn remote_command(
     let db = state.lock_db().map_err(internal)?;
     match command {
         "hello" => Ok(hello(ctx)),
+        "host_profile" => {
+            let known = arg(args, "revision").unwrap_or_default();
+            let face = store::host_face(&db);
+            let name = face
+                .as_ref()
+                .map(|item| item.name.clone())
+                .filter(|item| !item.is_empty())
+                .unwrap_or_else(host_name);
+            let avatar = face.as_ref().map(|item| item.avatar.clone()).unwrap_or_default();
+            let revision = face
+                .as_ref()
+                .map(|item| item.revision.clone())
+                .unwrap_or_else(|| store::face_revision(&name, ""));
+            let mut value = json!({ "name": name, "revision": revision });
+            if known != revision {
+                value["avatar"] = json!(avatar);
+            }
+            Ok(value)
+        }
         "set_profile" => {
             let name = arg(args, "name").unwrap_or_default();
             let avatar = arg(args, "avatar").unwrap_or_default();

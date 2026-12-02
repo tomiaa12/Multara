@@ -113,14 +113,43 @@ pub struct InterimReply {
     pub enqueued: bool,
 }
 
-/// 运行中的成员给负责人写一条中途进展，并让负责人决定要不要在卡片里接话。
-/// `outside` 把这句话直接写给用户，放在卡片外面，不再排一轮负责人。
+/// 中途一句话交给谁。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplyDelivery {
+    /// 告诉负责人，并排一轮让他决定要不要接话。
+    Notify,
+    /// 写给用户，放在卡片外面。
+    Outside,
+    /// 留在卡片里，不 @、不叫醒负责人。
+    Comment,
+}
+
+fn text_mentions_agent(text: &str, agent_id: &str, agent_name: &str) -> bool {
+    if text.contains(&format!("mention://agent/{agent_id}")) {
+        return true;
+    }
+    let name = agent_name.trim();
+    if name.is_empty() {
+        return false;
+    }
+    text.lines().any(|line| {
+        let line = line.trim_start();
+        line.strip_prefix('@')
+            .is_some_and(|rest| rest.starts_with(name))
+            || line
+                .strip_prefix("[@")
+                .is_some_and(|rest| rest.starts_with(name))
+    })
+}
+
+/// 运行中的成员写一条中途进展。
+/// `Notify` 在正文 @ 了对方时才叫起对方；`Outside` 直接写给用户；`Comment` 只留在卡片里。
 pub fn reply(
     db: &Connection,
     run_id: &str,
     text: &str,
     now: &str,
-    outside: bool,
+    delivery: ReplyDelivery,
 ) -> Result<InterimReply, String> {
     let text: String = text.trim().chars().take(8_000).collect();
     if text.is_empty() {
@@ -144,7 +173,7 @@ pub fn reply(
     }
     let interim: i64 = db
         .query_row(
-            "SELECT COUNT(*) FROM messages WHERE run_id=?1 AND id != ?2 AND message_kind='message'",
+            "SELECT COUNT(*) FROM messages WHERE run_id=?1 AND id != ?2 AND message_kind IN ('message', 'card_note')",
             params![run_id, format!("run:{run_id}")],
             |row| row.get(0),
         )
@@ -163,19 +192,22 @@ pub fn reply(
             .map_err(|error| error.to_string())
         })
         .transpose()?;
-    let (audience_type, audience_id) = if outside {
-        ("user", None)
-    } else {
-        match &parent {
-            Some((leader_id, _)) => ("agent", Some(leader_id.clone())),
-            None => ("user", None),
-        }
+    let (audience_type, audience_id, message_kind) = match delivery {
+        ReplyDelivery::Outside => ("user", None, "message"),
+        ReplyDelivery::Comment => match &parent {
+            Some((leader_id, _)) => ("agent", Some(leader_id.clone()), "card_note"),
+            None => ("user", None, "card_note"),
+        },
+        ReplyDelivery::Notify => match &parent {
+            Some((leader_id, _)) => ("agent", Some(leader_id.clone()), "message"),
+            None => ("user", None, "message"),
+        },
     };
     let message_id = Uuid::new_v4().to_string();
     db.execute(
         "INSERT INTO messages
          (id, session_id, turn_id, role, content, run_id, agent_id, audience_type, audience_id, message_kind, created_at)
-         VALUES (?1, ?2, ?3, 'assistant', ?4, ?5, ?6, ?7, ?8, 'message', ?9)",
+         VALUES (?1, ?2, ?3, 'assistant', ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             message_id,
             session_id,
@@ -185,14 +217,25 @@ pub fn reply(
             agent_id,
             audience_type,
             audience_id,
+            message_kind,
             now
         ],
     )
     .map_err(|error| error.to_string())?;
 
-    let (leader_run_id, leader_agent_id, enqueued) = if outside {
+    let (leader_run_id, leader_agent_id, enqueued) = if delivery != ReplyDelivery::Notify {
         (None, None, false)
     } else if let Some((leader_id, _)) = parent {
+        let leader_name: String = db
+            .query_row(
+                "SELECT name FROM agents WHERE id=?1",
+                [&leader_id],
+                |row| row.get(0),
+            )
+            .unwrap_or_default();
+        if !text_mentions_agent(&text, &leader_id, &leader_name) {
+            (None, None, false)
+        } else {
         let queued: Option<String> = db
             .query_row(
                 "SELECT id FROM agent_runs
@@ -207,7 +250,7 @@ pub fn reply(
             (Some(existing), Some(leader_id), false)
         } else {
             let assignment = tr!(
-                "你 @ 的成员发来一条中间进展（他还在运行，完成后还会再回你）：\n\n{text}\n\n默认不要回复：正文留空，一个字都不要写。不要写 @对方，也不要写「无补充」「本轮不回复」。这里出现 @ 会再发一条消息给他，把他重新触发起来。\n\n只有要他改做法或补信息时才写正文，界面会替你 @ 他。只在卡片里留一句、不触发对方，用「评论：」开头，正文里不要写 @。要给用户的总结，调用 `multara session reply --outside --text \"...\"`，自己的正文留空。不要自己接手他的部分，也不要因为这条进展重新派活。",
+                "这是同一张卡片里的下一条消息。对方 @ 了你：\n\n{text}\n\n要对方继续，另起一段 @ 对方，把要做的事写在这一段里。不 @ 就不会再叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。要给用户的话，调用 `multara session reply --outside --text \"...\"`，自己的正文留空。",
                 text = text
             );
             let id = run::enqueue(
@@ -226,6 +269,7 @@ pub fn reply(
             )?;
             (Some(id), Some(leader_id), true)
         }
+        }
     } else {
         (None, None, false)
     };
@@ -241,7 +285,7 @@ pub fn reply(
 
 #[cfg(test)]
 mod tests {
-    use super::resume;
+    use super::{resume, ReplyDelivery};
     use rusqlite::Connection;
 
     #[test]
@@ -322,9 +366,9 @@ mod tests {
         let result = super::reply(
             &db,
             "child",
-            "已提交，还在等",
+            "@Lead 已提交，还在等",
             "2026-01-01T00:00:01+00:00",
-            false,
+            ReplyDelivery::Notify,
         )
         .unwrap();
         assert!(result.enqueued);
@@ -352,9 +396,9 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert!(assignment.contains("已提交，还在等"));
-        assert!(assignment.contains("默认不要回复"));
-        assert!(assignment.contains("不要写 @对方"));
+        assert!(assignment.contains("@Lead 已提交，还在等"));
+        assert!(assignment.contains("同一张卡片"));
+        assert!(assignment.contains("不 @ 就不会再叫起对方"));
         let parent_run: String = db
             .query_row(
                 "SELECT parent_run_id FROM agent_runs WHERE id=?1",
@@ -375,8 +419,14 @@ mod tests {
             [],
         )
         .unwrap();
-        let result =
-            super::reply(&db, "child", "又有进展", "2026-01-01T00:00:02+00:00", false).unwrap();
+        let result = super::reply(
+            &db,
+            "child",
+            "@Lead 又有进展",
+            "2026-01-01T00:00:02+00:00",
+            ReplyDelivery::Notify,
+        )
+        .unwrap();
         assert!(!result.enqueued);
         assert_eq!(result.leader_run_id.as_deref(), Some("queued-lead"));
         let queued: i64 = db
@@ -402,9 +452,9 @@ mod tests {
         let result = super::reply(
             &db,
             "child",
-            "本会话的进展",
+            "@Lead 本会话的进展",
             "2026-01-01T00:00:03+00:00",
-            false,
+            ReplyDelivery::Notify,
         )
         .unwrap();
         assert!(result.enqueued);
@@ -419,16 +469,24 @@ mod tests {
             [],
         )
         .unwrap();
-        assert!(super::reply(&db, "child", "晚了", "now", false)
-            .unwrap_err()
-            .contains("已经结束"));
+        assert!(
+            super::reply(&db, "child", "晚了", "now", ReplyDelivery::Notify)
+                .unwrap_err()
+                .contains("已经结束")
+        );
     }
 
     #[test]
     fn outside_reply_stays_with_the_user_and_does_not_queue_the_leader() {
         let db = seed_assignment();
-        let result =
-            super::reply(&db, "child", "文档已齐", "2026-01-01T00:00:04+00:00", true).unwrap();
+        let result = super::reply(
+            &db,
+            "child",
+            "文档已齐",
+            "2026-01-01T00:00:04+00:00",
+            ReplyDelivery::Outside,
+        )
+        .unwrap();
         assert!(!result.enqueued);
         assert!(result.leader_run_id.is_none());
         let audience: String = db
@@ -439,6 +497,39 @@ mod tests {
             )
             .unwrap();
         assert_eq!(audience, "user");
+        let queued: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM agent_runs WHERE status='queued'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(queued, 0);
+    }
+
+    #[test]
+    fn comment_stays_on_the_card_and_does_not_queue_the_leader() {
+        let db = seed_assignment();
+        let result = super::reply(
+            &db,
+            "child",
+            "还在对仓库",
+            "2026-01-01T00:00:05+00:00",
+            ReplyDelivery::Comment,
+        )
+        .unwrap();
+        assert!(!result.enqueued);
+        assert!(result.leader_run_id.is_none());
+        let (kind, audience_type, audience_id): (String, String, String) = db
+            .query_row(
+                "SELECT message_kind, audience_type, audience_id FROM messages WHERE id=?1",
+                [&result.message_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(kind, "card_note");
+        assert_eq!(audience_type, "agent");
+        assert_eq!(audience_id, "lead");
         let queued: i64 = db
             .query_row(
                 "SELECT COUNT(*) FROM agent_runs WHERE status='queued'",

@@ -90,9 +90,11 @@ onBeforeUnmount(() => stop?.());
       </thead>
       <tbody>
         <tr v-for="device in devices" :key="device.id">
-          <td class="remote-identity">
-            <AgentAvatar :value="device.avatar" :name="device.name" :size="22" />
-            <span>{{ device.name }}</span>
+          <td>
+            <div class="remote-identity">
+              <AgentAvatar :value="device.avatar" :name="device.name" :size="22" />
+              <span class="remote-identity-name">{{ device.name }}</span>
+            </div>
           </td>
           <td><UiInput :model-value="device.ownerNote" maxlength="200" :aria-label="t('remote.device.note')" @change="update(device, { ownerNote: inputValue($event) })" /></td>
           <td class="remote-nowrap">
@@ -132,7 +134,16 @@ onBeforeUnmount(() => stop?.());
 
 <style scoped>
 .remote-table { overflow: auto; }
-.remote-identity { display: flex; align-items: center; gap: 8px; min-width: 140px; }
+.remote-table :deep(td) { height: 32px; vertical-align: middle; }
+.remote-table :deep(.ui-input:not(.ui-checkbox)),
+.remote-table :deep(.ds-select),
+.remote-table :deep(.ds-select-trigger) {
+  height: 22px;
+  min-height: 22px;
+  max-height: 22px;
+}
+.remote-identity { display: flex; align-items: center; gap: 8px; min-width: 140px; height: 22px; }
+.remote-identity-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .remote-group-cell { min-width: 200px; }
 .remote-nowrap { white-space: nowrap; }
 .remote-muted { display: block; color: var(--color-text-tertiary); font-family: var(--font-family-mono); }

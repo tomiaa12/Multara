@@ -548,7 +548,12 @@ pub fn update_device(
 }
 
 /// 设备自己更新名称和头像。不改角色。
-pub fn set_device_profile(db: &Connection, id: &str, name: &str, avatar: &str) -> Result<(), String> {
+pub fn set_device_profile(
+    db: &Connection,
+    id: &str,
+    name: &str,
+    avatar: &str,
+) -> Result<(), String> {
     let name = name.trim();
     if name.is_empty() {
         return Err(tr!("设备名不能为空"));
@@ -566,6 +571,49 @@ pub fn set_device_profile(db: &Connection, id: &str, name: &str, avatar: &str) -
         return Err(tr!("设备不存在"));
     }
     Ok(())
+}
+
+const HOST_FACE_KEY: &str = "remote.host_face";
+
+#[derive(Clone, Debug)]
+pub struct HostFace {
+    pub name: String,
+    pub avatar: String,
+    pub revision: String,
+}
+
+pub(crate) fn face_revision(name: &str, avatar: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in name.as_bytes().iter().copied().chain(std::iter::once(0u8)).chain(avatar.as_bytes().iter().copied()) {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// 本机对外公开的头像和名称。控制端按 revision 判断要不要重新拉头像。
+pub fn publish_host_face(db: &Connection, name: &str, avatar: &str) -> Result<(), String> {
+    let name = name.trim();
+    if avatar.len() > 2 * 1024 * 1024 {
+        return Err(tr!("头像太大"));
+    }
+    let revision = face_revision(name, avatar);
+    let value = serde_json::json!({ "name": name, "avatar": avatar, "revision": revision });
+    set_setting(db, HOST_FACE_KEY, &value.to_string())
+}
+
+pub fn host_face(db: &Connection) -> Option<HostFace> {
+    let raw = setting(db, HOST_FACE_KEY)?;
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let name = value.get("name").and_then(|item| item.as_str()).unwrap_or("").trim().to_string();
+    let avatar = value.get("avatar").and_then(|item| item.as_str()).unwrap_or("").to_string();
+    let revision = value
+        .get("revision")
+        .and_then(|item| item.as_str())
+        .filter(|item| !item.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| face_revision(&name, &avatar));
+    Some(HostFace { name, avatar, revision })
 }
 
 pub fn touch_device(db: &Connection, id: &str, address: &str) {
@@ -1119,7 +1167,10 @@ pub fn query_audit(db: &Connection, query: &AuditQuery) -> Result<AuditPage, Str
         .map_err(err)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(err)?;
-    Ok(AuditPage { entries: rows, total })
+    Ok(AuditPage {
+        entries: rows,
+        total,
+    })
 }
 
 pub fn prune_audit(db: &Connection) {

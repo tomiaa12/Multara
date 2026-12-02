@@ -4626,6 +4626,11 @@ fn orphan_run_messages(
                     .unwrap_or_default();
             }
         }
+        // 正常结束又没有可展示正文：留空或「不回复」时消息会被故意删掉。
+        // 不要补「没有留下可显示的正文」，否则会把留空画成一条回复。
+        if status == "completed" && crate::executor::terminal_text_is_silent(&content) {
+            continue;
+        }
         let failure_reason = match status.as_str() {
             "failed" => Some(tr!("这次运行没有成功完成。")),
             "stopped" => Some(tr!("运行已停止。")),
@@ -8649,6 +8654,43 @@ mod tests {
             crate::conversation::load_id(&db, "sess", "a1", "cursor").unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn completed_silence_is_not_backfilled_as_an_empty_reply() {
+        let db = Connection::open_in_memory().unwrap();
+        crate::database::migrate(&db).unwrap();
+        db.execute_batch(
+            "INSERT INTO agents
+               (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
+             VALUES ('miku', 'Miku', '', '', '', 'cursor', 'auto', 1);
+             INSERT INTO chat_sessions
+               (id, title, target_type, target_id, created_at, updated_at)
+             VALUES ('s', 'S', 'agent', 'miku', 't1', 't1');
+             INSERT INTO agent_runs
+               (id, session_id, agent_id, runtime_id, assignment, status, created_at, completed_at, mode)
+             VALUES
+               ('silent', 's', 'miku', 'cursor', '', 'completed', 't1', 't2', 'auto'),
+               ('declined', 's', 'miku', 'cursor', '', 'completed', 't1', 't2', 'auto'),
+               ('said', 's', 'miku', 'cursor', '', 'completed', 't1', 't2', 'auto'),
+               ('broke', 's', 'miku', 'cursor', '', 'failed', 't1', 't2', 'auto');
+             INSERT INTO run_events
+               (id, run_id, session_id, seq, event_type, content, created_at)
+             VALUES
+               ('e1', 'silent', 's', 1, 'thinking', '正文留空', 't'),
+               ('e2', 'declined', 's', 1, 'text', '本轮不回复', 't'),
+               ('e3', 'said', 's', 1, 'text', '仓库已建好', 't'),
+               ('e4', 'broke', 's', 1, 'thinking', '中断了', 't');",
+        )
+        .unwrap();
+        let messages = super::orphan_run_messages(&db, "s", &[]).unwrap();
+        let ids = messages
+            .iter()
+            .map(|message| message.run_id.as_deref().unwrap_or(""))
+            .collect::<Vec<_>>();
+        assert_eq!(ids, ["said", "broke"]);
+        assert_eq!(messages[0].content, "仓库已建好");
+        assert!(messages[1].content.contains("没有成功完成"));
     }
 }
 

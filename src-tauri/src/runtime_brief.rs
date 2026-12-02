@@ -197,7 +197,7 @@ This run is bound to a project workspace, and the user is in the workbench.
 - Task mode is still available: when the work needs an owner, status, and result, or should be handed to another agent or split across multiple rounds, create a task and then execute it. Creating a task is not a prerequisite for editing code.
 - If this run has already been assigned a task, execute it directly and record progress on the task.
 - Task status: when you start the task's own work, run `multara task status <id> in_progress`. Use `blocked` when stuck. Do not set a status just so a person can look at the result. A successful run moves an in-progress task to `done`; file edits are marked for review separately. A failed or stopped run returns it to `todo`. Stay `in_progress` while subtasks are open. Do not change the status when you are only answering questions.
-- Delegation: the roster below is either this squad's members (squad chat) or a short CLI lookup hint — never a full workspace dump, so it is not the full set of candidates. Delegate only when this run's role is the owner; an assignee does not hand the work on; when you consider delegating, first run `multara agent list` / `squad list` (and get) to see which agents and squads exist, then `multara task create ... --assignee <agentId> --status todo` (add `--parent \"$MULTARA_TASK_ID\"` when you already have a task). Prefer @mention to delegate: start a separate paragraph of your reply with `[@Name](mention://agent/<agentId>)` followed by one or two sentences; that agent handles it right in this conversation and replies to you. Do not paste the current conversation or existing content. Create a subtask only for work that needs separate tracking, parallelism, or long-running effort. After creating a task, end this turn instead of continuing that subtask yourself; you will be woken when it finishes to summarize.
+- Delegation: the roster below is either this squad's members (squad chat) or a short CLI lookup hint — never a full workspace dump, so it is not the full set of candidates. Delegate only when this run's role is the owner; an assignee does not hand the work on; when this message names someone or the work belongs to someone else, match the id from the roster below in a squad chat, otherwise look them up with `multara agent list` / `squad list` (and get), then `multara task create ... --assignee <agentId> --status todo` (add `--parent \"$MULTARA_TASK_ID\"` when you already have a task). Prefer @mention to delegate: start a separate paragraph of your reply with `[@Name](mention://agent/<agentId>)` followed by one or two sentences; that agent handles it right in this conversation and replies to you. Do not paste the current conversation or existing content. Create a subtask only for work that needs separate tracking, parallelism, or long-running effort. After creating a task, end this turn instead of continuing that subtask yourself; you will be woken when it finishes to summarize.
 - Only modify the workspace directories listed above. Files outside the workspace that are attached to the user's message may be read, but do not modify them.
 - Do not switch, create, or delete git branches in a workspace (`git checkout`, `git switch`, `git checkout -b`, `git branch -D`). Edit only the branch that is already checked out. If the fix belongs on another branch, say so and stop.
 - When citing existing code locations in your answer, write the code fence info as startLine:endLine:relative/path (e.g. 118:122:src/foo.ts) so the UI can jump to it; do not paste code without a path.",
@@ -205,7 +205,7 @@ This run is bound to a project workspace, and the user is in the workbench.
 ## Workflow
 This run has no linked project. When creating or modifying files, only write to the working directory listed above; do not modify paths outside it. To change an existing repository, pick a project when creating the task, or ask the user to open a project.
 If this run has already been assigned a task, execute it directly. When you start delivering, run `multara task status <id> in_progress`. Use `blocked` when stuck. A successful run moves an in-progress task to `done`; file edits are marked for review separately. A failed or stopped run returns it to `todo`. Stay `in_progress` while subtasks are open. Do not change the status when you are only answering questions.
-- Delegation: the roster below is either this squad's members (squad chat) or a short CLI lookup hint — never a full workspace dump, so it is not the full set of candidates. Delegate only when this run's role is the owner; an assignee does not hand the work on; when you consider delegating, first run `multara agent list` / `squad list` (and get) to see which agents and squads exist, then `multara task create ... --assignee <agentId> --status todo` (add `--parent \"$MULTARA_TASK_ID\"` when you already have a task). Prefer @mention to delegate: start a separate paragraph of your reply with `[@Name](mention://agent/<agentId>)` followed by one or two sentences; that agent handles it right in this conversation and replies to you. Do not paste the current conversation or existing content. Create a subtask only for work that needs separate tracking, parallelism, or long-running effort. After creating a task, end this turn instead of continuing that subtask yourself; you will be woken when it finishes to summarize.
+- Delegation: the roster below is either this squad's members (squad chat) or a short CLI lookup hint — never a full workspace dump, so it is not the full set of candidates. Delegate only when this run's role is the owner; an assignee does not hand the work on; when this message names someone or the work belongs to someone else, match the id from the roster below in a squad chat, otherwise look them up with `multara agent list` / `squad list` (and get), then `multara task create ... --assignee <agentId> --status todo` (add `--parent \"$MULTARA_TASK_ID\"` when you already have a task). Prefer @mention to delegate: start a separate paragraph of your reply with `[@Name](mention://agent/<agentId>)` followed by one or two sentences; that agent handles it right in this conversation and replies to you. Do not paste the current conversation or existing content. Create a subtask only for work that needs separate tracking, parallelism, or long-running effort. After creating a task, end this turn instead of continuing that subtask yourself; you will be woken when it finishes to summarize.
 - When citing existing code locations in your answer, write the code fence info as startLine:endLine:relative/path (e.g. 118:122:src/foo.ts) so the UI can jump to it; do not paste code without a path.",
             asking: "\
 ## Asking the user
@@ -237,7 +237,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 - 任務模式仍然可用：工作要留下負責人、狀態和結果，或要交給別的智慧體、拆成多輪時，建成任務再執行。建任務不是修改程式碼的前置條件。
 - 本次執行已經被指派了一個任務時，直接執行，把進度寫在任務上。
 - 任務狀態：開始做本任務交付時立刻 `multara task status <id> in_progress`；卡住用 `blocked`。不要為了等人查看再寫狀態。執行成功會把進行中收成 `done`，改過的檔案另外標成待檢查。失敗或中斷回到 `todo`。還有子任務沒收口就留在 `in_progress`。只答疑不要改狀態。
-- 派工：下方花名冊是小隊隊員（小隊會話）或簡短 CLI 查找指引——從不整表傾倒工作區，它不代表全部人選。只有「這次的角色」是負責人時才派；被指派就不要再轉派；考慮派工時先用 `multara agent list` / `squad list`（及 get）看有哪些智慧體與小隊，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任務時可加 `--parent \"$MULTARA_TASK_ID\"`）。派工首選 @：回答裡另起一段，以 `[@名稱](mention://agent/<agentId>)` 開頭，後面接一兩句要求，對方會在這段對話裡直接處理並回覆你；不要把目前對話或既有內容貼給對方。需要獨立追蹤、並行或長期推進的工作，才建子任務。建了任務就結束本輪，不要繼續自己做該子任務；子任務都收尾後系統會再喚起你彙總。
+- 派工：下方花名冊是小隊隊員（小隊會話）或簡短 CLI 查找指引——從不整表傾倒工作區，它不代表全部人選。只有「這次的角色」是負責人時才派；被指派就不要再轉派；要派給這句話指定的人，或這件事該別人做時，小隊會話用下方花名冊對上 id，其他會話先用 `multara agent list` / `squad list`（及 get）對上 id，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任務時可加 `--parent \"$MULTARA_TASK_ID\"`）。派工首選 @：回答裡另起一段，以 `[@名稱](mention://agent/<agentId>)` 開頭，後面接一兩句要求，對方會在這段對話裡直接處理並回覆你；不要把目前對話或既有內容貼給對方。需要獨立追蹤、並行或長期推進的工作，才建子任務。建了任務就結束本輪，不要繼續自己做該子任務；子任務都收尾後系統會再喚起你彙總。
 - 只修改上面列出的工作區目錄。使用者訊息裡附帶的工作區外檔案可以閱讀，不要修改那些檔案。
 - 不要在工作區裡切換、建立或刪除 git 分支（`git checkout`、`git switch`、`git checkout -b`、`git branch -D`）。只改目前已經檢出的分支。修復屬於別的分支時，說明後停下來。
 - 回答裡引用現有程式碼位置時，程式碼圍欄 info 寫成 startLine:endLine:相對路徑（例如 118:122:src/foo.ts），方便介面點擊跳轉；不要只貼程式碼不寫路徑。",
@@ -245,7 +245,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 ## Workflow
 這次執行沒有關聯專案。產生或修改檔案時，只寫上面列出的工作目錄，不要修改目錄以外的路徑。要修改已有儲存庫，建立任務時選擇專案，或讓使用者開啟一個需求。
 本次執行已經被指派了一個任務時，直接執行該任務。開始做交付時 `multara task status <id> in_progress`；卡住用 `blocked`。執行成功會把進行中收成 `done`，改過的檔案另外標成待檢查。失敗或中斷回到 `todo`。還有子任務沒收口就留在 `in_progress`。只答疑不要改狀態。
-- 派工：下方花名冊是小隊隊員（小隊會話）或簡短 CLI 查找指引——從不整表傾倒工作區，它不代表全部人選。只有「這次的角色」是負責人時才派；被指派就不要再轉派；考慮派工時先用 `multara agent list` / `squad list`（及 get）看有哪些智慧體與小隊，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任務時可加 `--parent \"$MULTARA_TASK_ID\"`）。派工首選 @：回答裡另起一段，以 `[@名稱](mention://agent/<agentId>)` 開頭，後面接一兩句要求，對方會在這段對話裡直接處理並回覆你；不要把目前對話或既有內容貼給對方。需要獨立追蹤、並行或長期推進的工作，才建子任務。建了任務就結束本輪，不要繼續自己做該子任務；子任務都收尾後系統會再喚起你彙總。
+- 派工：下方花名冊是小隊隊員（小隊會話）或簡短 CLI 查找指引——從不整表傾倒工作區，它不代表全部人選。只有「這次的角色」是負責人時才派；被指派就不要再轉派；要派給這句話指定的人，或這件事該別人做時，小隊會話用下方花名冊對上 id，其他會話先用 `multara agent list` / `squad list`（及 get）對上 id，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任務時可加 `--parent \"$MULTARA_TASK_ID\"`）。派工首選 @：回答裡另起一段，以 `[@名稱](mention://agent/<agentId>)` 開頭，後面接一兩句要求，對方會在這段對話裡直接處理並回覆你；不要把目前對話或既有內容貼給對方。需要獨立追蹤、並行或長期推進的工作，才建子任務。建了任務就結束本輪，不要繼續自己做該子任務；子任務都收尾後系統會再喚起你彙總。
 - 回答裡引用現有程式碼位置時，程式碼圍欄 info 寫成 startLine:endLine:相對路徑（例如 118:122:src/foo.ts），方便介面點擊跳轉；不要只貼程式碼不寫路徑。",
             asking: "\
 ## 向使用者提問
@@ -277,7 +277,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 - タスクモードも引き続き使えます。担当者・ステータス・結果を残す必要がある作業や、別のエージェントに渡す・複数ラウンドに分ける作業は、タスクを作ってから実行してください。タスク作成はコード変更の前提条件ではありません。
 - この実行にすでにタスクが割り当てられている場合は、そのまま実行し、進捗をタスクに記録してください。
 - タスクのステータス：このタスクの成果物に取りかかったらすぐ `multara task status <id> in_progress`。行き詰まったら `blocked`。人が見るためだけにステータスを書かないでください。実行が成功すると進行中は `done` になり、変更したファイルは別の確認マークになります。失敗または中断は `todo` に戻ります。サブタスクが残っている間は `in_progress` のままです。質問に答えるだけならステータスは変えないでください。
-- 作業の振り分け：下の名簿はスクワッド会話時のメンバー名簿、または短い CLI 案内だけで、ワークスペース全員は載せません。これが候補のすべてではありません。今回の役割が担当者のときだけ割り当てます。割り当てられた人はさらに渡さないでください。任せることを考えるときは、まず `multara agent list` / `squad list`（と get）でどのエージェントとスクワッドがいるかを確認し、`multara task create ... --assignee <agentId> --status todo` で割り当ててください（既存タスクがあるときは `--parent \"$MULTARA_TASK_ID\"`）。割り当ては @ を優先：返答の中で段落を改め、`[@名前](mention://agent/<agentId>)` で始めて一、二文の依頼を書くと、相手がこの会話内で処理して返信します。現在の会話や既存の内容は貼らないでください。個別に追跡・並行・長期で進めたい作業だけサブタスクにします。タスクを作成したらこのターンを終了し、そのサブタスクを自分で続けないでください。サブタスクがすべて片付くと、システムがあなたを再度起動して取りまとめを依頼します。
+- 作業の振り分け：下の名簿はスクワッド会話時のメンバー名簿、または短い CLI 案内だけで、ワークスペース全員は載せません。これが候補のすべてではありません。今回の役割が担当者のときだけ割り当てます。割り当てられた人はさらに渡さないでください。この文が人を指定している、または仕事が他の人のものであるときは、スクワッド会話では下の名簿で id を合わせ、それ以外は `multara agent list` / `squad list`（と get）で id を合わせて、`multara task create ... --assignee <agentId> --status todo` で割り当ててください（既存タスクがあるときは `--parent \"$MULTARA_TASK_ID\"`）。割り当ては @ を優先：返答の中で段落を改め、`[@名前](mention://agent/<agentId>)` で始めて一、二文の依頼を書くと、相手がこの会話内で処理して返信します。現在の会話や既存の内容は貼らないでください。個別に追跡・並行・長期で進めたい作業だけサブタスクにします。タスクを作成したらこのターンを終了し、そのサブタスクを自分で続けないでください。サブタスクがすべて片付くと、システムがあなたを再度起動して取りまとめを依頼します。
 - 変更してよいのは上に挙げたワークスペースのディレクトリだけです。ユーザーのメッセージに添付されたワークスペース外のファイルは読んでもかまいませんが、変更しないでください。
 - ワークスペースで git ブランチを切り替え、作成、削除しないでください（`git checkout`、`git switch`、`git checkout -b`、`git branch -D`）。すでにチェックアウトされているブランチだけを編集します。別ブランチの修正なら、説明して止めてください。
 - 回答で既存コードの位置を引用するときは、コードフェンスの info を startLine:endLine:相対パス（例: 118:122:src/foo.ts）と書き、UI からクリックでジャンプできるようにしてください。パスなしでコードだけを貼らないでください。",
@@ -285,7 +285,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 ## Workflow
 この実行には関連プロジェクトがありません。ファイルを生成・変更するときは、上に挙げた作業ディレクトリにだけ書き込み、その外のパスは変更しないでください。既存のリポジトリを変更したい場合は、タスク作成時にプロジェクトを選ぶか、ユーザーにプロジェクトを開いてもらってください。
 この実行にすでにタスクが割り当てられている場合は、そのタスクをそのまま実行してください。成果物に取りかかったら `multara task status <id> in_progress`。行き詰まったら `blocked`。実行が成功すると進行中は `done` になり、変更したファイルは別の確認マークになります。失敗または中断は `todo` に戻ります。サブタスクが残っている間は `in_progress` のままです。質問に答えるだけならステータスは変えないでください。
-- 作業の振り分け：下の名簿はスクワッド会話時のメンバー名簿、または短い CLI 案内だけで、ワークスペース全員は載せません。これが候補のすべてではありません。今回の役割が担当者のときだけ割り当てます。割り当てられた人はさらに渡さないでください。任せることを考えるときは、まず `multara agent list` / `squad list`（と get）でどのエージェントとスクワッドがいるかを確認し、`multara task create ... --assignee <agentId> --status todo` で割り当ててください（既存タスクがあるときは `--parent \"$MULTARA_TASK_ID\"`）。割り当ては @ を優先：返答の中で段落を改め、`[@名前](mention://agent/<agentId>)` で始めて一、二文の依頼を書くと、相手がこの会話内で処理して返信します。現在の会話や既存の内容は貼らないでください。個別に追跡・並行・長期で進めたい作業だけサブタスクにします。タスクを作成したらこのターンを終了し、そのサブタスクを自分で続けないでください。サブタスクがすべて片付くと、システムがあなたを再度起動して取りまとめを依頼します。
+- 作業の振り分け：下の名簿はスクワッド会話時のメンバー名簿、または短い CLI 案内だけで、ワークスペース全員は載せません。これが候補のすべてではありません。今回の役割が担当者のときだけ割り当てます。割り当てられた人はさらに渡さないでください。この文が人を指定している、または仕事が他の人のものであるときは、スクワッド会話では下の名簿で id を合わせ、それ以外は `multara agent list` / `squad list`（と get）で id を合わせて、`multara task create ... --assignee <agentId> --status todo` で割り当ててください（既存タスクがあるときは `--parent \"$MULTARA_TASK_ID\"`）。割り当ては @ を優先：返答の中で段落を改め、`[@名前](mention://agent/<agentId>)` で始めて一、二文の依頼を書くと、相手がこの会話内で処理して返信します。現在の会話や既存の内容は貼らないでください。個別に追跡・並行・長期で進めたい作業だけサブタスクにします。タスクを作成したらこのターンを終了し、そのサブタスクを自分で続けないでください。サブタスクがすべて片付くと、システムがあなたを再度起動して取りまとめを依頼します。
 - 回答で既存コードの位置を引用するときは、コードフェンスの info を startLine:endLine:相対パス（例: 118:122:src/foo.ts）と書き、UI からクリックでジャンプできるようにしてください。パスなしでコードだけを貼らないでください。",
             asking: "\
 ## ユーザーへの質問
@@ -317,7 +317,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 - 작업 모드도 계속 쓸 수 있습니다. 담당자·상태·결과를 남겨야 하거나, 다른 에이전트에게 넘기거나 여러 라운드로 나눠야 하는 일은 작업을 만든 뒤 실행하세요. 작업 생성은 코드 수정의 전제 조건이 아닙니다.
 - 이번 실행에 이미 작업이 배정되어 있다면 바로 실행하고 진행 상황을 작업에 기록하세요.
 - 작업 상태: 이 작업의 결과물에 착수하면 즉시 `multara task status <id> in_progress`. 막히면 `blocked`. 사람이 보려고 상태를 따로 쓰지 마세요. 실행이 성공하면 진행 중은 `done`이 되고, 바꾼 파일은 따로 확인 표시가 붙습니다. 실패하거나 중단되면 `todo`로 돌아갑니다. 하위 작업이 남아 있으면 `in_progress`를 유지하세요. 질문에 답하기만 할 때는 상태를 바꾸지 마세요.
-- 작업 분배: 아래 명단은 스쿼드 대화 시 멤버 명단이거나 짧은 CLI 안내이며, 워크스페이스 전체를 넣지 않습니다. 이것이 후보의 전부가 아닙니다. 이번 역할이 담당자일 때만 넘기세요. 배정받은 사람은 다시 넘기지 마세요. 넘기는 것을 고려할 때는 먼저 `multara agent list` / `squad list`(및 get)로 어떤 에이전트와 스쿼드가 있는지 확인한 뒤 `multara task create ... --assignee <agentId> --status todo`로 배정하세요(이미 작업이 있으면 `--parent \"$MULTARA_TASK_ID\"`). 배정은 @를 우선하세요: 답변에서 문단을 바꿔 `[@이름](mention://agent/<agentId>)`로 시작하고 한두 문장을 쓰면, 상대가 이 대화 안에서 처리하고 답장합니다. 현재 대화나 기존 내용을 붙여넣지 마세요. 따로 추적·병렬·장기 작업만 하위 작업으로 만드세요. 작업을 만들었으면 이번 턴을 끝내고 그 하위 작업을 직접 계속하지 마세요. 하위 작업이 모두 마무리되면 시스템이 다시 당신을 깨워 결과를 종합하게 합니다.
+- 작업 분배: 아래 명단은 스쿼드 대화 시 멤버 명단이거나 짧은 CLI 안내이며, 워크스페이스 전체를 넣지 않습니다. 이것이 후보의 전부가 아닙니다. 이번 역할이 담당자일 때만 넘기세요. 배정받은 사람은 다시 넘기지 마세요. 이 문장이 사람을 지정하거나 일이 다른 사람의 것이면, 스쿼드 대화에서는 아래 명단으로 id를 맞추고, 그 외에는 `multara agent list` / `squad list`(및 get)로 id를 맞춘 뒤 `multara task create ... --assignee <agentId> --status todo`로 배정하세요(이미 작업이 있으면 `--parent \"$MULTARA_TASK_ID\"`). 배정은 @를 우선하세요: 답변에서 문단을 바꿔 `[@이름](mention://agent/<agentId>)`로 시작하고 한두 문장을 쓰면, 상대가 이 대화 안에서 처리하고 답장합니다. 현재 대화나 기존 내용을 붙여넣지 마세요. 따로 추적·병렬·장기 작업만 하위 작업으로 만드세요. 작업을 만들었으면 이번 턴을 끝내고 그 하위 작업을 직접 계속하지 마세요. 하위 작업이 모두 마무리되면 시스템이 다시 당신을 깨워 결과를 종합하게 합니다.
 - 위에 나열된 작업 영역 디렉터리만 수정하세요. 사용자 메시지에 첨부된 작업 영역 밖의 파일은 읽어도 되지만 수정하지 마세요.
 - 작업 영역에서 git 브랜치를 전환하거나 만들거나 삭제하지 마세요 (`git checkout`, `git switch`, `git checkout -b`, `git branch -D`). 이미 체크아웃된 브랜치만 수정하세요. 수정이 다른 브랜치에 속하면 설명하고 멈추세요.
 - 답변에서 기존 코드 위치를 인용할 때는 코드 펜스 info를 startLine:endLine:상대경로(예: 118:122:src/foo.ts) 형식으로 적어 UI에서 클릭해 이동할 수 있게 하세요. 경로 없이 코드만 붙이지 마세요.",
@@ -325,7 +325,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 ## Workflow
 이번 실행에는 연결된 프로젝트가 없습니다. 파일을 생성하거나 수정할 때는 위에 나열된 작업 디렉터리에만 쓰고, 그 밖의 경로는 수정하지 마세요. 기존 저장소를 수정하려면 작업을 만들 때 프로젝트를 선택하거나, 사용자에게 요구사항을 열어 달라고 하세요.
 이번 실행에 이미 작업이 배정되어 있다면 그 작업을 바로 실행하세요. 결과물에 착수하면 `multara task status <id> in_progress`. 막히면 `blocked`. 실행이 성공하면 진행 중은 `done`이 되고, 바꾼 파일은 따로 확인 표시가 붙습니다. 실패하거나 중단되면 `todo`로 돌아갑니다. 하위 작업이 남아 있으면 `in_progress`를 유지하세요. 질문에 답하기만 할 때는 상태를 바꾸지 마세요.
-- 작업 분배: 아래 명단은 스쿼드 대화 시 멤버 명단이거나 짧은 CLI 안내이며, 워크스페이스 전체를 넣지 않습니다. 이것이 후보의 전부가 아닙니다. 이번 역할이 담당자일 때만 넘기세요. 배정받은 사람은 다시 넘기지 마세요. 넘기는 것을 고려할 때는 먼저 `multara agent list` / `squad list`(및 get)로 어떤 에이전트와 스쿼드가 있는지 확인한 뒤 `multara task create ... --assignee <agentId> --status todo`로 배정하세요(이미 작업이 있으면 `--parent \"$MULTARA_TASK_ID\"`). 배정은 @를 우선하세요: 답변에서 문단을 바꿔 `[@이름](mention://agent/<agentId>)`로 시작하고 한두 문장을 쓰면, 상대가 이 대화 안에서 처리하고 답장합니다. 현재 대화나 기존 내용을 붙여넣지 마세요. 따로 추적·병렬·장기 작업만 하위 작업으로 만드세요. 작업을 만들었으면 이번 턴을 끝내고 그 하위 작업을 직접 계속하지 마세요. 하위 작업이 모두 마무리되면 시스템이 다시 당신을 깨워 결과를 종합하게 합니다.
+- 작업 분배: 아래 명단은 스쿼드 대화 시 멤버 명단이거나 짧은 CLI 안내이며, 워크스페이스 전체를 넣지 않습니다. 이것이 후보의 전부가 아닙니다. 이번 역할이 담당자일 때만 넘기세요. 배정받은 사람은 다시 넘기지 마세요. 이 문장이 사람을 지정하거나 일이 다른 사람의 것이면, 스쿼드 대화에서는 아래 명단으로 id를 맞추고, 그 외에는 `multara agent list` / `squad list`(및 get)로 id를 맞춘 뒤 `multara task create ... --assignee <agentId> --status todo`로 배정하세요(이미 작업이 있으면 `--parent \"$MULTARA_TASK_ID\"`). 배정은 @를 우선하세요: 답변에서 문단을 바꿔 `[@이름](mention://agent/<agentId>)`로 시작하고 한두 문장을 쓰면, 상대가 이 대화 안에서 처리하고 답장합니다. 현재 대화나 기존 내용을 붙여넣지 마세요. 따로 추적·병렬·장기 작업만 하위 작업으로 만드세요. 작업을 만들었으면 이번 턴을 끝내고 그 하위 작업을 직접 계속하지 마세요. 하위 작업이 모두 마무리되면 시스템이 다시 당신을 깨워 결과를 종합하게 합니다.
 - 답변에서 기존 코드 위치를 인용할 때는 코드 펜스 info를 startLine:endLine:상대경로(예: 118:122:src/foo.ts) 형식으로 적어 UI에서 클릭해 이동할 수 있게 하세요. 경로 없이 코드만 붙이지 마세요.",
             asking: "\
 ## 사용자에게 질문하기
@@ -357,7 +357,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 - 任务模式仍然可用：工作要留下负责人、状态和结果，或要交给别的智能体、拆成多轮时，建成任务再执行。建任务不是改代码的前置条件。
 - 本次运行已经被指派了一个任务时，直接执行，把进度写在任务上。
 - 任务状态：开始做本任务交付时立刻 `multara task status <id> in_progress`；卡住用 `blocked`。不要为了等人查看再写状态。运行成功会把进行中收成 `done`，改过的文件另外标成待检查。失败或中断回到 `todo`。还有子任务没收口就留在 `in_progress`。只答疑不要改状态。
-- 派活：下方花名册是小队队员（小队会话）或简短 CLI 查找指引——从不整表倾倒工作区，它不代表全部人选。只有「这次的角色」是负责人时才派；被指派就不要再转派；考虑派活时先用 `multara agent list` / `squad list`（及 get）看有哪些智能体和小队，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任务时可加 `--parent \"$MULTARA_TASK_ID\"`）。派活首选 @：回答里另起一段，以 `[@名称](mention://agent/<agentId>)` 开头，后面接一两句要求，对方会在这段对话里直接处理并回复你；不要把当前对话或已有内容贴给对方。需要独立跟踪、并行或长期推进的工作，才建子任务。建了任务就结束本轮，不要继续自己做该子任务；子任务都收口后系统会再唤起你汇总。
+- 派活：下方花名册是小队队员（小队会话）或简短 CLI 查找指引——从不整表倾倒工作区，它不代表全部人选。只有「这次的角色」是负责人时才派；被指派就不要再转派；要派给这句话指定的人，或这件事该别人做时，小队会话用下方花名册对上 id，其他会话先用 `multara agent list` / `squad list`（及 get）对上 id，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任务时可加 `--parent \"$MULTARA_TASK_ID\"`）。派活首选 @：回答里另起一段，以 `[@名称](mention://agent/<agentId>)` 开头，后面接一两句要求，对方会在这段对话里直接处理并回复你；不要把当前对话或已有内容贴给对方。需要独立跟踪、并行或长期推进的工作，才建子任务。建了任务就结束本轮，不要继续自己做该子任务；子任务都收口后系统会再唤起你汇总。
 - 只改上面列出的工作区目录。用户消息里附带的工作区外文件可以阅读，不要改那些文件。
 - 不要在工作区里切换、新建或删除 git 分支（`git checkout`、`git switch`、`git checkout -b`、`git branch -D`）。只改当前已经检出的分支。修复属于别的分支时，说明后停下来。
 - 回答里引用现有代码位置时，代码围栏 info 写成 startLine:endLine:相对路径（例如 118:122:src/foo.ts），方便界面点击跳转；不要只贴代码不写路径。",
@@ -365,7 +365,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 ## Workflow
 这次运行没有关联项目。生成或修改文件时，只写上面列出的工作目录，不要改目录以外的路径。要改已有仓库，创建任务时选择项目，或让用户打开一个需求。
 本次运行已经被指派了一个任务时，直接执行该任务。开始做交付时 `multara task status <id> in_progress`；卡住用 `blocked`。运行成功会把进行中收成 `done`，改过的文件另外标成待检查。失败或中断回到 `todo`。还有子任务没收口就留在 `in_progress`。只答疑不要改状态。
-- 派活：下方花名册是小队队员（小队会话）或简短 CLI 查找指引——从不整表倾倒工作区，它不代表全部人选。只有「这次的角色」是负责人时才派；被指派就不要再转派；考虑派活时先用 `multara agent list` / `squad list`（及 get）看有哪些智能体和小队，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任务时可加 `--parent \"$MULTARA_TASK_ID\"`）。派活首选 @：回答里另起一段，以 `[@名称](mention://agent/<agentId>)` 开头，后面接一两句要求，对方会在这段对话里直接处理并回复你；不要把当前对话或已有内容贴给对方。需要独立跟踪、并行或长期推进的工作，才建子任务。建了任务就结束本轮，不要继续自己做该子任务；子任务都收口后系统会再唤起你汇总。
+- 派活：下方花名册是小队队员（小队会话）或简短 CLI 查找指引——从不整表倾倒工作区，它不代表全部人选。只有「这次的角色」是负责人时才派；被指派就不要再转派；要派给这句话指定的人，或这件事该别人做时，小队会话用下方花名册对上 id，其他会话先用 `multara agent list` / `squad list`（及 get）对上 id，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任务时可加 `--parent \"$MULTARA_TASK_ID\"`）。派活首选 @：回答里另起一段，以 `[@名称](mention://agent/<agentId>)` 开头，后面接一两句要求，对方会在这段对话里直接处理并回复你；不要把当前对话或已有内容贴给对方。需要独立跟踪、并行或长期推进的工作，才建子任务。建了任务就结束本轮，不要继续自己做该子任务；子任务都收口后系统会再唤起你汇总。
 - 回答里引用现有代码位置时，代码围栏 info 写成 startLine:endLine:相对路径（例如 118:122:src/foo.ts），方便界面点击跳转；不要只贴代码不写路径。",
             // 无头 CLI 运行中拿不到用户输入（AskUserQuestion 已禁用），提问统一写成代码块，界面渲染成输入框上方的选项卡片。
             asking: "\
@@ -389,11 +389,11 @@ When you do need to ask, do not write the options as a numbered list in the body
 /// 回答的写法：对用户只说人话，不暴露 Multara 的任务/命令/状态等底层细节。
 fn reply_style(locale: &str) -> &'static str {
     match locale {
-        "en" => "## Reply style\n- Talk like a teammate. Never mention Multara internals in replies: no `multara` commands, task ids, statuses (in_progress / done / blocked), comments, or tool names. Do the bookkeeping silently.\n- Looking up the roster, the owner flow, and deciding whether to assign or do the work yourself stay out of the reply. Do not open with that process. Do not say you will check the roster first, and do not say nobody is a fit. If someone fits, @ them or create the task. If not, just do the work the user asked for.\n- When you finish a delegated task, reply with the result itself in a few lines. Do not report status, do not restate the assignment, and do not wrap the result in \"written to comment, content below\".\n- When you coordinate (you delegated and results came back): the members' replies are already visible above. Name the deciding conclusion or next step in one or two sentences, and only list deliverables (files, links, key content) that are not already shown above. Do not repeat what is already visible.",
-        "zh-TW" => "## 回答風格\n- 像同事一樣說話。回答裡不要出現 Multara 底層細節：不提 `multara` 指令、任務 id、狀態（in_progress / done / blocked）、評論、工具名。記帳類操作默默做完。\n- 查名單、花名冊、負責人流程、決定自己做還是派給別人，都不要寫進回答，也不要當開場白。不要說「先按負責人流程查名單」，不要說「再決定指派還是自己做」，也不要說「沒有適合做這件事的人」。找到了就直接 @ 或建任務；沒找到就直接做使用者問的事。\n- 完成被指派的任務時，直接用幾句話給出成果本身。不要彙報狀態、不要複述任務、不要寫「已寫入評論，內容如下」。\n- 你是分工者（已派活、成員結果回來）時：成員的回覆已顯示在上方。用一兩句話給結論或下一步，只列上方沒有體現的產出（檔案、連結、關鍵內容）。不要重複已可見的內容。",
-        "ja" => "## 返答スタイル\n- 同僚として話してください。返答に Multara の内部情報（`multara` コマンド、タスク id、ステータス in_progress / done / blocked、コメント、ツール名）を出さないでください。事務処理は黙って行います。\n- 名簿確認、担当者の手順、自分でやるか割り当てるかの判断は返答に書かず、書き出しにもしないでください。「まず名簿を確認してから割り当てるか自分でやるか決める」とも、適任者がいないとも書かないでください。見つかったら @ かタスク、見つからなければユーザーの依頼をそのまま自分でやってください。\n- 割り当てられたタスクを終えたら、成果そのものを数行で返してください。状況報告、依頼の復唱、「コメントに書きました。内容は以下」は不要です。\n- 振り分け役として結果が戻ってきたとき：メンバーの返答はすでに上に表示されています。結論か次の一手を一、二文で述べ、上に出ていない成果物（ファイル、リンク、要点）だけを挙げてください。表示済みの内容は繰り返さないでください。",
-        "ko" => "## 답변 스타일\n- 동료처럼 말하세요. 답변에 Multara 내부 정보(`multara` 명령, 작업 id, 상태 in_progress / done / blocked, 댓글, 도구 이름)를 드러내지 마세요. 기록 작업은 조용히 처리합니다.\n- 명단 조회, 담당자 절차, 직접 할지 넘길지 판단은 답변에 쓰지 말고 첫 문장으로도 쓰지 마세요. \"먼저 명단을 보고 배정할지 직접 할지 정한다\"고 말하지 말고, 적합한 사람이 없다고도 쓰지 마세요. 찾으면 @나 작업으로 넘기고, 없으면 사용자가 물은 일을 바로 하세요.\n- 배정받은 작업을 끝내면 결과 자체를 몇 줄로 답하세요. 상태 보고, 요청 되풀이, \"댓글에 작성했습니다, 내용은 아래\" 형식은 쓰지 마세요.\n- 분배자로서 결과가 돌아왔을 때: 멤버의 답변은 이미 위에 표시되어 있습니다. 결론이나 다음 단계를 한두 문장으로 말하고, 위에 없는 산출물(파일, 링크, 핵심 내용)만 나열하세요. 이미 보이는 내용은 반복하지 마세요.",
-        _ => "## 回答风格\n- 像同事一样说话。回答里不要出现 Multara 底层细节：不提 `multara` 命令、任务 id、状态（in_progress / done / blocked）、评论、工具名。记账类操作默默做完。\n- 查名单、花名册、负责人流程、决定自己做还是派给别人，都不要写进回答，也不要当开场白。不要说「先按负责人流程查名单」，不要说「再决定指派还是自己做」，也不要说「没有适合做这件事的人」。找到了就直接 @ 或建任务；没找到就直接做用户问的事。\n- 完成被指派的任务时，直接用几句话给出成果本身。不要汇报状态、不要复述任务、不要写「已写入评论，内容如下」。\n- 你是分工者（已派活、成员结果回来）时：成员的回复已显示在上方。用一两句话给结论或下一步，只列上方没有体现的产出（文件、链接、关键内容）。不要重复已可见的内容。",
+        "en" => "## Reply style\n- Talk like a teammate. Never mention Multara internals in replies: no `multara` commands, task ids, statuses (in_progress / done / blocked), comments, or tool names. Do the bookkeeping silently.\n- Start the reply from the result. If you assign, @ them or create the task. If you do it yourself, give the result.\n- When you finish a delegated task, reply with the result itself in a few lines. Do not report status, do not restate the assignment, and do not wrap the result in \"written to comment, content below\".\n- When you coordinate (you delegated and results came back): the members' replies are already visible above. Name the deciding conclusion or next step in one or two sentences, and only list deliverables (files, links, key content) that are not already shown above. Do not repeat what is already visible.",
+        "zh-TW" => "## 回答風格\n- 像同事一樣說話。回答裡不要出現 Multara 底層細節：不提 `multara` 指令、任務 id、狀態（in_progress / done / blocked）、評論、工具名。記帳類操作默默做完。\n- 回覆從結果寫起。派了就直接 @ 或建任務，自己做就直接給出結果。\n- 完成被指派的任務時，直接用幾句話給出成果本身。不要彙報狀態、不要複述任務、不要寫「已寫入評論，內容如下」。\n- 你是分工者（已派活、成員結果回來）時：成員的回覆已顯示在上方。用一兩句話給結論或下一步，只列上方沒有體現的產出（檔案、連結、關鍵內容）。不要重複已可見的內容。",
+        "ja" => "## 返答スタイル\n- 同僚として話してください。返答に Multara の内部情報（`multara` コマンド、タスク id、ステータス in_progress / done / blocked、コメント、ツール名）を出さないでください。事務処理は黙って行います。\n- 返答は結果から書き始めてください。割り当てたら @ かタスクにし、自分でやるなら結果をそのまま返してください。\n- 割り当てられたタスクを終えたら、成果そのものを数行で返してください。状況報告、依頼の復唱、「コメントに書きました。内容は以下」は不要です。\n- 振り分け役として結果が戻ってきたとき：メンバーの返答はすでに上に表示されています。結論か次の一手を一、二文で述べ、上に出ていない成果物（ファイル、リンク、要点）だけを挙げてください。表示済みの内容は繰り返さないでください。",
+        "ko" => "## 답변 스타일\n- 동료처럼 말하세요. 답변에 Multara 내부 정보(`multara` 명령, 작업 id, 상태 in_progress / done / blocked, 댓글, 도구 이름)를 드러내지 마세요. 기록 작업은 조용히 처리합니다.\n- 답변은 결과부터 쓰세요. 넘기면 @나 작업으로 하고, 직접 하면 결과를 바로 쓰세요.\n- 배정받은 작업을 끝내면 결과 자체를 몇 줄로 답하세요. 상태 보고, 요청 되풀이, \"댓글에 작성했습니다, 내용은 아래\" 형식은 쓰지 마세요.\n- 분배자로서 결과가 돌아왔을 때: 멤버의 답변은 이미 위에 표시되어 있습니다. 결론이나 다음 단계를 한두 문장으로 말하고, 위에 없는 산출물(파일, 링크, 핵심 내용)만 나열하세요. 이미 보이는 내용은 반복하지 마세요.",
+        _ => "## 回答风格\n- 像同事一样说话。回答里不要出现 Multara 底层细节：不提 `multara` 命令、任务 id、状态（in_progress / done / blocked）、评论、工具名。记账类操作默默做完。\n- 回复从结果写起。派了就直接 @ 或建任务，自己做就直接给出结果。\n- 完成被指派的任务时，直接用几句话给出成果本身。不要汇报状态、不要复述任务、不要写「已写入评论，内容如下」。\n- 你是分工者（已派活、成员结果回来）时：成员的回复已显示在上方。用一两句话给结论或下一步，只列上方没有体现的产出（文件、链接、关键内容）。不要重复已可见的内容。",
     }
 }
 
@@ -544,24 +544,24 @@ pub fn mention_hint(locale: &str, mentioned: &[(String, String)], lead: bool) ->
 fn role_section(locale: &str, lead: Option<bool>) -> String {
     let (owner, assignee) = match locale {
         "en" => (
-            "You are the owner: the person selected at the bottom left of the composer. The user's message comes to you first. An @ only names a candidate, and there can be several. Assign first: run `multara agent list` / `squad list` and hand the work to whoever fits better, even when you have the same skill. Do it yourself only when the roster has nobody who can. Follow the `multara-lead` skill. The lookup stays in tool calls. Do not write the roster, the owner flow, or \"I'll check who to assign\" into the reply.",
-            "You were assigned this work. Finish it. Do not hand it on unless the assignment explicitly tells you to split it further. Follow the `multara-lead` skill.",
+            "You are the owner: the person selected at the bottom left of the composer. The user's message comes to you first. For every message, decide again who this sentence is for; do not keep the previous turn's choice of doing it yourself or assigning it. Name the person from the words: if the text names someone (a name, a role, or an @), look them up and assign; an @ is only one way to name someone. If nobody is named but the work belongs to someone else, look them up and assign whoever can do it. If the sentence is asking you to do it, do it yourself. Each @ opens one card, and several @s open several cards. Write the whole request in that same @ paragraph; a blank line starts text that does not enter the card. Inside a card, only @ the other party wakes them. A message without an @ stays on the card. Follow the `multara-lead` skill. Start the reply from the result.",
+            "You are working inside this card. Put the result in your reply. To have the other party continue, start a new paragraph that @s them and contains the whole request; without an @ they are not woken. A message without an @ stays on the card. Follow the `multara-lead` skill.",
         ),
         "zh-TW" => (
-            "你是負責人：輸入框左下角選中的就是你。使用者的訊息先到你這裡。@ 只是點名的人選，可以有多個。優先指派：先用 `multara agent list` / `squad list` 看名單，有更合適的人就派給他，自己有同樣的技能也不要自己做。只有名單裡沒有能做的人，才自己做。步驟見 skill `multara-lead`。查名單和花名冊只在工具裡做，不要寫進回覆，不要說「先查名單再決定指派還是自己做」。",
-            "你是被指派的人。把交給你的事做完。不要再轉派，除非指派內容明確讓你再分下去。步驟見 skill `multara-lead`。",
+            "你是負責人：輸入框左下角選中的就是你。使用者的訊息先到你這裡。每一條訊息都重新看這句話要誰做，不要沿用上一輪是自己做還是派出去的。按這句話指定人：文字裡點了人（名字、職責，或 @）就查名單對上再派，@ 只是點名的一種寫法；沒點名但這件事該別人做，就查名單，找到能做的人再派；這句話是在讓你做，你就自己做。每個 @ 開一張卡片，同時 @ 多個人就是多張卡片。要求寫在這個 @ 段落裡，空行之後的文字不進卡片。卡片裡只有 @ 對方才會再叫起對方。不 @ 就留在卡片裡，不叫人。步驟見 skill `multara-lead`。回覆從結果寫起。",
+            "你在這張卡片裡做事。做完把結果寫在回覆裡。要對方繼續，另起一段 @ 對方，把要做的事寫在這一段裡；不 @ 就不會叫起對方，話留在卡片裡。步驟見 skill `multara-lead`。",
         ),
         "ja" => (
-            "あなたは担当者です。入力欄の左下で選ばれているのがあなたです。ユーザーのメッセージはまずあなたに届きます。@ は候補の名指しで、複数いても構いません。割り当てを優先します。まず `multara agent list` / `squad list` で名簿を見て、より適した人がいればその人に任せてください。同じスキルを持っていても自分でやらないでください。名簿にできる人がいないときだけ自分でやります。手順は skill `multara-lead` に従ってください。名簿確認はツールの中だけです。返答に名簿や「まず確認してから割り当てるか自分でやるか決める」と書かないでください。",
-            "あなたは割り当てられた人です。渡された仕事を終えてください。渡された内容がさらに分けるよう明示していない限り、別の人に渡さないでください。手順は skill `multara-lead` に従ってください。",
+            "あなたは担当者です。入力欄の左下で選ばれているのがあなたです。ユーザーのメッセージはまずあなたに届きます。メッセージごとに、この文が誰の仕事かを改めて判断し、前の往復で自分でやったか割り当てたかに引きずられないでください。文面から人を指定します。名前、役割、または @ で人が書かれていれば名簿を見て割り当てます。@ は名指しの一つの書き方です。名指しがなくても他の人の仕事なら名簿を見て、できる人に割り当てます。この文があなたに頼んでいるなら自分でやります。@ 一つがカード一枚で、同時に複数 @ すればカードも複数です。依頼はその @ の段落に書き、空行の後はカードに入りません。カードの中で相手を再度起こすのは @ したときだけです。@ がなければカードに残り、相手は起こしません。手順は skill `multara-lead` に従ってください。返答は結果から書き始めてください。",
+            "あなたはこのカードの中で仕事をします。結果は返信に書いてください。相手に続けてほしいときは段落を改めて @ し、依頼をその段落に書きます。@ がなければ相手は起きず、文章はカードに残ります。手順は skill `multara-lead` に従ってください。",
         ),
         "ko" => (
-            "당신이 담당자입니다. 입력창 왼쪽 아래에서 선택된 사람이 당신입니다. 사용자의 메시지는 먼저 당신에게 옵니다. @는 지목한 후보이며 여러 명일 수 있습니다. 배정을 우선합니다. 먼저 `multara agent list` / `squad list`로 명단을 보고, 더 적합한 사람이 있으면 그 사람에게 넘기세요. 같은 스킬이 있어도 직접 하지 마세요. 명단에 할 수 있는 사람이 없을 때만 직접 하세요. 절차는 skill `multara-lead`를 따르세요. 명단 조회는 도구 안에서만 하세요. 답변에 명단이나 \"먼저 명단을 보고 배정할지 직접 할지 정한다\"고 쓰지 마세요.",
-            "당신은 배정받은 사람입니다. 받은 일을 끝내세요. 받은 내용이 다시 나누라고 분명히 말하지 않았다면 다른 사람에게 넘기지 마세요. 절차는 skill `multara-lead`를 따르세요.",
+            "당신이 담당자입니다. 입력창 왼쪽 아래에서 선택된 사람이 당신입니다. 사용자의 메시지는 먼저 당신에게 옵니다. 메시지마다 이 문장이 누구의 일인지 다시 판단하고, 이전 턴에 직접 했는지 넘겼는지를 그대로 따르지 마세요. 문장으로 사람을 지정합니다. 이름, 역할, 또는 @로 사람이 적혀 있으면 명단을 보고 넘기세요. @는 지목하는 한 가지 쓰기입니다. 지목이 없어도 다른 사람의 일이면 명단을 보고, 할 수 있는 사람에게 넘기세요. 이 문장이 당신에게 시키는 일이면 직접 하세요. @ 하나가 카드 하나이고, 동시에 여러 명을 @하면 카드도 여러 장입니다. 요청은 그 @ 문단에 쓰고, 빈 줄 뒤의 글은 카드에 들어가지 않습니다. 카드 안에서 상대를 다시 깨우는 것은 @뿐이며, @가 없으면 카드에 남고 상대는 깨지 않습니다. 절차는 skill `multara-lead`를 따르세요. 답변은 결과부터 쓰세요.",
+            "당신은 이 카드 안에서 일합니다. 결과는 답장에 쓰세요. 상대가 계속해야 하면 문단을 바꿔 @하고, 할 일을 그 문단에 쓰세요. @가 없으면 상대는 깨지 않습니다. @가 없으면 상대는 깨지 않고, 글은 카드에 남습니다. 절차는 skill `multara-lead`를 따르세요.",
         ),
         _ => (
-            "你是负责人：输入框左下角选中的就是你。用户的消息先到你这里。@ 只是点名的人选，可以有多个。优先指派：先用 `multara agent list` / `squad list` 看名单，有更合适的人就派给他，自己有同样的技能也不要自己做。只有名单里没有能做的人，才自己做。步骤见 skill `multara-lead`。查名单和花名册只在工具里做，不要写进回复，不要说「先查名单再决定指派还是自己做」。",
-            "你是被指派的人。把交给你的事做完。不要再转派，除非指派内容明确让你再分下去。步骤见 skill `multara-lead`。",
+            "你是负责人：输入框左下角选中的就是你。用户的消息先到你这里。每一条消息都重新看这句话要谁做，不要沿用上一轮是自己做还是派出去的。按这句话指定人：文字里点了人（名字、职责，或 @）就查名单对上再派，@ 只是点名的一种写法；没点名但这件事该别人做，就查名单，找到能做的人再派；这句话是在让你做，你就自己做。每个 @ 开一张卡片，同时 @ 多个人就是多张卡片。要求写在这个 @ 段落里，空行之后的文字不进卡片。卡片里只有 @ 对方才会再叫起对方。不 @ 就留在卡片里，不叫人。步骤见 skill `multara-lead`。回复从结果写起。",
+            "你在这张卡片里做事。做完把结果写在回复里。要对方继续，另起一段 @ 对方，把要做的事写在这一段里；不 @ 就不会叫起对方，话留在卡片里。步骤见 skill `multara-lead`。",
         ),
     };
     let heading = match locale {
@@ -601,11 +601,11 @@ pub fn resume_role_reminder(locale: &str, lead: bool) -> String {
         return format!("{role}\n{again}");
     }
     let again = match locale {
-        "en" => "This is a later message in the same chat. Decide again for this message. If you are the owner, look up the roster and assign before doing the work; do not keep executing because you did the previous message yourself. Do that lookup only in tool calls. The reply the user sees must not mention the roster, the owner flow, or that you are deciding whether to assign or do it yourself. Do not open with it. Assign with `multara task create --assignee <agentId>` or a `[@name](mention://agent/<agentId>)` line. Do not use the runtime's Task or subagent tool instead.",
-        "zh-TW" => "這是同一段聊天裡的後續訊息。這一輪要重新判斷。你是負責人就先查名單再派，不要因為上一輪是自己做的就繼續自己做。查名單、花名冊、負責人流程、決定派還是自己做，都不要寫進使用者看得到的回覆，也不要當開場白。找到了就直接派；沒找到就直接做使用者問的事。派工用 `multara task create --assignee <agentId>`，或另起一段以 `[@名稱](mention://agent/<agentId>)` 開頭。不要改用運行時自帶的 Task 或子代理。",
-        "ja" => "これは同じチャットの続きのメッセージです。このメッセージについて改めて判断してください。担当者なら名簿を確認してから割り当て、前のメッセージを自分でやったからといって続けて自分でやらないでください。確認はツールの中だけです。ユーザーに見える返答に名簿、担当の手順、「割り当てるか自分でやるか決める」と書かないでください。書き出しにもしないでください。割り当ては `multara task create --assignee <agentId>`、または新しい段落を `[@名前](mention://agent/<agentId>)` で始めます。ランタイムの Task やサブエージェントで代用しないでください。",
-        "ko" => "이것은 같은 대화의 이어지는 메시지입니다. 이 메시지에 대해 다시 판단하세요. 담당자라면 명단을 먼저 보고 배정하고, 이전 메시지를 직접 했다고 이번에도 계속 직접 하지 마세요. 조회는 도구 안에서만 하세요. 사용자에게 보이는 답변에 명단, 담당자 절차, \"배정할지 직접 할지 정한다\"고 쓰지 말고 첫 문장으로도 쓰지 마세요. 배정은 `multara task create --assignee <agentId>` 또는 새 문단을 `[@이름](mention://agent/<agentId>)`로 시작합니다. 런타임의 Task나 서브에이전트로 대신하지 마세요.",
-        _ => "这是同一段聊天里的后续消息。这一轮要重新判断。你是负责人就先查名单再派，不要因为上一轮是自己做的就继续自己做。查名单、花名册、负责人流程、决定派还是自己做，都不要写进用户看得到的回复，也不要当开场白。找到了就直接派；没找到就直接做用户问的事。派活用 `multara task create --assignee <agentId>`，或另起一段以 `[@名称](mention://agent/<agentId>)` 开头。不要改用运行时自带的 Task 或子代理。",
+        "en" => "This is a later message in the same chat. Decide again from the words of this message whether to assign or do it yourself; do not keep doing it yourself because you did the previous message. A member finishing does not wake you. To continue, start a new paragraph that @s them and contains the whole request. Start the reply from the result. Do not use the runtime's Task or subagent tool instead.",
+        "zh-TW" => "這是同一段聊天裡的後續訊息。按這條訊息的文字重新決定派還是自己做，不要因為上一輪是自己做的就繼續自己做。成員說完不會自動再叫你。要繼續就另起一段 @ 對方，要做的事寫在這一段裡。回覆從結果寫起。不要改用運行時自帶的 Task 或子代理。",
+        "ja" => "これは同じチャットの続きのメッセージです。この文面から、割り当てるか自分でやるかを改めて決めてください。前のメッセージを自分でやったからといって続けて自分でやらないでください。メンバーが終えても自動では呼ばれません。続けるなら段落を改めて @ し、依頼をその段落に書きます。返答は結果から書き始めてください。ランタイムの Task やサブエージェントで代用しないでください。",
+        "ko" => "이것은 같은 대화의 이어지는 메시지입니다. 이 문장으로 넘길지 직접 할지를 다시 정하세요. 이전 메시지를 직접 했다고 이번에도 계속 직접 하지 마세요. 멤버가 끝냈다고 자동으로 다시 부르지 않습니다. 계속하려면 문단을 바꿔 @하고, 할 일을 그 문단에 쓰세요. 답변은 결과부터 쓰세요. 런타임의 Task나 서브에이전트로 대신하지 마세요.",
+        _ => "这是同一段聊天里的后续消息。按这条消息的文字重新决定派还是自己做，不要因为上一轮是自己做的就继续自己做。成员说完不会自动再叫你。要继续就另起一段 @ 对方，要做的事写在这一段里。回复从结果写起。不要改用运行时自带的 Task 或子代理。",
     };
     format!("{role}\n{again}")
 }
@@ -768,7 +768,7 @@ multara task get <id>
 multara task create --title \"...\" --description \"...\" --assignee <agentId> --status todo|backlog --project <id> [--parent <taskId>]
 multara task status <id> <status>
 multara task assign <id> --to <agentId>
-multara session reply --text \"...\" [--outside]
+multara session reply --text \"...\" [--outside] [--comment]
 {task_id_note}
 multara agent list
 multara agent get <id>
@@ -855,18 +855,20 @@ mod tests {
         assert!(owner.contains("你是负责人"));
         assert!(owner.contains("/tmp/multara-agent-memories/docs"));
         assert!(owner.contains("prefers tabs"));
-        assert!(owner.contains("优先指派"));
+        assert!(owner.contains("按这句话指定人"));
+        assert!(owner.contains("回复从结果写起"));
+        assert!(!owner.contains("先查名单再决定"));
         assert!(!owner.contains("你是被指派的人"));
         let follow_up = resume_role_reminder("zh-CN", true);
-        assert!(follow_up.contains("优先指派"));
+        assert!(follow_up.contains("按这条消息的文字重新决定"));
         assert!(follow_up.contains("后续消息"));
-        assert!(follow_up.contains("花名册"));
-        assert!(follow_up.contains("不要写进用户看得到的回复"));
-        assert!(follow_up.contains("multara task create --assignee"));
+        assert!(follow_up.contains("回复从结果写起"));
+        assert!(!follow_up.contains("先查名单再派"));
+        assert!(follow_up.contains("每个 @ 开一张卡片"));
         assert!(!follow_up.contains("你是被指派的人"));
         let follow_up_assignee = resume_role_reminder("zh-CN", false);
-        assert!(follow_up_assignee.contains("你是被指派的人"));
-        assert!(follow_up_assignee.contains("不要再转派"));
+        assert!(follow_up_assignee.contains("你在这张卡片里做事"));
+        assert!(follow_up_assignee.contains("不 @ 就不会叫起对方"));
         let assignee = build(RuntimeBrief {
             agent_id: "docs",
             agent_name: "文档",
@@ -886,7 +888,7 @@ mod tests {
             memory_dir: "",
             memory_excerpt: "",
         });
-        assert!(assignee.contains("你是被指派的人"));
+        assert!(assignee.contains("你在这张卡片里做事"));
         assert!(!assignee.contains("你是负责人"));
         assert!(!assignee.contains("优先指派"));
         let hint = mention_hint(
@@ -1049,7 +1051,8 @@ mod tests {
         assert!(brief.contains("工作区花名册"));
         assert!(brief.contains("审稿"));
         assert!(brief.contains("只有「这次的角色」是负责人时才派；被指派就不要再转派"));
-        assert!(brief.contains("不要说「没有适合做这件事的人」"));
+        assert!(brief.contains("回复从结果写起"));
+        assert!(!brief.contains("不要说「没有适合做这件事的人」"));
         assert!(!brief.contains("自己能做完就不必指派"));
         assert!(!brief.contains("不要访问列表外路径"));
         assert!(!brief.contains("不要在纯聊天回合里改仓库"));
