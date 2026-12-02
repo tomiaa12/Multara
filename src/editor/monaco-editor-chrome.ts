@@ -3,13 +3,6 @@ import type * as Monaco from "monaco-editor";
 const FIND_WIDGET_SELECTOR = ".find-widget";
 const FIND_GAP_PX = 8;
 
-function isVisibleChrome(el: HTMLElement): boolean {
-  if (!el.isConnected) return false;
-  const style = getComputedStyle(el);
-  if (style.display === "none" || style.visibility === "hidden") return false;
-  return el.getClientRects().length > 0;
-}
-
 function overflowWidgetsRoot(editor: Monaco.editor.IStandaloneCodeEditor): ParentNode | null {
   const withOverflow = editor as Monaco.editor.IStandaloneCodeEditor & {
     getOverflowWidgetsDomNode?: () => HTMLElement | null;
@@ -27,51 +20,48 @@ function findWidget(editor: Monaco.editor.IStandaloneCodeEditor): HTMLElement | 
   ];
   const editorRect = host?.getBoundingClientRect();
   for (const widget of widgets) {
-    if (!widget.classList.contains("visible") || !isVisibleChrome(widget)) continue;
+    // 滑入动画把查找条平移到编辑器外面，getClientRects 会是空的，不能拿它判断是否打开。
+    if (!widget.classList.contains("visible") || widget.offsetHeight <= 0) continue;
     if (!editorRect) return widget;
     const rect = widget.getBoundingClientRect();
-    if (rect.left < editorRect.right && rect.right > editorRect.left) return widget;
+    const box = rect.width > 0 ? rect : { left: editorRect.left, right: editorRect.left + widget.offsetWidth };
+    if (box.left < editorRect.right && box.right > editorRect.left) return widget;
   }
   return null;
 }
 
-/** 查找条用 translateY 滑入，滑完之前底边还在编辑器外面。 */
-function findWidgetSettled(widget: HTMLElement): boolean {
-  const transform = getComputedStyle(widget).transform;
-  if (!transform || transform === "none") return true;
-  const shift = new DOMMatrix(transform).m42;
-  return Math.abs(shift) < 1;
+/**
+ * 查找条用 translateY 滑入，动画过程中底边还在编辑器外面。
+ * 高度不受 transform 影响，打开的当下就能按它把保留 / 撤销整排往下推。
+ */
+function findPushPx(widget: HTMLElement): number {
+  const marginTop = Number.parseFloat(getComputedStyle(widget).marginTop) || 0;
+  return Math.ceil(marginTop + widget.offsetHeight + FIND_GAP_PX);
 }
 
-/**
- * 查找条占住编辑器右上角。打开时按它的底边把保留 / 撤销整排和预览开关往下推。
- * 预览开关在这一排存在时本来就低一截，所以只改 CSS 变量时看起来只有它在动。
- */
 function layoutFindOffset(editor: Monaco.editor.IStandaloneCodeEditor): boolean {
   const container = editor.getContainerDomNode();
   const chromeHost = container?.closest<HTMLElement>(".editor-main") ?? container;
   if (!chromeHost) return true;
   const widget = findWidget(editor);
-  const visible = !!widget && widget.classList.contains("visible") && isVisibleChrome(widget);
-  const settled = !widget || !visible || findWidgetSettled(widget);
+  const visible = !!widget;
+  const ready = !visible || (widget?.offsetHeight ?? 0) > 0;
   const bar = chromeHost.querySelector<HTMLElement>(":scope > .chat-editor-overlay-widget");
   let next = "";
-  if (visible && widget && settled) {
-    const hostTop = chromeHost.getBoundingClientRect().top;
-    const findBottom = widget.getBoundingClientRect().bottom;
-    const push = Math.ceil(findBottom - hostTop + FIND_GAP_PX);
+  if (visible && widget && ready) {
+    const push = findPushPx(widget);
     if (push > 8) next = `${push - 8}px`;
   }
   const current = chromeHost.style.getPropertyValue("--editor-find-offset");
-  if (settled && current !== next) {
+  if (ready && current !== next) {
     if (next) chromeHost.style.setProperty("--editor-find-offset", next);
     else chromeHost.style.removeProperty("--editor-find-offset");
   }
-  if (bar && settled) {
+  if (bar && ready) {
     if (next) bar.style.setProperty("top", `calc(8px + ${next})`, "important");
     else bar.style.removeProperty("top");
   }
-  return settled;
+  return ready;
 }
 
 export function bindMonacoEditorChrome(editor: Monaco.editor.IStandaloneCodeEditor): { dispose: () => void } {
