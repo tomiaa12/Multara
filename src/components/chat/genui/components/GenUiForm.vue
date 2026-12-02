@@ -124,7 +124,7 @@ function submit() {
         v-else
         :id="`${stateKey}:${field.name}`"
         v-model="values[field.name]"
-        :type="field.kind === 'date' ? 'date' : 'text'"
+        :type="field.kind === 'date' ? 'date' : field.kind === 'time' ? 'time' : 'text'"
         :placeholder="field.placeholder"
         :disabled="readonly"
       />

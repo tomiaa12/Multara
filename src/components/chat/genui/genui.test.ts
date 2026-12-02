@@ -162,20 +162,18 @@ describe("schemas", () => {
   });
 
   it("registers every first-batch type", () => {
-    for (const type of ["card", "stats", "table", "chart", "form"]) {
+    for (const type of ["card", "stats", "table", "chart", "form", "steps", "callout", "map", "mermaid"]) {
       expect(genUiEntry(type)?.component).toBeTruthy();
     }
     expect(genUiEntry("question")?.component).toBeNull();
-    expect(genUiEntry("map")).toBeUndefined();
   });
 
   it("labels each type for people", () => {
-    for (const type of ["card", "stats", "table", "chart", "form", "question"]) {
+    for (const type of ["card", "stats", "table", "chart", "form", "question", "steps", "callout", "map"]) {
       expect(translate(`genui.type.${type}`, "zh-CN")).not.toBe(`genui.type.${type}`);
       expect(genUiLabel(type)).not.toBe(type);
     }
     expect(translate("genui.type.form", "zh-CN")).toBe("表单");
-    expect(genUiLabel("map")).toBe("map");
   });
 });
 

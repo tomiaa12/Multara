@@ -2412,6 +2412,39 @@ body:has(.canvas-modal) .canvas-frame-host {
   margin: 0;
   white-space: pre-wrap;
 }
+.genui-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.genui-steps li { display: grid; gap: 2px; padding-left: 14px; border-left: 2px solid var(--color-border); }
+.genui-steps li.done { border-color: var(--color-success); }
+.genui-steps li.failed { border-color: var(--color-error); }
+.genui-steps li.current { border-color: var(--color-primary); }
+.genui-steps span, .genui-checks, .genui-quote p, .genui-links span { color: var(--color-text-secondary); }
+.genui-callout { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--color-info) 16%, transparent); }
+.genui-callout[data-tone="warning"] { background: color-mix(in srgb, var(--color-warning) 18%, transparent); }
+.genui-callout[data-tone="success"] { background: color-mix(in srgb, var(--color-success) 16%, transparent); }
+.genui-callout[data-tone="danger"] { background: color-mix(in srgb, var(--color-error) 16%, transparent); }
+.genui-checks { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.genui-checks li.checked { text-decoration: line-through; }
+.genui-figure, .genui-gallery figure { margin: 0; }
+.genui-figure img, .genui-gallery img, .genui-carousel img, .genui-figure video { display: block; max-width: 100%; border-radius: var(--radius-sm); }
+.genui-gallery, .genui-carousel { display: flex; gap: 8px; overflow-x: auto; }
+.genui-gallery figure, .genui-carousel article { flex: 0 0 160px; }
+.genui-quote { margin: 0; padding-left: 10px; border-left: 3px solid var(--color-border-strong); }
+.genui-quote cite { display: block; margin-top: 4px; color: var(--color-text-tertiary); font-style: normal; }
+.genui-progress-label { display: flex; justify-content: space-between; font-size: var(--font-size-sm); }
+.genui-progress-track { height: 6px; border-radius: 99px; background: var(--color-border); overflow: hidden; }
+.genui-progress-track span { display: block; height: 100%; background: var(--color-primary); }
+.genui-accordion details { border-top: 1px solid var(--color-border); }
+.genui-accordion summary { cursor: pointer; padding: 6px 0; }
+.genui-tab-bar { display: flex; gap: 4px; margin-bottom: 8px; }
+.genui-tab-bar button { border: 0; background: transparent; color: var(--color-text-secondary); cursor: pointer; }
+.genui-tab-bar button.active { color: var(--color-text-strong); border-bottom: 2px solid var(--color-primary); }
+.genui-code, .genui-diff pre { margin: 0; overflow: auto; }
+.genui-diff span { display: block; white-space: pre; }
+.genui-diff .add { background: color-mix(in srgb, var(--color-success) 18%, transparent); }
+.genui-diff .del { background: color-mix(in srgb, var(--color-error) 18%, transparent); }
+.genui-links { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.genui-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.genui-svg svg { max-width: 100%; height: auto; }
 .genui-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
