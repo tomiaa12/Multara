@@ -6760,6 +6760,8 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
 .scm-graph-workspace-wrap {
   display: flex;
   flex: 0 1 auto;
+  align-items: center;
+  height: 22px;
   min-width: 0;
   max-width: min(220px, 48%);
   margin-left: 8px;
@@ -6774,20 +6776,30 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
   box-sizing: border-box;
   width: auto;
   max-width: 100%;
-  height: auto;
+  height: 22px;
   min-height: 22px;
-  max-height: none;
-  padding: 1px 4px 1px 6px;
+  max-height: 22px;
+  padding: 0 2px 0 4px;
+  gap: 2px;
   align-items: center;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 22px;
+  letter-spacing: var(--letter-spacing-caps);
 }
 .scm-graph-workspace.scm-inspect-branch-picker.ds-select .ds-select-value,
 .scm-graph-workspace .scm-inspect-branch-value {
   flex: 0 1 auto;
+  height: 22px;
+  line-height: 22px;
 }
 .scm-graph-workspace .scm-inspect-branch-project {
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.2;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: 22px;
+  letter-spacing: inherit;
   text-transform: none;
 }
 .scm-graph-workspace .scm-inspect-branch-ref {
