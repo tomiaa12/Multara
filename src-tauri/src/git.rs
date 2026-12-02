@@ -1692,10 +1692,9 @@ mod tests {
 
     use super::{
         blame_line, commit, commit_files, current_upstream, discard, graph_commit_action, history,
-        index_file, parse_blame_porcelain, parse_branch_header, parse_status_records, pull, push,
-        missing_from_head, revision_file, stage, stage_all, stage_contents, status,
-        strip_commit_message_comments,
-        switch_branch,
+        index_file, missing_from_head, parse_blame_porcelain, parse_branch_header,
+        parse_status_records, pull, push, revision_file, stage, stage_all, stage_contents, status,
+        strip_commit_message_comments, switch_branch,
     };
 
     #[test]

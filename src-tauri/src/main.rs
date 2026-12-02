@@ -78,7 +78,10 @@ mod packaging_tests {
             "node".into(),
             "next".into()
         ]));
-        assert!(multara::cli::should_run_as_cli(&["workflow".into(), "list".into()]));
+        assert!(multara::cli::should_run_as_cli(&[
+            "workflow".into(),
+            "list".into()
+        ]));
         assert!(!multara::cli::should_run_as_cli(&[]));
         assert!(!multara::cli::should_run_as_cli(&["-psn_0_12345".into()]));
     }

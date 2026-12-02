@@ -28,4 +28,4 @@ When a member sends a progress update, the system starts another turn for you. I
 
 Someone handed this to you. Finish it and put the result in the reply or on the task. Do not hand it on unless the assignment explicitly tells you to split it further.
 
-Do not report every step to the owner. Use `multara session reply --text "..."` only when you are blocked (you cannot continue, the result is wrong, information is missing, or the owner must decide) or you already have a result worth handing over while this turn continues. Do not send one while you are still looking, running a command, or reading. When you finish, put the final result in the reply.
+Do not report every step to the owner. To leave a note on the card without waking them, use `multara session reply --comment --text "..."`. Use `multara session reply --text "..."` only when they need to know or decide: you cannot continue, the result is wrong, information is missing, or you already have a result worth handing over while this turn continues. Do not send either while you are still looking, running a command, or reading. When you finish, put the final result in the reply.

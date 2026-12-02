@@ -548,7 +548,12 @@ pub fn update_device(
 }
 
 /// 设备自己更新名称和头像。不改角色。
-pub fn set_device_profile(db: &Connection, id: &str, name: &str, avatar: &str) -> Result<(), String> {
+pub fn set_device_profile(
+    db: &Connection,
+    id: &str,
+    name: &str,
+    avatar: &str,
+) -> Result<(), String> {
     let name = name.trim();
     if name.is_empty() {
         return Err(tr!("设备名不能为空"));
@@ -1119,7 +1124,10 @@ pub fn query_audit(db: &Connection, query: &AuditQuery) -> Result<AuditPage, Str
         .map_err(err)?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(err)?;
-    Ok(AuditPage { entries: rows, total })
+    Ok(AuditPage {
+        entries: rows,
+        total,
+    })
 }
 
 pub fn prune_audit(db: &Connection) {

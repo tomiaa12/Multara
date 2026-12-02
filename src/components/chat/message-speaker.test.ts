@@ -141,6 +141,31 @@ describe("assignmentReplies", () => {
     expect(foldedAssignmentReplyIds(messages).has("summary")).toBe(false);
   });
 
+  it("队员只评论时仍收回这张卡片，不另开一条给用户的回复", () => {
+    const messages = [
+      message({ id: "u1", role: "user" }),
+      message({
+        id: "a1",
+        role: "assistant",
+        agentId: "lead",
+        messageKind: "assignment",
+        audienceType: "agent",
+        audienceId: "member",
+      }),
+      message({
+        id: "note",
+        role: "assistant",
+        agentId: "member",
+        audienceType: "agent",
+        audienceId: "lead",
+        messageKind: "card_note",
+        content: "还在对仓库",
+      }),
+    ];
+    expect(assignmentReplies(messages).get("a1")?.map((item) => item.id)).toEqual(["note"]);
+    expect(foldedAssignmentReplyIds(messages).has("note")).toBe(true);
+  });
+
   it("同一张卡片收下同一队员的多条回复", () => {
     const messages = [
       message({ id: "u1", role: "user" }),

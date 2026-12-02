@@ -3242,6 +3242,11 @@ fn is_declination(text: &str) -> bool {
     true
 }
 
+/// 收口时会故意不落消息的正文：空着，或整段都是「不回复」套话。
+pub(crate) fn terminal_text_is_silent(text: &str) -> bool {
+    matches!(classify_card_reply(text), CardReply::Silent)
+}
+
 /// 负责人接中途进展时的正文：空着或「不回复」套话都不展示；「评论：」留在卡片里但不 @；其余才会 @ 回去。
 fn classify_card_reply(text: &str) -> CardReply {
     let trimmed = text.trim();
@@ -3453,7 +3458,7 @@ fn dispatch_mentions(
         let prompt = format!(
             "{}\n\n{}\n\n{}\n{instruction}",
             tr!("你是小队队员，向队长汇报。请根据队长说明完成你负责的部分。"),
-            tr!("只有遇到问题（做不下去、结果不对、缺信息、需要负责人决定），或已经有可以交代的结果而这一轮还要继续时，才用 `multara session reply --text \"…\"` 告诉负责人。正在查、正在跑命令、还在看，都不要发。结束后仍给出最终回答。"),
+            tr!("只有需要负责人知道或做决定时，才用 `multara session reply --text \"…\"` 告诉他：做不下去、结果不对、缺信息，或已经有可以交代的结果而这一轮还要继续。只在卡片里留一句、不叫他，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、还在看，都不要发。结束后仍给出最终回答。"),
             tr!("队长说明：")
         );
         db.execute(

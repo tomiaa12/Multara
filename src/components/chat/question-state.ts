@@ -12,8 +12,8 @@ export type QuestionStateMessage = {
 };
 
 /**
- * 从后往前扫：后面已有用户回复或队长 assignment，提问算已回答；
- * 智能体互问（audience=agent）不占用用户输入框上方的 pending。
+ * 从后往前扫：后面已有用户回复或队长 assignment，提问算已回答。
+ * 问给另一个智能体、但对方没有接，仍然留给用户，并挡住后面的发送。
  */
 export function resolveQuestionStates(
   messages: QuestionStateMessage[],
@@ -40,8 +40,6 @@ export function resolveQuestionStates(
       states.set(message.id, "skipped");
       continue;
     }
-    // 问的是另一个智能体（如队长），等对方 assignment，不塞给用户答
-    if (message.audienceType === "agent") continue;
     if (pendingTaken) continue;
     states.set(message.id, "pending");
     pendingTaken = true;

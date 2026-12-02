@@ -66,7 +66,7 @@ describe("resolveQuestionStates", () => {
     expect(hasAwaitingQuestion(messages)).toBe(false);
   });
 
-  test("does not treat agent-audience questions as user-pending", () => {
+  test("unanswered agent-audience questions wait on the user", () => {
     const messages = [
       msg({
         id: "q",
@@ -75,8 +75,8 @@ describe("resolveQuestionStates", () => {
         audienceType: "agent",
       }),
     ];
-    expect(resolveQuestionStates(messages).has("q")).toBe(false);
-    expect(hasAwaitingQuestion(messages)).toBe(false);
+    expect(resolveQuestionStates(messages).get("q")).toBe("pending");
+    expect(hasAwaitingQuestion(messages)).toBe(true);
   });
 
   test("keeps user-facing questions pending until answered", () => {
