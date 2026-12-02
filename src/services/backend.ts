@@ -118,92 +118,15 @@ import type {
   WebhookDelivery,
 } from "../domain/types";
 import { CLI_CATALOG } from "../domain/cli-catalog";
+import {
+  createShowcase,
+  showcaseDirectory,
+  showcaseFile,
+  showcaseGit,
+  showcaseMessages,
+} from "./showcase-fixture";
 
-const now = new Date().toISOString();
-
-const previewData: BootstrapData = {
-  projects: [
-    { id: "req-login", name: "登录改造", note: "会话过期后重新登录", workspaceCount: 1, createdAt: now, openedAt: now },
-    { id: "req-theme", name: "深色主题", note: "设置页跟随系统切换主题", workspaceCount: 1, createdAt: now, openedAt: now },
-    { id: "req-chat", name: "聊天记录导出", note: "把一次任务的工具调用整理出来", workspaceCount: 1, createdAt: now, openedAt: now },
-    { id: "req-git", name: "Git 审查", note: "提交前先看 diff", workspaceCount: 1, createdAt: now, openedAt: now },
-  ],
-  workspaces: [
-    { id: "ws-login", projectId: "req-login", name: "multara", kind: "git", sourcePath: "~/work/multara", workPath: "~/work/multara/.worktrees/login", branch: "feat/login", isolationMode: "worktree", createdAt: now },
-    { id: "ws-theme", projectId: "req-theme", name: "multara", kind: "git", sourcePath: "~/work/multara", workPath: "~/work/multara/.worktrees/theme", branch: "feat/theme", isolationMode: "worktree", createdAt: now },
-    { id: "ws-chat", projectId: "req-chat", name: "multara", kind: "git", sourcePath: "~/work/multara", workPath: "~/work/multara", branch: "main", isolationMode: "direct", createdAt: now },
-    { id: "ws-git", projectId: "req-git", name: "multara", kind: "folder", sourcePath: "~/work/multara", workPath: "~/work/multara", branch: null, isolationMode: "copy", createdAt: now },
-  ],
-  runtimes: [
-    { id: "cursor", name: "Cursor", provider: "cursor", command: "cursor-agent", args: [], path: "/usr/local/bin/cursor-agent", version: "latest", status: "online", maxConcurrent: 6 },
-    { id: "claude", name: "Claude Code", provider: "claude", command: "claude", args: [], path: null, version: null, status: "not_found", maxConcurrent: 6 },
-    { id: "codex", name: "Codex", provider: "codex", command: "codex", args: [], path: null, version: null, status: "not_found", maxConcurrent: 6 },
-  ],
-  agents: [
-    {
-      id: "miku",
-      name: "Miku",
-      avatar: "/miku-avatar.jpg",
-      description: "",
-      instructions: "",
-      runtimeId: "cursor",
-      model: "auto",
-      maxConcurrentTasks: 3,
-      skillIds: ["security-review"],
-      mcpIds: [],
-      systemKey: "miku",
-      systemInstructions: "你是 Miku，Multara 的默认总管（Miku）。",
-    },
-  ],
-  squads: [
-    {
-      id: "preview-squad",
-      name: "产品开发小队",
-      description: "把需求拆给界面和实现。",
-      instructions: "优先确认范围，再分给对应智能体。",
-      leaderAgentId: "miku",
-      memberAgentIds: ["miku"],
-    },
-  ],
-  sessions: [
-    { id: "welcome", projectId: null, title: "开始使用 Multara", targetType: "agent", targetId: "miku", createdAt: now, updatedAt: now },
-  ],
-  tasks: [],
-  resources: [
-    { id: "figma-to-code", kind: "skill", owner: "cursor", scope: "global", sourceLabel: "Cursor", name: "figma-to-code", description: "从设计稿实现界面。对照 Figma 节点、现有组件和设计 token，把页面还原成可维护的代码，并检查间距、颜色和交互状态是否对齐。", sourcePath: "~/.cursor/skills/figma-to-code", enabled: true, updatedAt: now, transport: "", summary: "", needsAuth: false, configStatus: "" },
-    { id: "browser-test", kind: "skill", owner: "cursor", scope: "global", sourceLabel: "Cursor", name: "browser-test", description: "浏览器回归测试", sourcePath: "~/.cursor/skills/browser-test", enabled: true, updatedAt: now, transport: "", summary: "", needsAuth: false, configStatus: "" },
-    { id: "security-review", kind: "skill", owner: "multara", scope: "global", sourceLabel: "Multara", name: "security-review", description: "代码安全审查", sourcePath: "~/.multara/skills/security-review", enabled: true, updatedAt: now, transport: "", summary: "", needsAuth: false, configStatus: "" },
-    { id: "figma", kind: "mcp", owner: "cursor", scope: "global", sourceLabel: "Cursor", name: "figma", description: "https://mcp.figma.com/mcp", sourcePath: "~/.cursor/mcp.json", enabled: true, updatedAt: now, transport: "http", summary: "https://mcp.figma.com/mcp", needsAuth: true, configStatus: "needs_auth" },
-    { id: "browser", kind: "mcp", owner: "cursor", scope: "global", sourceLabel: "Cursor", name: "browser", description: "npx @playwright/mcp", sourcePath: "~/.cursor/mcp.json", enabled: true, updatedAt: now, transport: "stdio", summary: "npx @playwright/mcp", needsAuth: false, configStatus: "ready" },
-    { id: "project-files", kind: "mcp", owner: "multara", scope: "global", sourceLabel: "Multara", name: "project-files", description: "npx @modelcontextprotocol/server-filesystem", sourcePath: "~/.multara/mcp.json", enabled: true, updatedAt: now, transport: "stdio", summary: "npx @modelcontextprotocol/server-filesystem", needsAuth: false, configStatus: "ready" },
-  ],
-  stats: { running: 0, queued: 0, completedToday: 0, failedToday: 0 },
-  automations: [],
-  inbox: [],
-  settings: {
-    language: "system",
-    theme: "dark",
-    fileIconTheme: "material-icon-theme",
-    gitExecutable: "git",
-    isolationRoot: "~/.multara",
-    autoUpdate: "true",
-    runTimeoutMinutes: "0",
-    webhookPort: "43127",
-    stickyScroll: "true",
-    wordWrap: "false",
-    autoSaveOnFocusLoss: "false",
-    branchPrefix: "feat",
-    branchPrompt: "",
-    commitPrompt: "",
-    branchGenMode: "agent",
-    branchAgentId: "",
-    commitGenMode: "agent",
-    commitAgentId: "",
-    genApiUrl: "",
-    genApiModel: "",
-    genApiKey: "",
-  },
-};
+const previewData: BootstrapData = createShowcase();
 
 export async function bootstrap(): Promise<BootstrapData> {
   if (!hasBackend()) return structuredClone(previewData);
@@ -1053,39 +976,7 @@ export async function planAction(input: PlanActionInput): Promise<PlanActionResu
 }
 
 export async function listChatMessages(sessionId: string): Promise<ChatMessage[]> {
-  if (!hasBackend()) {
-    if (sessionId !== "welcome") return [];
-    return [
-      {
-        id: "welcome-opening",
-        sessionId: "welcome",
-        role: "assistant",
-        content: [
-          "你好，欢迎来到 Multara。这里是人和 AI 智能体通过任务一起把事情做完的工作区。",
-          "",
-          "我是 Miku，这里的总管。我负责把事情理清楚、找到合适的智能体接手，也是你随时可以开口的第一站。",
-          "",
-          "接下来是这样：你说一个目标，我把它变成一个任务，交给合适的智能体开始跑，你能看着它推进。",
-          "",
-          "从下面选一个开始，或者直接告诉我你现在想做成什么。",
-        ].join("\n"),
-        runId: null,
-        agentId: "miku",
-        audienceType: "user",
-        failureReason: null,
-        elapsedMs: null,
-        messageKind: "message",
-        quickActions: [
-          { label: "理清当前目标", prompt: "把我们手头的目标整理成一组任务，指派给我自己。先给出预览，等我确认后再创建。", primary: true },
-          { label: "帮我做一件小事", prompt: "从我现在说的事情里挑一件你能马上做的，建成任务并开始。先给我看任务标题和交付物。", primary: false },
-          { label: "每天进度摘要", prompt: "建一个每天早上的工作摘要自动化。先预览默认时间，等我确认后再创建。", primary: false },
-        ],
-        timeline: [],
-        attachments: [],
-        createdAt: now,
-      },
-    ];
-  }
+  if (!hasBackend()) return structuredClone(showcaseMessages(sessionId));
   return invoke<ChatMessage[]>("list_chat_messages", { sessionId });
 }
 
@@ -1993,7 +1884,7 @@ export async function listWorkspaceDirectory(
   workspaceId: string,
   path?: string,
 ): Promise<FileEntry[]> {
-  if (!hasBackend()) return [];
+  if (!hasBackend()) return showcaseDirectory(workspaceId, path);
   return invoke<FileEntry[]>("list_workspace_directory", { workspaceId, path: path || null });
 }
 
@@ -2003,7 +1894,11 @@ const FILE_MISSING_PREFIX = "NOT_FOUND:";
 export class FileMissingError extends Error {}
 
 export async function readWorkspaceFile(workspaceId: string, path: string): Promise<FileContent> {
-  if (!hasBackend()) throw new Error("浏览器预览不能读取本机文件");
+  if (!hasBackend()) {
+    const file = showcaseFile(workspaceId, path);
+    if (!file) throw new Error("浏览器预览不能读取本机文件");
+    return file;
+  }
   return invoke<FileContent>("read_workspace_file", { workspaceId, path }).catch((cause) => {
     const message = cause instanceof Error ? cause.message : String(cause);
     if (!message.startsWith(FILE_MISSING_PREFIX)) throw cause;
@@ -2069,7 +1964,7 @@ export async function revealWorkspacePath(workspaceId: string, path?: string): P
 }
 
 export async function listProjectGitStatus(projectId: string): Promise<GitRepositoryStatus[]> {
-  if (!hasBackend()) return [];
+  if (!hasBackend()) return showcaseGit(projectId);
   return invoke<GitRepositoryStatus[]>("list_project_git_status", { projectId });
 }
 

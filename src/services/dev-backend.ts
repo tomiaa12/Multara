@@ -48,6 +48,7 @@ export function hasBackend(): boolean {
 export async function connectDevBackend(timeoutMs?: number): Promise<boolean> {
   if (inTauri() || isWebClient()) return true;
   if (!import.meta.env.DEV || import.meta.env.MODE === "test") return false;
+  if ((import.meta.env as ImportMeta["env"] & { MULTARA_MOCK?: boolean }).MULTARA_MOCK === true) return false;
   const expectBridge =
     (import.meta.env as ImportMeta["env"] & { MULTARA_BROWSER_DEV?: boolean }).MULTARA_BROWSER_DEV === true;
   const budget = timeoutMs ?? (expectBridge ? 180_000 : 2_500);

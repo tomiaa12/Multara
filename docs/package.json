@@ -1,0 +1,14 @@
+{
+  "name": "@multara/docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev --port 5180",
+    "build": "vitepress build",
+    "preview": "vitepress preview --port 5180"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.4",
+    "vue": "^3.5.42"
+  }
+}

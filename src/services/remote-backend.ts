@@ -1,4 +1,4 @@
-import { invoke } from "./dev-backend";
+import { invoke, hasBackend } from "./dev-backend";
 import { remoteInvoke } from "./remote-invoke";
 import type {
   RemoteApproval,
@@ -54,7 +54,31 @@ export const setWebHttps = (https: boolean) => invoke<RemoteWebStatus>("remote_w
 
 // ---------- 控制端（本机） ----------
 
-export const listHosts = () => invoke<RemoteHost[]>("remote_hosts_list");
+const previewHosts: RemoteHost[] = [
+  {
+    id: "host-lin",
+    name: "林澄的电脑",
+    address: "10.36.0.18",
+    port: 8787,
+    fingerprint: "a1b2c3d4e5f67890",
+    createdAt: "2026-12-02T10:00:00.000Z",
+    lastConnectedAt: "2026-12-02T14:20:00.000Z",
+    status: { hostId: "host-lin", state: "online" },
+  },
+  {
+    id: "host-studio",
+    name: "工作室主机",
+    address: "100.84.12.6",
+    port: 8787,
+    fingerprint: "1122334455667788",
+    createdAt: "2026-11-20T08:00:00.000Z",
+    lastConnectedAt: "2026-12-01T09:00:00.000Z",
+    status: { hostId: "host-studio", state: "offline" },
+  },
+];
+
+export const listHosts = () =>
+  hasBackend() ? invoke<RemoteHost[]>("remote_hosts_list") : Promise.resolve(previewHosts);
 export const localFingerprint = () => invoke<string>("remote_identity");
 export const pairHost = (input: { address: string; port: number; code: string; fingerprint: string; deviceName: string }) =>
   invoke<RemoteHost>("remote_host_pair", input);

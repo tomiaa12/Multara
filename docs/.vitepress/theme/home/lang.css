@@ -1,0 +1,49 @@
+.lang-switch {
+  position: relative;
+}
+
+.lang-switch > button {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--home-line, var(--vp-c-divider));
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lang-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  min-width: 148px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--home-line, var(--vp-c-divider));
+  border-radius: 12px;
+  background: #141416;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 35%);
+}
+
+.lang-menu button {
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #ececee;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lang-menu button.on,
+.lang-menu button:hover {
+  background: rgb(255 255 255 / 8%);
+}

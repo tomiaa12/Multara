@@ -2,6 +2,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { onAppEvent } from "../dev/dev-events";
 import { t } from "../i18n";
 import { hasBackend, invoke } from "./dev-backend";
+import { showcaseDirectory } from "./showcase-fixture";
 import { hasLiveEvents } from "./runtime-env";
 
 function requireBackend(actionKey: string): void {
@@ -74,7 +75,17 @@ export const TRASH_FAILED_PREFIX = "TRASH_FAILED:";
 export const TARGET_EXISTS_PREFIX = "EXISTS:";
 
 export async function listDirectory(workspaceId: string, path?: string): Promise<ExplorerEntry[]> {
-  if (!hasBackend()) return [];
+  if (!hasBackend()) {
+    return showcaseDirectory(workspaceId, path).map((entry) => ({
+      name: entry.name,
+      path: entry.path,
+      isDirectory: entry.isDirectory,
+      depth: entry.depth,
+      mtime: Date.now(),
+      size: entry.isDirectory ? 0 : 1,
+      readonly: false,
+    }));
+  }
   return invoke<ExplorerEntry[]>("explorer_list_directory", { workspaceId, path: path || null });
 }
 

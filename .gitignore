@@ -1,7 +1,7 @@
 node_modules/
 .pnpm-store/
 design-system/
-docs/
+docs-文档/
 prototype/
 dist/
 screenshots/responsive/
@@ -25,3 +25,6 @@ src-tauri/codeoss/
 .cursor/mcp.json.*
 .cursor/*.json.bak
 screenshots/wb-tmp/*
+
+docs/.vitepress/dist
+docs/.vitepress/cache

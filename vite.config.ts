@@ -29,6 +29,7 @@ function vendorChunk(id: string) {
 }
 
 const browserDev = process.env.MULTARA_BROWSER_DEV === "1";
+const mockDev = process.env.MULTARA_MOCK === "1";
 
 export default defineConfig({
   // 生产包里 Monaco worker 若写成 /assets/*.js，自定义协议的 WebView 会加载失败，语法颜色和 diff 都不会出来。
@@ -36,6 +37,7 @@ export default defineConfig({
   plugins: [vue(), e2eVitePlugin(), devInvokeVitePlugin()],
   define: {
     "import.meta.env.MULTARA_BROWSER_DEV": JSON.stringify(browserDev),
+    "import.meta.env.MULTARA_MOCK": JSON.stringify(mockDev),
   },
   clearScreen: false,
   server: {

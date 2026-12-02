@@ -1,0 +1,28 @@
+:root {
+  --vp-c-brand-1: #3ecf8e;
+  --vp-c-brand-2: #16a34a;
+  --vp-c-brand-3: #15803d;
+  --vp-c-brand-soft: rgb(22 163 74 / 16%);
+}
+
+.vp-doc img {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+}
+
+.vp-doc .shot-slot {
+  display: grid;
+  place-items: center;
+  min-height: 280px;
+  margin: 28px 0;
+  padding: 24px;
+  border: 1px dashed var(--vp-c-divider);
+  border-radius: 16px;
+  background:
+    linear-gradient(180deg, rgb(22 163 74 / 8%), transparent 42%),
+    var(--vp-c-bg-soft);
+  color: var(--vp-c-text-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  text-align: center;
+}

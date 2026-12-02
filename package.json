@@ -8,6 +8,9 @@
     "dev": "node scripts/dev.mjs",
     "dev:vite": "vite",
     "dev:web": "vite",
+    "dev:mock": "node scripts/dev-mock.mjs",
+    "shots:docs": "node scripts/capture-docs-shots.mjs",
+    "demo:docs": "node scripts/capture-docs-demo.mjs",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "node scripts/with-cargo.mjs",
@@ -21,7 +24,10 @@
     "test:watch": "vitest",
     "test:e2e:smoke": "node scripts/e2e-smoke.mjs",
     "reset": "node scripts/reset-app.mjs",
-    "screenshots": "node scripts/capture-readme-screenshots.mjs"
+    "screenshots": "node scripts/capture-readme-screenshots.mjs",
+    "docs:dev": "pnpm --filter @multara/docs dev",
+    "docs:build": "pnpm --filter @multara/docs build",
+    "docs:preview": "pnpm --filter @multara/docs preview"
   },
   "dependencies": {
     "@dicebear/collection": "^9.4.2",
