@@ -124,8 +124,26 @@ pub enum ReplyDelivery {
     Comment,
 }
 
+fn text_mentions_agent(text: &str, agent_id: &str, agent_name: &str) -> bool {
+    if text.contains(&format!("mention://agent/{agent_id}")) {
+        return true;
+    }
+    let name = agent_name.trim();
+    if name.is_empty() {
+        return false;
+    }
+    text.lines().any(|line| {
+        let line = line.trim_start();
+        line.strip_prefix('@')
+            .is_some_and(|rest| rest.starts_with(name))
+            || line
+                .strip_prefix("[@")
+                .is_some_and(|rest| rest.starts_with(name))
+    })
+}
+
 /// 运行中的成员写一条中途进展。
-/// `Notify` 交给负责人并让他决定要不要接话；`Outside` 直接写给用户；`Comment` 只留在卡片里。
+/// `Notify` 在正文 @ 了对方时才叫起对方；`Outside` 直接写给用户；`Comment` 只留在卡片里。
 pub fn reply(
     db: &Connection,
     run_id: &str,
@@ -208,6 +226,16 @@ pub fn reply(
     let (leader_run_id, leader_agent_id, enqueued) = if delivery != ReplyDelivery::Notify {
         (None, None, false)
     } else if let Some((leader_id, _)) = parent {
+        let leader_name: String = db
+            .query_row(
+                "SELECT name FROM agents WHERE id=?1",
+                [&leader_id],
+                |row| row.get(0),
+            )
+            .unwrap_or_default();
+        if !text_mentions_agent(&text, &leader_id, &leader_name) {
+            (None, None, false)
+        } else {
         let queued: Option<String> = db
             .query_row(
                 "SELECT id FROM agent_runs
@@ -222,7 +250,7 @@ pub fn reply(
             (Some(existing), Some(leader_id), false)
         } else {
             let assignment = tr!(
-                "你 @ 的成员发来一条中间进展（他还在运行，完成后还会再回你）：\n\n{text}\n\n默认不要回复：正文留空，一个字都不要写。不要写 @对方，也不要写「无补充」「本轮不回复」。这里出现 @ 会再发一条消息给他，把他重新触发起来。\n\n只有要他改做法或补信息时才写正文，界面会替你 @ 他。只在卡片里留一句、不触发对方，用「评论：」开头，正文里不要写 @。要给用户的总结，调用 `multara session reply --outside --text \"...\"`，自己的正文留空。不要自己接手他的部分，也不要因为这条进展重新派活。",
+                "这是同一张卡片里的下一条消息。对方 @ 了你：\n\n{text}\n\n要对方继续，另起一段 @ 对方，把要做的事写在这一段里。不 @ 就不会再叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。要给用户的话，调用 `multara session reply --outside --text \"...\"`，自己的正文留空。",
                 text = text
             );
             let id = run::enqueue(
@@ -240,6 +268,7 @@ pub fn reply(
                 },
             )?;
             (Some(id), Some(leader_id), true)
+        }
         }
     } else {
         (None, None, false)
@@ -337,7 +366,7 @@ mod tests {
         let result = super::reply(
             &db,
             "child",
-            "已提交，还在等",
+            "@Lead 已提交，还在等",
             "2026-01-01T00:00:01+00:00",
             ReplyDelivery::Notify,
         )
@@ -367,9 +396,9 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert!(assignment.contains("已提交，还在等"));
-        assert!(assignment.contains("默认不要回复"));
-        assert!(assignment.contains("不要写 @对方"));
+        assert!(assignment.contains("@Lead 已提交，还在等"));
+        assert!(assignment.contains("同一张卡片"));
+        assert!(assignment.contains("不 @ 就不会再叫起对方"));
         let parent_run: String = db
             .query_row(
                 "SELECT parent_run_id FROM agent_runs WHERE id=?1",
@@ -393,7 +422,7 @@ mod tests {
         let result = super::reply(
             &db,
             "child",
-            "又有进展",
+            "@Lead 又有进展",
             "2026-01-01T00:00:02+00:00",
             ReplyDelivery::Notify,
         )
@@ -423,7 +452,7 @@ mod tests {
         let result = super::reply(
             &db,
             "child",
-            "本会话的进展",
+            "@Lead 本会话的进展",
             "2026-01-01T00:00:03+00:00",
             ReplyDelivery::Notify,
         )

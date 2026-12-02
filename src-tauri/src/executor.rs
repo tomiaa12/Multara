@@ -2587,13 +2587,6 @@ fn finish(
                 member_runs = created;
             }
         }
-        if status == "completed" || status == "failed" {
-            if let Ok(Some(resume)) =
-                resume_leader_after_members(&db, &run.id, &completed_at.to_rfc3339())
-            {
-                member_runs.push(resume);
-            }
-        }
         if let Some(automation_run_id) = run.session_id.strip_prefix("automation-run:") {
             let active: u32 = db
                 .query_row(
@@ -2967,135 +2960,6 @@ fn place_reply_before_assignments(
     );
 }
 
-/// 被 @ 的成员全部回复后，再唤起派活的人：把成员回复原文交给他，由他简短收尾或决定下一步。
-/// 小队会话保持原有行为，不在这里接管。
-fn resume_leader_after_members(
-    db: &rusqlite::Connection,
-    member_run_id: &str,
-    now: &str,
-) -> Result<Option<(String, String)>, String> {
-    let parent: Option<(String, String, String, Option<String>)> = db
-        .query_row(
-            "SELECT p.id, p.agent_id, p.session_id, p.parent_run_id
-             FROM agent_runs c JOIN agent_runs p ON p.id = c.parent_run_id
-             WHERE c.id = ?1",
-            [member_run_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )
-        .ok();
-    let Some((parent_run_id, leader_id, session_id, grandparent)) = parent else {
-        return Ok(None);
-    };
-    // 这轮是负责人回到卡片里接话，不是队员交作业，不要再唤起一次。
-    let commenting: bool = db
-        .query_row(
-            "SELECT c.agent_id = gp.agent_id
-             FROM agent_runs c
-             JOIN agent_runs p ON p.id = c.parent_run_id
-             JOIN agent_runs gp ON gp.id = p.parent_run_id
-             WHERE c.id = ?1",
-            [member_run_id],
-            |row| row.get(0),
-        )
-        .unwrap_or(false);
-    if commenting {
-        return Ok(None);
-    }
-    // 兄弟里还有没跑完的，或者兄弟自己派出去的人还没回，就先不收尾。
-    let unfinished: u32 = db
-        .query_row(
-            "SELECT COUNT(*) FROM agent_runs c
-             WHERE c.parent_run_id = ?1
-               AND (c.status IN ('queued', 'running')
-                    OR EXISTS (SELECT 1 FROM agent_runs g
-                               WHERE g.parent_run_id = c.id AND g.status IN ('queued', 'running')))",
-            [&parent_run_id],
-            |row| row.get(0),
-        )
-        .map_err(|error| error.to_string())?;
-    if unfinished > 0 {
-        return Ok(None);
-    }
-    let mut statement = db
-        .prepare(
-            "SELECT a.name, m.content
-             FROM agent_runs c
-             JOIN agents a ON a.id = c.agent_id
-             JOIN messages m ON m.id = 'run:' || c.id
-             WHERE c.parent_run_id = ?1
-             ORDER BY c.created_at, c.rowid",
-        )
-        .map_err(|error| error.to_string())?;
-    let replies = statement
-        .query_map([&parent_run_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(|error| error.to_string())?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|error| error.to_string())?;
-    if replies.is_empty() {
-        return Ok(None);
-    }
-    let joined = replies
-        .iter()
-        .map(|(name, content)| {
-            let text: String = content.trim().chars().take(8_000).collect();
-            format!("[{name}]\n{text}")
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    // 本轮对话里文件被改动/新建的清单，收尾时让负责人一并列出。
-    let files: Vec<String> = db
-        .query_row(
-            "SELECT t.user_message_id FROM agent_runs r JOIN agent_turns t ON t.id = r.turn_id
-             WHERE r.id = ?1",
-            [&parent_run_id],
-            |row| row.get::<_, String>(0),
-        )
-        .ok()
-        .map(|message_id| changed_snapshot_files(db, &message_id))
-        .unwrap_or_default();
-    let files_block = if files.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "{}\n{}",
-            tr!("系统检测到的产出文件："),
-            files
-                .iter()
-                .map(|file| format!("- {file}"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        )
-    };
-    let assignment = if files.is_empty() {
-        tr!(
-            "你刚才 @ 的成员已经回复，回复原文如下：\n\n{replies}\n\n你是负责人，先对照你最初的要求检查成果。不满足就在回答里另起一段继续 @ 他，写清楚还差什么，不要自己动手改。",
-            replies = joined,
-        )
-    } else {
-        tr!(
-            "你刚才 @ 的成员已经回复，回复原文如下：\n\n{replies}\n\n{files}\n\n你是负责人，先对照你最初的要求检查成果。不满足就在回答里另起一段继续 @ 他，写清楚还差什么，不要自己动手改。满足了就用列表列出所有产出文件（每行一个文件名）。",
-            replies = joined,
-            files = files_block,
-        )
-    };
-    let id = crate::ops::run::enqueue(
-        db,
-        crate::ops::run::Enqueue {
-            session_id: &session_id,
-            turn_id: None,
-            agent_id: &leader_id,
-            // 收尾的人若自己也是被 @ 的成员，他的收尾仍算在他上级名下。
-            parent_run_id: grandparent.as_deref(),
-            assignment: &assignment,
-            status: "queued",
-            now,
-            mode: crate::models::RunMode::Auto,
-        },
-    )?;
-    Ok(Some((id, leader_id)))
-}
 
 /// 回答里以 `@成员` 开头的段落即派活（对齐 multica 的 @mention）：
 /// 去掉 @ 后的指令，连同紧跟着的清单或多段说明，在同一会话里唤起被 @ 的智能体。
@@ -3305,7 +3169,15 @@ fn dispatch_mentions(
             },
         )
         .map_err(|error| error.to_string())?;
-    // 成员也能继续 @ 别人；沿派活链往上最多三层，且不会 @ 回链上已有的人。
+    // 成员也能继续 @ 别人。卡片的对方（直接上级）可以被 @ 回来；再往上的人不许跳卡。
+    let counterpart: Option<String> = parent_run_id.as_deref().and_then(|id| {
+        db.query_row(
+            "SELECT agent_id FROM agent_runs WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .ok()
+    });
     let mut ancestors: Vec<String> = vec![leader_id.clone()];
     let mut cursor = parent_run_id.clone();
     while let Some(id) = cursor {
@@ -3345,7 +3217,12 @@ fn dispatch_mentions(
         .map_err(|error| error.to_string())?
         .collect::<rusqlite::Result<Vec<(String, String)>>>()
         .map_err(|error| error.to_string())?;
-    agents.retain(|(id, _)| !ancestors.contains(id));
+    agents.retain(|(id, _)| {
+        if id == &leader_id {
+            return false;
+        }
+        counterpart.as_ref().is_some_and(|other| other == id) || !ancestors.contains(id)
+    });
     // 名字长的优先，避免「前端」吃掉「前端队长」。
     agents.sort_by_key(|(_, name)| std::cmp::Reverse(name.chars().count()));
     let link =
@@ -3455,12 +3332,19 @@ fn dispatch_mentions(
             )
             .map_err(|error| error.to_string())?;
         let id = uuid::Uuid::new_v4().to_string();
-        let prompt = format!(
-            "{}\n\n{}\n\n{}\n{instruction}",
-            tr!("你是小队队员，向队长汇报。请根据队长说明完成你负责的部分。"),
-            tr!("只有需要负责人知道或做决定时，才用 `multara session reply --text \"…\"` 告诉他：做不下去、结果不对、缺信息，或已经有可以交代的结果而这一轮还要继续。只在卡片里留一句、不叫他，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、还在看，都不要发。结束后仍给出最终回答。"),
-            tr!("队长说明：")
-        );
+        let prompt = if counterpart.as_ref() == Some(member_id) {
+            tr!(
+                "这是同一张卡片里的下一条消息。对方 @ 了你：\n\n{instruction}\n\n要对方继续，另起一段 @ 对方，把要做的事写在这一段里。不 @ 就不会再叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。要给用户的话，调用 `multara session reply --outside --text \"...\"`。",
+                instruction = instruction
+            )
+        } else {
+            format!(
+                "{}\n\n{}\n\n{}\n{instruction}",
+                tr!("你在这张卡片里接手这件事。按下面的要求做，把结果写在回复里。"),
+                tr!("这张卡片是你和对方的一段对话。要对方继续，另起一段 @ 对方，把要做的事写在这一段里；不 @ 就不会叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、还在看，都不要发。"),
+                tr!("对方的要求："),
+            )
+        };
         db.execute(
             "INSERT INTO agent_runs
              (id, session_id, turn_id, agent_id, runtime_id, parent_run_id, assignment, status, created_at, mode)
@@ -5971,30 +5855,39 @@ mod tests {
         )
         .unwrap();
         db.execute("INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?1, 's', 'assistant', '已找到账号', ?2)", params![format!("run:{first}"), now]).unwrap();
-        assert!(super::resume_leader_after_members(&db, first, now)
-            .unwrap()
-            .is_none());
         let second = &created[1].0;
         db.execute(
-            "UPDATE agent_runs SET status='failed' WHERE id=?1",
+            "UPDATE agent_runs SET status='completed' WHERE id=?1",
             [second],
         )
         .unwrap();
-        db.execute("INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?1, 's', 'assistant', '日志查询失败', ?2)", params![format!("run:{second}"), now]).unwrap();
-        let (summary_id, owner_id) = super::resume_leader_after_members(&db, second, now)
-            .unwrap()
-            .unwrap();
-        assert_eq!(owner_id, "lead");
-        let summary: String = db
+        db.execute("INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?1, 's', 'assistant', '下一步应查前端', ?2)", params![format!("run:{second}"), now]).unwrap();
+        let lead_runs: i64 = db
             .query_row(
-                "SELECT assignment FROM agent_runs WHERE id=?1",
-                [&summary_id],
+                "SELECT COUNT(*) FROM agent_runs WHERE agent_id='lead' AND id != 'r'",
+                [],
                 |r| r.get(0),
             )
             .unwrap();
-        assert!(summary.contains("已找到账号"));
-        assert!(summary.contains("日志查询失败"));
-        assert!(crate::runtime_brief::session_is_lead(&db, "s", &owner_id, false).unwrap());
+        assert_eq!(lead_runs, 0);
+        let woken = super::dispatch_mentions(
+            &db,
+            second,
+            "下一步应查前端。\n\n[@负责人](mention://agent/lead) 接着查前端为什么没带上 session。",
+            now,
+        )
+        .unwrap();
+        assert_eq!(woken.len(), 1);
+        assert_eq!(woken[0].1, "lead");
+        let summary: String = db
+            .query_row(
+                "SELECT assignment FROM agent_runs WHERE id=?1",
+                [&woken[0].0],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(summary.contains("接着查前端"));
+        assert!(summary.contains("不 @ 就不会再叫起对方"));
     }
 
     #[test]
