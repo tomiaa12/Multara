@@ -4748,6 +4748,9 @@ button.read-row-line.is-clickable:hover .read-row-text {
   height: auto;
   margin: auto;
 }
+.mermaid-preview svg text {
+  fill: var(--color-text-strong);
+}
 .html-preview {
   display: inline-block;
   max-width: 100%;

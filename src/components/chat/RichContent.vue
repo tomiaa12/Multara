@@ -284,7 +284,13 @@ async function enhanceBlocks() {
         const mermaid = (await import("mermaid")).default;
         // 图表按渲染时的界面主题出图；已渲染的 SVG 不会随主题切换重绘
         const light = document.documentElement.dataset.theme === "light";
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: light ? "default" : "dark" });
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme: light ? "default" : "dark",
+          // 默认用 foreignObject 写节点文字，净化 SVG 时会被去掉，图上就只剩空框。
+          htmlLabels: false,
+        });
         const { svg } = await mermaid.render(`mermaid-${crypto.randomUUID()}`, code.textContent ?? "");
         block.outerHTML = `<div class="mermaid-preview vs-scroll">${DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } })}</div>`;
       } catch {
