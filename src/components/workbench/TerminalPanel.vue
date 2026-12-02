@@ -1391,7 +1391,19 @@ function onWindowResize() {
   scheduleFit(false);
 }
 
+let bodyWidth = 0;
+let bodyHeight = 0;
+const bodyObserver = new ResizeObserver(() => {
+  const element = body.value;
+  if (!element) return;
+  if (element.clientWidth === bodyWidth && element.clientHeight === bodyHeight) return;
+  bodyWidth = element.clientWidth;
+  bodyHeight = element.clientHeight;
+  scheduleFit(false);
+});
+
 onMounted(() => {
+  if (body.value) bodyObserver.observe(body.value);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   window.addEventListener("resize", onWindowResize);
   window.addEventListener("pointerup", onWindowPointerUp);
@@ -1405,6 +1417,7 @@ onActivated(() => {
 
 onBeforeUnmount(() => {
   themeObserver.disconnect();
+  bodyObserver?.disconnect();
   window.removeEventListener("resize", onWindowResize);
   window.removeEventListener("pointerup", onWindowPointerUp);
   for (const timer of publishTimers.values()) window.clearTimeout(timer);
