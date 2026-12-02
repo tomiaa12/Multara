@@ -1,3 +1,4 @@
+import { invoke } from "./dev-backend";
 import { remoteInvoke } from "./remote-invoke";
 import { readStorage, writeStorage } from "../utils/safe-storage";
 
@@ -17,7 +18,58 @@ export function loadLocalProfile(): LocalProfile {
 }
 
 export function saveLocalProfile(profile: LocalProfile) {
-  writeStorage(KEY, JSON.stringify({ name: profile.name.trim(), avatar: profile.avatar }));
+  const next = { name: profile.name.trim(), avatar: profile.avatar };
+  writeStorage(KEY, JSON.stringify(next));
+  void invoke("remote_publish_profile", next).catch(() => undefined);
+}
+
+export function publishLocalProfile() {
+  const profile = loadLocalProfile();
+  return invoke("remote_publish_profile", profile).catch(() => undefined);
+}
+
+export type HostFace = { name: string; avatar: string; revision: string };
+
+const FACES = "multara.remote-host-faces";
+
+function readFaces(): Record<string, HostFace> {
+  const raw = readStorage(FACES);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as Record<string, Partial<HostFace>>;
+    return Object.fromEntries(
+      Object.entries(parsed).flatMap(([id, face]) => {
+        if (!face || typeof face.revision !== "string") return [];
+        return [[id, { name: String(face.name ?? ""), avatar: String(face.avatar ?? ""), revision: face.revision }]];
+      }),
+    );
+  } catch {
+    return {};
+  }
+}
+
+export function cachedHostFace(hostId: string): HostFace | null {
+  return readFaces()[hostId] ?? null;
+}
+
+/** 对方头像没变时主机不回传图片，沿用本地缓存。 */
+export async function refreshHostFace(hostId: string): Promise<HostFace | null> {
+  const cached = cachedHostFace(hostId);
+  const next = await remoteInvoke<{ name?: string; avatar?: string; revision?: string }>(hostId, "remote.host_profile", {
+    revision: cached?.revision ?? "",
+  });
+  const revision = String(next.revision ?? "");
+  if (!revision) return cached;
+  if (cached && cached.revision === revision) return cached;
+  const face: HostFace = {
+    name: String(next.name ?? cached?.name ?? ""),
+    avatar: next.avatar !== undefined ? String(next.avatar) : (cached?.avatar ?? ""),
+    revision,
+  };
+  const all = readFaces();
+  all[hostId] = face;
+  writeStorage(FACES, JSON.stringify(all));
+  return face;
 }
 
 /** 把本机头像和名称交给已连接的主机，只更新设备行，不触碰角色。 */

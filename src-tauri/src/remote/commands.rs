@@ -383,6 +383,16 @@ pub struct HostView {
 }
 
 #[tauri::command]
+pub async fn remote_publish_profile(name: String, avatar: String, app: AppHandle) -> Result<(), String> {
+    off_main(app, move |app| {
+        let state = app.state::<AppState>();
+        let db = state.lock_db()?;
+        store::publish_host_face(&db, &name, &avatar)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn remote_hosts_list(app: AppHandle) -> Result<Vec<HostView>, String> {
     off_main(app, |app| {
         let statuses = client::statuses();

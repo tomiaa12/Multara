@@ -1,11 +1,20 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { Monitor, Pencil, Plus, Server } from "@lucide/vue";
+import { computed, onMounted, ref } from "vue";
+import { Pencil, Plus } from "@lucide/vue";
 import AgentAvatar from "../AgentAvatar.vue";
 import AvatarPicker from "../AvatarPicker.vue";
 import { t } from "../../i18n";
 import { switchHost } from "../../services/remote-target";
-import { loadLocalProfile, pushLocalProfile, saveLocalProfile, type LocalProfile } from "../../services/remote-profile";
+import {
+  cachedHostFace,
+  loadLocalProfile,
+  publishLocalProfile,
+  pushLocalProfile,
+  refreshHostFace,
+  saveLocalProfile,
+  type HostFace,
+  type LocalProfile,
+} from "../../services/remote-profile";
 import { useRemoteStore } from "../../stores/remote";
 import RemoteAddHostDialog from "../../views/remote/RemoteAddHostDialog.vue";
 import { connStateLabel } from "./remote-labels";
@@ -18,12 +27,59 @@ const editing = ref(false);
 const adding = ref(false);
 const draft = ref<LocalProfile>({ name: "", avatar: "" });
 const profile = ref<LocalProfile>(loadLocalProfile());
+const faces = ref<Record<string, HostFace>>({});
 
-const selfName = computed(() => profile.value.name || t("remote.host.local"));
+function hydrateFaces() {
+  const next = { ...faces.value };
+  for (const host of remote.hosts) {
+    const face = cachedHostFace(host.id);
+    if (face) next[host.id] = face;
+  }
+  faces.value = next;
+}
+
+hydrateFaces();
+
+onMounted(() => {
+  void publishLocalProfile();
+});
+
+const selfName = computed(() => profile.value.name.trim());
+
+function hostState(host: { status?: { state?: string } | null }) {
+  return host.status?.state || "offline";
+}
+
+function faceOf(hostId: string) {
+  return faces.value[hostId];
+}
+
+function hostNote(host: { id: string; name: string }) {
+  const name = faceOf(host.id)?.name.trim() ?? "";
+  return name && name !== host.name.trim() ? name : "";
+}
+
+async function refreshFaces() {
+  await remote.loadHosts();
+  const next = { ...faces.value };
+  await Promise.all(
+    remote.hosts
+      .filter((host) => host.status?.state === "online")
+      .map(async (host) => {
+        const face = await refreshHostFace(host.id).catch(() => null);
+        if (face) next[host.id] = face;
+      }),
+  );
+  faces.value = next;
+}
 
 function open(event: MouseEvent) {
   profile.value = loadLocalProfile();
-  void remote.loadHosts();
+  for (const host of remote.hosts) {
+    const cached = cachedHostFace(host.id);
+    if (cached) faces.value = { ...faces.value, [host.id]: cached };
+  }
+  void refreshFaces();
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
   menu.value = { x: rect.left, y: rect.top };
 }
@@ -34,7 +90,6 @@ function closeMenu() {
 
 function editSelf() {
   draft.value = { ...loadLocalProfile() };
-  if (!draft.value.name) draft.value.name = t("remote.host.local");
   editing.value = true;
 }
 
@@ -59,25 +114,26 @@ function pick(id: string | null) {
 </script>
 
 <template>
-  <UiTooltip placement="right" :content="t('remote.host.local')">
+  <UiTooltip placement="right" :content="selfName" :disabled="!selfName">
     <button type="button" class="nav-item" :class="{ 'router-link-active': remote.isRemote }" @click="open">
-      <Monitor :size="16" />
-      <span class="nav-item-label">{{ t("remote.host.local") }}</span>
+      <AgentAvatar :value="profile.avatar" :name="selfName" :size="16" />
+      <span class="nav-item-label">{{ selfName }}</span>
     </button>
   </UiTooltip>
   <Teleport to="body">
   <div v-if="menu" class="remote-self-menu" :style="{ left: `${menu.x}px`, top: `${menu.y}px` }" @mousedown.stop>
-    <div class="remote-self-row">
-      <AgentAvatar v-if="profile.avatar" :value="profile.avatar" :name="selfName" :size="22" />
-      <Monitor v-else :size="16" />
-      <span class="remote-self-name">{{ selfName }}</span>
+    <div class="remote-self-host" :class="{ 'is-current': !remote.isRemote }">
+      <button type="button" class="remote-self-switch" @click="pick(null)">
+        <span class="remote-conn is-online" :aria-label="connStateLabel('online')" />
+        <AgentAvatar :value="profile.avatar" :name="selfName" :size="22" />
+        <span class="remote-self-copy">
+          <span class="remote-self-name">{{ selfName }}</span>
+        </span>
+      </button>
       <UiButton variant="ghost" size="icon" :tip="t('remote.profile.edit')" @click="editSelf">
         <Pencil :size="13" />
       </UiButton>
     </div>
-    <button type="button" class="remote-self-host" :class="{ 'is-current': !remote.isRemote }" @click="pick(null)">
-      {{ t("remote.host.local") }}
-    </button>
     <button
       v-for="host in remote.hosts"
       :key="host.id"
@@ -86,8 +142,12 @@ function pick(id: string | null) {
       :class="{ 'is-current': host.id === remote.hostId }"
       @click="pick(host.id)"
     >
-      <Server :size="14" />
-      <span>{{ t("remote.host.option", { name: host.name, state: connStateLabel(host.status?.state) }) }}</span>
+      <span class="remote-conn" :class="`is-${hostState(host)}`" :aria-label="connStateLabel(host.status?.state)" />
+      <AgentAvatar :value="faceOf(host.id)?.avatar" :name="host.name" :size="22" />
+      <span class="remote-self-copy">
+        <span class="remote-self-name">{{ host.name }}</span>
+        <span v-if="hostNote(host)" class="remote-self-note">{{ hostNote(host) }}</span>
+      </span>
     </button>
     <button type="button" class="remote-self-add" @click="adding = true; menu = null">
       <Plus :size="14" /> {{ t("remote.hosts.add") }}
@@ -134,9 +194,9 @@ function pick(id: string | null) {
   background: var(--color-surface-raised);
   box-shadow: var(--shadow-lg);
 }
-.remote-self-row,
 .remote-self-host,
-.remote-self-add {
+.remote-self-add,
+.remote-self-switch {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -145,10 +205,31 @@ function pick(id: string | null) {
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--color-text);
+  color: inherit;
   text-align: left;
 }
-.remote-self-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-self-host { padding: 0 2px 0 0; color: var(--color-text); }
+button.remote-self-host { width: 100%; padding: 4px 6px; }
+.remote-self-switch { flex: 1; min-width: 0; padding: 4px 6px; cursor: pointer; }
+.remote-self-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.remote-self-name,
+.remote-self-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.remote-self-note { color: var(--color-text-tertiary); font-size: var(--font-size-xs); }
+.remote-conn {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-error);
+}
+.remote-conn.is-online { background: var(--color-success); }
+.remote-conn.is-connecting {
+  background: transparent;
+  border: 1.5px solid var(--color-border-strong);
+  border-top-color: var(--color-text);
+  animation: remote-conn-spin 0.7s linear infinite;
+}
+@keyframes remote-conn-spin { to { transform: rotate(360deg); } }
 .remote-self-host,
 .remote-self-add { cursor: pointer; }
 .remote-self-host:hover,

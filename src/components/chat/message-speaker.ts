@@ -122,12 +122,28 @@ export function liveAssignmentAudience(
   return null;
 }
 
+/** 会话里能新开派活卡片的人：选中的智能体，或小队队长。 */
+export function sessionCardOwnerId(
+  session: { targetType?: string | null; targetId?: string | null } | null | undefined,
+  squads: Array<{ id: string; leaderAgentId: string }>,
+): string | null {
+  if (!session?.targetId) return null;
+  if (session.targetType === "squad") {
+    return squads.find((item) => item.id === session.targetId)?.leaderAgentId ?? null;
+  }
+  if (session.targetType === "agent") return session.targetId;
+  return null;
+}
+
 /**
  * 每张派活卡片收回自己队员的回复。
- * 同一个队员可能被连续派活两次：回复只归到它前面最近的那张卡片，
- * 不能因为后面的卡片还没回复就把它算到第一张下面（否则后一张卡片一直停在「启动中」）。
+ * 只有负责人的 @ 新开卡片。被派的人再 @ 别人，留在原来那张卡片里。
+ * 同一个队员可能被连续派活两次：回复只归到它前面最近的那张卡片。
  */
-export function assignmentReplies(messages: ChatMessage[]): Map<string, ChatMessage[]> {
+export function assignmentReplies(
+  messages: ChatMessage[],
+  ownerId: string | null = null,
+): Map<string, ChatMessage[]> {
   const byAssignment = new Map<string, ChatMessage[]>();
   const latestFor = new Map<string, { id: string; leaderId: string }>();
   for (const message of messages) {
@@ -136,6 +152,14 @@ export function assignmentReplies(messages: ChatMessage[]): Map<string, ChatMess
       continue;
     }
     if (isLeaderAssignment(message) && message.audienceId && message.agentId) {
+      const home = message.agentId !== ownerId ? latestFor.get(message.agentId) : undefined;
+      if (home) {
+        byAssignment.get(home.id)?.push(message);
+        if (message.audienceId !== home.leaderId && message.audienceId !== ownerId) {
+          latestFor.set(message.audienceId, home);
+        }
+        continue;
+      }
       byAssignment.set(message.id, []);
       latestFor.set(message.audienceId, { id: message.id, leaderId: message.agentId });
       continue;
@@ -161,16 +185,34 @@ export function assignmentReplies(messages: ChatMessage[]): Map<string, ChatMess
   return byAssignment;
 }
 
-export function foldedAssignmentReplyIds(messages: ChatMessage[]): Set<string> {
+export function foldedAssignmentReplyIds(
+  messages: ChatMessage[],
+  ownerId: string | null = null,
+): Set<string> {
   const ids = new Set<string>();
-  for (const replies of assignmentReplies(messages).values()) {
+  for (const replies of assignmentReplies(messages, ownerId).values()) {
     for (const reply of replies) ids.add(reply.id);
   }
   return ids;
 }
 
+/** 这张卡片里会跑起来的人：被负责人派到的人，以及卡片内再 @ 到的人。 */
+export function cardRunningAgentIds(card: ChatMessage, replies: ChatMessage[]): string[] {
+  const ids: string[] = [];
+  if (card.audienceId) ids.push(card.audienceId);
+  for (const reply of replies) {
+    if (isLeaderAssignment(reply) && reply.audienceId && !ids.includes(reply.audienceId)) {
+      ids.push(reply.audienceId);
+    }
+  }
+  return ids;
+}
+
 /** 这一轮已经派出去的队员。他们的进行中状态画在各自卡片里，不再堆到列表最下面。 */
-export function openAssignmentAssigneeIds(messages: ChatMessage[]): Set<string> {
+export function openAssignmentAssigneeIds(
+  messages: ChatMessage[],
+  ownerId: string | null = null,
+): Set<string> {
   let start = 0;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     if (messages[index]?.role === "user") {
@@ -178,9 +220,12 @@ export function openAssignmentAssigneeIds(messages: ChatMessage[]): Set<string> 
       break;
     }
   }
+  const grouped = assignmentReplies(messages, ownerId);
   const ids = new Set<string>();
   for (const message of messages.slice(start)) {
-    if (isLeaderAssignment(message) && message.audienceId) ids.add(message.audienceId);
+    const replies = grouped.get(message.id);
+    if (!replies) continue;
+    for (const id of cardRunningAgentIds(message, replies)) ids.add(id);
   }
   return ids;
 }

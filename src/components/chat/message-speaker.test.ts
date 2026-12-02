@@ -211,6 +211,68 @@ describe("assignmentReplies", () => {
     expect(grouped.get("a-first")?.map((item) => item.id)).toEqual(["r-first"]);
     expect(grouped.get("a-second")?.map((item) => item.id)).toEqual(["r-second"]);
   });
+
+  it("被派的人再 @ 别人时留在原来的卡片，负责人再 @ 才新开", () => {
+    const messages = [
+      message({ id: "u1", role: "user" }),
+      message({
+        id: "a-cmdb",
+        role: "assistant",
+        agentId: "lead",
+        messageKind: "assignment",
+        audienceType: "agent",
+        audienceId: "member",
+        content: "发到 SIT",
+      }),
+      message({
+        id: "done",
+        role: "assistant",
+        agentId: "member",
+        audienceType: "agent",
+        audienceId: "lead",
+        content: "发布成功",
+      }),
+      message({
+        id: "back",
+        role: "assistant",
+        agentId: "member",
+        messageKind: "assignment",
+        audienceType: "agent",
+        audienceId: "lead",
+        content: "pages SIT 已发完",
+      }),
+      message({
+        id: "ask",
+        role: "assistant",
+        agentId: "lead",
+        audienceType: "agent",
+        audienceId: "member",
+        content: "先确认分支",
+      }),
+      message({
+        id: "summary",
+        role: "assistant",
+        agentId: "lead",
+        audienceType: "user",
+        content: "已发完",
+      }),
+      message({
+        id: "a-next",
+        role: "assistant",
+        agentId: "lead",
+        messageKind: "assignment",
+        audienceType: "agent",
+        audienceId: "log",
+        content: "再查前端",
+      }),
+    ];
+    const grouped = assignmentReplies(messages, "lead");
+    expect([...grouped.keys()]).toEqual(["a-cmdb", "a-next"]);
+    expect(grouped.get("a-cmdb")?.map((item) => item.id)).toEqual(["done", "back", "ask"]);
+    expect(foldedAssignmentReplyIds(messages, "lead").has("back")).toBe(true);
+    expect(foldedAssignmentReplyIds(messages, "lead").has("summary")).toBe(false);
+    expect(grouped.get("a-next")).toEqual([]);
+  });
 });
 
 describe("liveAssignmentAudience", () => {
