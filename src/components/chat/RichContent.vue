@@ -315,6 +315,7 @@ async function enhanceBlocks() {
     if (link.dataset.externalBound) continue;
     const href = link.getAttribute("href") ?? "";
     if (!/^https?:\/\//i.test(href)) continue;
+    if (link.closest("pre, code")) continue;
     link.dataset.externalBound = "true";
     link.target = "_blank";
     link.rel = "noopener noreferrer";
@@ -323,6 +324,23 @@ async function enhanceBlocks() {
       event.stopPropagation();
       void backend.openExternalUrl(href);
     });
+    const host = linkHost(href);
+    if (!host || link.querySelector(".chat-link-logo")) continue;
+    const logo = document.createElement("img");
+    logo.className = "chat-link-logo";
+    logo.alt = "";
+    logo.referrerPolicy = "no-referrer";
+    logo.src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32`;
+    logo.addEventListener("error", () => logo.remove());
+    link.prepend(logo);
+  }
+}
+
+function linkHost(href: string) {
+  try {
+    return new URL(href).hostname;
+  } catch {
+    return "";
   }
 }
 

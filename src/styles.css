@@ -1237,6 +1237,16 @@
   font-size: inherit;
   line-height: inherit;
 }
+.chat-link-logo {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 4px;
+  vertical-align: -2px;
+  border-radius: 3px;
+  object-fit: contain;
+  pointer-events: none;
+}
 .workspace-path {
   border-bottom: 1px dashed var(--color-text-secondary);
   cursor: pointer;
