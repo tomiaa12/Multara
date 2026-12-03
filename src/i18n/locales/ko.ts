@@ -1796,6 +1796,7 @@ const catalog: MessageCatalog = {
   "chat.context.pullRequestsEmpty": "Pull Request가 아직 연결되지 않았습니다",
   "chat.context.agents": "에이전트",
   "chat.context.feishu": "Feishu",
+  "chat.context.integrations": "연동",
   "chat.feishu.empty": "아직 페어링된 사람이 없습니다. 봇에게 메시지를 보내고 페어링을 마치면 여기에 나타납니다.",
   "chat.feishu.unnamed": "Feishu 사용자 · {tail}",
   "chat.feishu.recent": "최근: {title}",

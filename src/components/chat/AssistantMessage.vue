@@ -41,6 +41,8 @@ const props = withDefaults(defineProps<{
   allowContinue?: boolean;
   allowFork?: boolean;
   questionState?: "pending" | "answered" | "skipped" | null;
+  /** 已回答时，下一条用户消息的正文 */
+  questionAnswer?: string;
   /** 回看场景（如收件箱）：子代理默认全折叠，只显示摘要 */
   defaultCollapseSubagents?: boolean;
   /** 窄布局：计划卡片只显示标题、摘要和步骤数 */
@@ -130,6 +132,11 @@ const footerText = computed(() => {
   return `${summary}\n\n${props.message.failureReason}`;
 });
 const questions = computed(() => extracted.value.questions);
+const questionAnswerLines = computed(() =>
+  props.questionState === "answered"
+    ? (props.questionAnswer ?? "").split("\n").map((line) => line.trim()).filter(Boolean)
+    : [],
+);
 const questionStateLabel = computed(() => {
   if (props.questionState === "answered") return t("chat.questionState.answered");
   if (props.questionState === "skipped") return t("chat.questionState.skipped");
@@ -276,6 +283,15 @@ const outboundRecipient = computed(() => {
     >
       <span class="assignment-subtask-kicker">{{ t("chat.assignmentSubtask") }}</span>
       <span class="assignment-subtask-title">{{ assignmentSubtask.title }}</span>
+      <AgentLiveStatus
+        v-if="assignedFallback.length || assignedSessionIds.length"
+        class="assignment-subtask-status"
+        :session-ids="assignedSessionIds"
+        :fallback="assignedFallback"
+        show-name
+        :size="16"
+        :dialog-title="assignmentSubtask.title"
+      />
     </RouterLink>
       </article>
 
@@ -393,13 +409,18 @@ const outboundRecipient = computed(() => {
       />
       <p v-if="running && extracted.streaming" class="question-summary-pending">{{ t("chat.questionPreparing") }}</p>
       <div v-else-if="questions.length && !running" class="question-summary" :class="questionState ?? ''">
-        <div v-for="question in questions" :key="question.id" class="question-summary-item">
-          <span class="question-summary-q">{{ question.question }}</span>
-          <span v-if="question.options.length" class="question-summary-options">
-            {{ question.options.map((option) => option.label).join(" / ") }}
-          </span>
-        </div>
-        <span v-if="questionStateLabel" class="question-summary-state">{{ questionStateLabel }}</span>
+        <template v-if="questionAnswerLines.length">
+          <span v-for="(line, index) in questionAnswerLines" :key="index" class="question-summary-q">{{ line }}</span>
+        </template>
+        <template v-else>
+          <div v-for="question in questions" :key="question.id" class="question-summary-item">
+            <span class="question-summary-q">{{ question.question }}</span>
+            <span v-if="questionState !== 'answered' && question.options.length" class="question-summary-options">
+              {{ question.options.map((option) => option.label).join(" / ") }}
+            </span>
+          </div>
+          <span v-if="questionStateLabel" class="question-summary-state">{{ questionStateLabel }}</span>
+        </template>
       </div>
       <FailureBubble
         v-if="message.failureReason"

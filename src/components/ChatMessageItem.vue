@@ -31,6 +31,7 @@ const props = withDefaults(defineProps<{
   restoreMessageId?: string;
   turnRunning?: boolean;
   questionState?: "pending" | "answered" | "skipped" | null;
+  questionAnswer?: string;
   defaultCollapseSubagents?: boolean;
   /** 窄布局（右下角气泡）：计划卡片只显示摘要 */
   compact?: boolean;
@@ -144,6 +145,7 @@ function startReask(
     :allow-continue="allowContinue"
     :allow-fork="allowFork"
     :question-state="questionState"
+    :question-answer="questionAnswer"
     :default-collapse-subagents="defaultCollapseSubagents"
     :compact="compact"
     :hide-speaker="hideSpeaker"

@@ -211,6 +211,7 @@ pub fn prompt_for_run(db: &Connection, run_id: &str) -> Result<String, String> {
         return Ok(String::new());
     }
     let root = root_run_id(db, run_id)?;
+    inherit_session_recipients(db, &root)?;
     let rows = load_allowances(db, &root)?;
     if rows.is_empty() {
         return Ok(String::new());
@@ -843,6 +844,62 @@ fn sends_for_session(db: &Connection, session_id: &str) -> Result<Vec<FeishuSend
         });
     }
     Ok(views)
+}
+
+/// 这一轮没有新的 @ 时，仍可发给本会话里已经点过的飞书联系人。
+fn inherit_session_recipients(db: &Connection, root: &str) -> Result<(), String> {
+    if !load_allowances(db, root)?.is_empty() {
+        return Ok(());
+    }
+    let session_id: Option<String> = db
+        .query_row(
+            "SELECT session_id FROM agent_runs WHERE id=?1",
+            [root],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    let Some(session_id) = session_id else {
+        return Ok(());
+    };
+    let mut statement = db
+        .prepare(
+            "SELECT r.installation_id, r.open_id, r.label, COALESCE(i.name, '')
+             FROM message_feishu_recipients r
+             JOIN messages m ON m.id = r.message_id
+             LEFT JOIN channel_installations i ON i.id = r.installation_id
+             WHERE m.session_id=?1
+             ORDER BY m.created_at, r.position",
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([&session_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|error| error.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+    let mut seen = std::collections::HashSet::new();
+    let recipients: Vec<ResolvedRecipient> = rows
+        .into_iter()
+        .filter_map(|(installation_id, open_id, label, installation_name)| {
+            if !seen.insert(format!("{installation_id}\n{open_id}")) {
+                return None;
+            }
+            Some(ResolvedRecipient {
+                installation_id,
+                open_id,
+                label,
+                installation_name,
+            })
+        })
+        .collect();
+    insert_allowances(db, root, &recipients, 0)
 }
 
 fn insert_allowances(

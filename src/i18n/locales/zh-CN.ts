@@ -1796,6 +1796,7 @@ const catalog: MessageCatalog = {
   "chat.context.pullRequestsEmpty": "暂未接入 Pull Request",
   "chat.context.agents": "智能体",
   "chat.context.feishu": "飞书",
+  "chat.context.integrations": "集成",
   "chat.feishu.empty": "还没有配对的人。对方给机器人发过消息并完成配对后会出现在这里。",
   "chat.feishu.unnamed": "飞书用户 · {tail}",
   "chat.feishu.recent": "最近：{title}",

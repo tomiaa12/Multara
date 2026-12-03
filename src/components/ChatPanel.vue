@@ -21,7 +21,7 @@ import { useCanvasStore } from "../stores/canvas";
 import ComposerPasteImages from "./chat/ComposerPasteImages.vue";
 import { buildChatTargetOptions, defaultChatTargetValue } from "./chat/chat-target-options";
 import type { ComposerNode } from "./chat/composer-content";
-import { feishuRecipients, formatAgentPrompt, parseUserPromptNodes, visiblePromptText } from "./chat/composer-content";
+import { feishuRecipients, formatAgentPrompt, isPastedImage, parseUserPromptNodes, visiblePromptText } from "./chat/composer-content";
 import ReshuffleModal from "./chat/ReshuffleModal.vue";
 import { countMessagesFrom, reaskTouchesFiles } from "../stores/reask";
 import { useDiffStore } from "../stores/diff";
@@ -67,6 +67,7 @@ import {
 } from "./chat/chat-scroll";
 import { scrollListToMessage } from "./chat/scroll-to-message";
 import { lastUnansweredUser } from "./chat/unanswered-turn";
+import { followingUserAnswer } from "./chat/question-state";
 import { shouldHideAssistantSpeaker, subtaskEmbedForMessage } from "./chat/message-speaker";
 const emit = defineEmits<{
   "review-file": [file: { workspaceId: string; filePath: string }];
@@ -510,6 +511,11 @@ const footerWorkingAgents = computed(() =>
   workingAgents.value.filter((item) => !cardAssigneeIds.value.has(item.id)),
 );
 const showWorking = computed(() => sessionProcessing.value && footerWorkingAgents.value.length > 0);
+
+function questionAnswerFor(message: ChatMessage) {
+  if (questionStates.value.get(message.id) !== "answered") return "";
+  return visiblePromptText(followingUserAnswer(sessionMessages.value, message.id));
+}
 
 function repliesOf(message: ChatMessage) {
   return assignmentReplyMap.value.get(message.id) ?? [];
@@ -1554,7 +1560,7 @@ function cancelReask() {
   restoreNonce.value += 1;
 }
 
-async function applyFailedDraft(failure: { content: string; attachments: MessageAttachmentInput[]; requestedMode?: RunMode | null }) {
+async function applyFailedDraft(failure: { content: string; attachments: MessageAttachmentInput[]; previewUrls?: string[]; requestedMode?: RunMode | null }) {
   if (!session.value) return;
   if (failure.requestedMode) {
     store.setSessionMode(session.value.id, failure.requestedMode).catch((cause: unknown) => {
@@ -1563,7 +1569,14 @@ async function applyFailedDraft(failure: { content: string; attachments: Message
   }
   const nodes = parseUserPromptNodes(failure.content);
   drafts.value[session.value.id] = nodes;
-  pendingAttachments.value[session.value.id] = [...failure.attachments];
+  const pastes: Array<MessageAttachmentInput & { previewUrl: string }> = [];
+  const files: MessageAttachmentInput[] = [];
+  failure.attachments.forEach((item, index) => {
+    if (isPastedImage(item)) pastes.push({ ...item, previewUrl: failure.previewUrls?.[index] ?? "" });
+    else files.push(item);
+  });
+  pendingAttachments.value[session.value.id] = files;
+  pendingPastes.value[session.value.id] = pastes;
   composerEmpty.value = !nodes.some((node) =>
     node.type === "chip" || (node.type === "text" && node.value.replace(/\u00a0/g, " ").trim()),
   ) && failure.attachments.length === 0;
@@ -2193,6 +2206,7 @@ defineExpose({
                 :restore-message-id="restoreMessageId"
                 :turn-running="userTurnRunning(message)"
                 :question-state="questionStates.get(message.id) ?? null"
+                :question-answer="questionAnswerFor(message)"
                 @start-reask="startReaskFromMessage"
                 @stop="stopAgent"
                 @target-change="updateTarget"
@@ -2221,6 +2235,7 @@ defineExpose({
                 :restore-nonce="restoreNonce"
                 :restore-message-id="restoreMessageId"
                 :question-state="questionStates.get(reply.id) ?? null"
+                :question-answer="questionAnswerFor(reply)"
                 @start-reask="startReaskFromMessage"
                 @stop="stopAgent"
                 @target-change="updateTarget"
@@ -2251,6 +2266,7 @@ defineExpose({
               :restore-message-id="restoreMessageId"
               :turn-running="userTurnRunning(message)"
               :question-state="questionStates.get(message.id) ?? null"
+                :question-answer="questionAnswerFor(message)"
               @start-reask="startReaskFromMessage"
               @stop="stopAgent"
               @target-change="updateTarget"

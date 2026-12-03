@@ -23,6 +23,8 @@ import FileTypeIcon from "../FileTypeIcon.vue";
 import { bindDismissableLayer } from "../ui/dismissable-layer";
 import { nextPopupZIndex } from "../ui/popup-z-index";
 import type { ComposerSuggestCategoryId } from "./composer-entities";
+import type { ChannelType } from "../../domain/types";
+import ChannelMark from "../channels/ChannelMark.vue";
 import {
   matchesCascadeQuery,
   navigateCascade,
@@ -53,6 +55,7 @@ export type ComposerSuggestGroup = {
   id: string;
   label: string;
   items: ComposerSuggestItem[];
+  channelType?: ChannelType;
 };
 
 export type ComposerSuggestCategoryItem = {
@@ -61,6 +64,8 @@ export type ComposerSuggestCategoryItem = {
   groups: ComposerSuggestGroup[];
   action?: "pick-files-or-folders";
   emptyText?: string;
+  /** 多个集成时先点集成名，再进人；只有一个集成时直接列出人 */
+  drill?: boolean;
 };
 
 const props = defineProps<{
@@ -100,7 +105,12 @@ const layerZ = nextPopupZIndex();
 const popoverStyle = ref<Record<string, string>>({ zIndex: String(layerZ) });
 
 const store = useAppStore();
+const drilledGroupId = ref("");
 const activeCategory = computed(() => props.categories[categoryIndex.value] ?? props.categories[0]);
+const integrationGroups = computed(() => activeCategory.value?.groups ?? []);
+const showIntegrationList = computed(() =>
+  Boolean(activeCategory.value?.drill) && integrationGroups.value.length > 1 && !drilledGroupId.value,
+);
 const sessionRows = computed(() => {
   if (activeCategory.value?.id !== "session") return [];
   const query = searchQuery.value.trim().toLowerCase();
@@ -111,21 +121,28 @@ const sessionRows = computed(() => {
     return title.includes(query) || plainInboxLine(item.preview).toLowerCase().includes(query);
   });
 });
-const filteredGroups = computed(() =>
-  (activeCategory.value?.groups ?? []).map((group) => ({
+const filteredGroups = computed(() => {
+  const groups = activeCategory.value?.groups ?? [];
+  const source = drilledGroupId.value
+    ? groups.filter((group) => group.id === drilledGroupId.value)
+    : groups;
+  return source.map((group) => ({
     ...group,
     items: group.items.filter((item) =>
       matchesCascadeQuery(item.label, item.description, searchQuery.value),
     ),
-  })),
-);
+  }));
+});
 const visibleGroups = computed(() =>
   filteredGroups.value.map((group) => ({
     ...group,
     items: group.items.slice(0, visibleCounts[`${activeCategory.value?.id}:${group.id}`] ?? PAGE_SIZE),
   })),
 );
-const navigationEntries = computed((): Array<{ item?: ComposerSuggestItem; more?: ComposerSuggestGroup }> => {
+const navigationEntries = computed((): Array<{ item?: ComposerSuggestItem; more?: ComposerSuggestGroup; drill?: string }> => {
+  if (showIntegrationList.value) {
+    return integrationGroups.value.map((group) => ({ drill: group.id }));
+  }
   if (activeCategory.value?.id === "session") {
     return sessionRows.value.map((item) => ({
       item: {
@@ -147,6 +164,7 @@ const navigationEntries = computed((): Array<{ item?: ComposerSuggestItem; more?
 
 function selectCategory(index: number) {
   categoryIndex.value = index;
+  drilledGroupId.value = "";
   activeIndex.value = 0;
 }
 
@@ -268,6 +286,14 @@ function loadMore(group: ComposerSuggestGroup) {
 }
 
 function handleKeydown(event: KeyboardEvent) {
+  if (activeCategory.value?.drill && event.key === "Escape" && drilledGroupId.value) {
+    event.preventDefault();
+    event.stopPropagation();
+    drilledGroupId.value = "";
+    activeIndex.value = 0;
+    activePane.value = "results";
+    return true;
+  }
   const result = navigateCascade(
     {
       pane: activePane.value,
@@ -291,6 +317,11 @@ function handleKeydown(event: KeyboardEvent) {
   }
   if (result.intent === "activate-result") {
     const entry = navigationEntries.value[activeIndex.value];
+    if (entry?.drill) {
+      drilledGroupId.value = entry.drill;
+      activeIndex.value = 0;
+      return true;
+    }
     if (entry?.item) emit("select", entry.item);
     if (entry?.more) loadMore(entry.more);
   }
@@ -366,7 +397,7 @@ onBeforeUnmount(() => {
           <CircleDot v-else-if="category.id === 'issue'" :size="14" />
           <GitPullRequest v-else-if="category.id === 'pullRequest'" :size="14" />
           <Bot v-else-if="category.id === 'agent'" :size="14" />
-          <MessageSquare v-else-if="category.id === 'feishu'" :size="14" />
+          <MessageSquare v-else-if="category.id === 'feishu' || category.id === 'integration'" :size="14" />
           <Sparkles v-else-if="category.id === 'skill'" :size="14" />
           <Network v-else-if="category.id === 'mcp'" :size="14" />
           <Hash v-else-if="category.id === 'task'" :size="14" />
@@ -400,7 +431,31 @@ onBeforeUnmount(() => {
         <div v-else-if="activeCategory?.id === 'session'" class="ds-select-empty">
           {{ activeCategory?.emptyText || t("select.empty") }}
         </div>
+        <div v-else-if="showIntegrationList" ref="listEl" class="ds-select-list composer-suggest-integrations vs-scroll" @mousedown.prevent>
+          <button
+            v-for="(group, index) in integrationGroups"
+            :key="group.id"
+            type="button"
+            class="ds-select-option composer-suggest-integration"
+            :data-nav-index="index"
+            :data-active="activePane === 'results' && activeIndex === index ? '' : undefined"
+            @mousemove="activePane = 'results'; activeIndex = index"
+            @click="drilledGroupId = group.id; activeIndex = 0"
+          >
+            <ChannelMark class="composer-suggest-channel-mark" :type="group.channelType ?? 'feishu'" />
+            <span class="ds-select-option-body">
+              <span class="ds-select-option-label">{{ group.label }}</span>
+            </span>
+            <ChevronRight :size="13" />
+          </button>
+        </div>
         <div v-else ref="listEl" class="ds-select-list vs-scroll" @mousedown.prevent>
+          <button
+            v-if="drilledGroupId"
+            type="button"
+            class="composer-suggest-back"
+            @click="drilledGroupId = ''; activeIndex = 0"
+          >{{ t("common.back") }}</button>
           <template v-for="group in visibleGroups" :key="group.id">
             <div v-if="group.items.length" class="ds-select-group">
               <div v-if="group.label" class="ds-select-group-label">

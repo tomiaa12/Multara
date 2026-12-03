@@ -1796,6 +1796,7 @@ Who is this for? Any constraints?
   "chat.context.pullRequestsEmpty": "Pull Requests are not connected yet",
   "chat.context.agents": "Agents",
   "chat.context.feishu": "Feishu",
+  "chat.context.integrations": "Integrations",
   "chat.feishu.empty": "No paired people yet. They show up here after messaging the bot and finishing pairing.",
   "chat.feishu.unnamed": "Feishu user · {tail}",
   "chat.feishu.recent": "Recent: {title}",

@@ -1085,6 +1085,11 @@
   color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
 }
+.assignment-subtask-status {
+  margin-top: 2px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
 .assignment-subtask-title {
   color: var(--color-text);
   font-size: var(--font-size-sm);
@@ -12329,8 +12334,50 @@ body.is-dragging-inbox-float * {
   max-height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
+  align-content: start;
+  grid-auto-rows: min-content;
   justify-items: stretch;
   text-align: left;
+}
+.composer-suggest-integrations {
+  gap: 0;
+  padding: 0;
+}
+.composer-suggest-integration {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 0;
+  gap: 8px;
+}
+.composer-suggest-integration + .composer-suggest-integration {
+  border-top: 1px solid var(--color-border);
+}
+.composer-suggest-integration .composer-suggest-channel-mark {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+.composer-suggest-integration[data-active] .composer-suggest-channel-mark {
+  color: var(--color-text);
+}
+.composer-suggest-back {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 var(--spacing-2);
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.composer-suggest-back:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
 }
 .composer-suggest-menu .ds-select-group {
   width: 100%;

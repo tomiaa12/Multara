@@ -9,7 +9,8 @@ export type ComposerSuggestCategoryId =
   | "canvas"
   | "issue"
   | "pullRequest"
-  | "feishu";
+  | "feishu"
+  | "integration";
 
 export type ComposerEntityItem = {
   id: string;

@@ -3,7 +3,7 @@ import { computed, getCurrentScope, ref, watch, type ComputedRef } from "vue";
 import { onAppEvent } from "../dev/dev-events";
 import { notifyDesktop } from "../utils/desktop-notify";
 import type { Agent, AutomationInput, BootstrapData, ChatMessage, CustomRuntimeInput, EditorSelectionContext, FeishuRecipientInput, McpInput, MergeSession, MessageAttachmentInput, MessageSourceInput, PlanActionInput, RunEvent, RunMode, RunStatus, Squad, TaskInput, TaskStatus } from "../domain/types";
-import { titleSeedText } from "../components/chat/composer-content";
+import { isPastedImage, titleSeedText } from "../components/chat/composer-content";
 import { liveAssignmentAudience } from "../components/chat/message-speaker";
 import { derivePlanStates, latestAwaitingPlan, type PlanStates } from "../components/chat/plan-state";
 import { DEFAULT_RUN_MODE } from "../components/chat/run-mode";
@@ -2218,9 +2218,18 @@ export const useAppStore = defineStore("app", () => {
     if (!sessionId) return null;
     const user = lastUnansweredUser(messages.value[sessionId] ?? []);
     if (!user) return null;
+    const previewUrls = await Promise.all(user.attachments.map(async (item) => {
+      if (!isPastedImage(item)) return "";
+      try {
+        return (await backend.loadAttachmentPreview(item.id)) ?? "";
+      } catch {
+        return "";
+      }
+    }));
     const draft = {
       content: user.content,
       attachments: attachmentsAsInput(user),
+      previewUrls,
       requestedMode: user.requestedMode ?? undefined,
     };
     await stopSessionRuns(sessionId);

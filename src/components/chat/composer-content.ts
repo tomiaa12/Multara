@@ -116,6 +116,7 @@ const ASSIGNMENT_PATTERN =
 const PASTE_PATTERN =
   /\[粘贴文本\][ \t]+(\d+)\n(`{3,})[^\n]*\n([\s\S]*?)\2(?!`)/g;
 const LINK_PATTERN = /\[网页链接\][ \t]+(https?:\/\/\S+)/g;
+const FEISHU_PATTERN = /\[飞书联系人\][ \t]+(\S+)[ \t]+(\S+)[ \t]+([^\n]+)/g;
 
 export function isReferenceChip(node: ComposerNode): node is ComposerReferenceChipNode {
   return node.type === "chip" && "referenceKind" in node;
@@ -274,6 +275,9 @@ export function formatAgentPrompt(
     if (isReferenceChip(node)) {
       return [`[实体引用] ${node.referenceKind} ${encodeURIComponent(node.referenceId)} ${encodeURIComponent(node.label)}`];
     }
+    if (isFeishuChip(node)) {
+      return [`[飞书联系人] ${encodeURIComponent(node.installationId)} ${encodeURIComponent(node.openId)} ${encodeURIComponent(node.label)}`];
+    }
     if (isLinkChip(node)) {
       return [`[网页链接] ${node.url}`];
     }
@@ -413,6 +417,19 @@ function collectCitations(content: string): { citations: ComposerChipNode[]; vis
       startLine: 0,
       endLine: 0,
       text: match[3]?.replace(/\n$/, "") ?? "",
+    };
+  });
+  collect(FEISHU_PATTERN, (match) => {
+    const installationId = decodeReferencePart(match[1] ?? "");
+    const openId = decodeReferencePart(match[2] ?? "");
+    const label = decodeReferencePart(match[3] ?? "");
+    return {
+      type: "chip",
+      id: `feishu:${installationId}:${openId}`,
+      feishu: true,
+      installationId,
+      openId,
+      label,
     };
   });
   collect(LINK_PATTERN, (match) => {

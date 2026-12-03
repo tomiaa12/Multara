@@ -43,7 +43,10 @@ describe("feishu chips", () => {
     ];
     const prompt = formatAgentPrompt(nodes, { directMentions: true });
     expect(prompt).not.toContain("[实体引用]");
+    expect(prompt).toContain("[飞书联系人]");
     expect(prompt).toContain("@飞书用户 · abcdef");
+    const restored = parseUserPromptNodes(prompt).filter((node) => node.type === "chip" && "feishu" in node && node.feishu);
+    expect(restored.map((node) => ("openId" in node ? node.openId : ""))).toEqual(["ou_abcdef", "ou_abcdef", "ou_other"]);
     expect(feishuRecipients(nodes).map((item) => item.openId)).toEqual(["ou_abcdef", "ou_other"]);
   });
 });

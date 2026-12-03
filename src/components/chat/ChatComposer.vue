@@ -22,7 +22,8 @@ import ComposerSuggestMenu, {
 import ContextUsageButton from "./ContextUsageButton.vue";
 import ChatModePicker from "./ChatModePicker.vue";
 import ComposerPlanHint from "./ComposerPlanHint.vue";
-import type { EditorSelectionContext, FeishuContact } from "../../domain/types";
+import type { ChannelInstallation, EditorSelectionContext, FeishuContact } from "../../domain/types";
+import { channelSourceLabel } from "./message-speaker";
 import type { SelectOption } from "../ui/select-types";
 import type { ComposerFeishuChipNode, ComposerNode } from "./composer-content";
 import { useAppStore } from "../../stores/app";
@@ -147,6 +148,7 @@ const suggestAnchor = ref<{ left: number; top: number; bottom: number; width?: n
 const suggestFromAttach = ref(false);
 const workspaceRootItems = ref<ComposerSuggestItem[]>([]);
 const feishuContacts = ref<{ enabled: boolean; contacts: FeishuContact[] }>({ enabled: false, contacts: [] });
+const channelInstallations = ref<ChannelInstallation[]>([]);
 const injectedOpenEditors = inject(composerOpenEditorsKey, null);
 let treeDropOver = false;
 let osDropOver = false;
@@ -330,9 +332,15 @@ watch(
 
 async function loadFeishuContacts() {
   try {
-    feishuContacts.value = await backend.listFeishuContacts();
+    const [contacts, installations] = await Promise.all([
+      backend.listFeishuContacts(),
+      backend.listChannelInstallations(),
+    ]);
+    feishuContacts.value = contacts;
+    channelInstallations.value = installations.filter((item) => item.enabled);
   } catch {
     feishuContacts.value = { enabled: false, contacts: [] };
+    channelInstallations.value = [];
   }
 }
 
@@ -505,12 +513,32 @@ const suggestCategories = computed<ComposerSuggestCategoryItem[]>(() => {
       emptyText: t("canvas.menuEmpty"),
     });
   }
-  if (props.allowFeishu && feishuContacts.value.enabled) {
+  if (props.allowFeishu && (channelInstallations.value.length || feishuContacts.value.contacts.length)) {
+    const people = feishuSuggestItems();
+    const known = new Set(channelInstallations.value.map((item) => item.id));
+    const groups = channelInstallations.value.map((installation) => ({
+      id: installation.id,
+      label: installation.name.trim() || channelSourceLabel(installation.channelType),
+      channelType: installation.channelType,
+      items: people.filter((item) => item.id.startsWith(`feishu:${installation.id}:`)),
+    }));
+    for (const contact of feishuContacts.value.contacts) {
+      if (known.has(contact.installationId)) continue;
+      known.add(contact.installationId);
+      groups.push({
+        id: contact.installationId,
+        label: contact.installationName.trim() || t("chat.context.feishu"),
+        channelType: "feishu" as const,
+        items: people.filter((item) => item.id.startsWith(`feishu:${contact.installationId}:`)),
+      });
+    }
+    const several = groups.length > 1;
     categories.push({
-      id: "feishu",
-      label: t("chat.context.feishu"),
-      groups: [{ id: "feishu", label: t("chat.context.feishu"), items: feishuSuggestItems() }],
+      id: "integration",
+      label: t("chat.context.integrations"),
+      groups: several ? groups : [{ id: "people", label: "", items: groups[0]?.items ?? people }],
       emptyText: t("chat.feishu.empty"),
+      drill: several,
     });
   }
   return categories;

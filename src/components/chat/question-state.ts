@@ -57,3 +57,14 @@ export function hasAwaitingQuestion(
   }
   return false;
 }
+
+/** 提问后面第一条用户消息，就是提交上去的回答。 */
+export function followingUserAnswer(messages: readonly { id: string; role: string; content: string }[], messageId: string): string {
+  const index = messages.findIndex((item) => item.id === messageId);
+  if (index < 0) return "";
+  for (let cursor = index + 1; cursor < messages.length; cursor += 1) {
+    const item = messages[cursor];
+    if (item?.role === "user") return item.content;
+  }
+  return "";
+}

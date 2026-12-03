@@ -16,7 +16,8 @@ import { buildChatTargetOptions } from "../components/chat/chat-target-options";
 import { extractQuestions } from "../components/chat/question-block";
 import { resolveQuestionStates } from "../components/chat/question-state";
 import { isGenUiEnabled } from "../components/chat/genui/block";
-import { feishuRecipients, formatAgentPrompt, parseUserPromptNodes, visiblePromptText, type ComposerNode } from "../components/chat/composer-content";
+import { feishuRecipients, formatAgentPrompt, isPastedImage, parseUserPromptNodes, visiblePromptText, type ComposerNode } from "../components/chat/composer-content";
+import { lastUnansweredUser } from "../components/chat/unanswered-turn";
 import { externalPathChip, workspacePathChip } from "../components/chat/composer-path-chips";
 import {
   listIsAtBottom,
@@ -616,7 +617,22 @@ function submit() {
   draftEmpty.value = true;
 }
 
-function stop() {
+async function stop() {
+  const unanswered = lastUnansweredUser(messages.value);
+  if (unanswered) {
+    const draft = await store.withdrawUnansweredPrompt(props.sessionId);
+    if (draft) {
+      const nodes = parseUserPromptNodes(draft.content);
+      composer.value?.restore(nodes.length ? nodes : [{ type: "text", value: draft.content }]);
+      pastes.value = draft.attachments.flatMap((item, index) => (
+        isPastedImage(item)
+          ? [{ ...item, previewUrl: draft.previewUrls?.[index] ?? "" }]
+          : []
+      ));
+      draftEmpty.value = !nodes.some((node) => node.type === "chip" || (node.type === "text" && node.value.trim())) && pastes.value.length === 0;
+      return;
+    }
+  }
   void store.stopSessionRuns(props.sessionId);
 }
 
