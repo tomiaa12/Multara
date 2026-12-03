@@ -2820,6 +2820,54 @@ fn changed_snapshot_files(db: &rusqlite::Connection, message_id: &str) -> Vec<St
         .collect()
 }
 
+fn run_reply_texts(db: &rusqlite::Connection, run_id: &str) -> Vec<String> {
+    let Ok(mut statement) = db.prepare(
+        "SELECT content FROM messages
+         WHERE run_id=?1 AND id != ?2 AND message_kind='message'",
+    ) else {
+        return Vec::new();
+    };
+    statement
+        .query_map(params![run_id, format!("run:{run_id}")], |row| row.get(0))
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .collect()
+}
+
+fn plain_reply(text: &str) -> String {
+    text.replace("**", "")
+        .replace('`', "")
+        .replace('|', "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("")
+}
+
+/// 收口正文和已经发出的 session reply 是同一段结论。
+fn closing_repeats_reply(replies: &[String], final_text: &str) -> bool {
+    if replies.is_empty() {
+        return false;
+    }
+    let final_plain = plain_reply(final_text);
+    if final_plain.chars().count() < 8 {
+        return true;
+    }
+    replies.iter().any(|reply| {
+        let reply_plain = plain_reply(reply);
+        if reply_plain.is_empty() {
+            return false;
+        }
+        let shared = final_plain
+            .chars()
+            .zip(reply_plain.chars())
+            .take_while(|(left, right)| left == right)
+            .count();
+        shared >= 4 || reply_plain.contains(&final_plain) || final_plain.contains(&reply_plain)
+    })
+}
+
 fn save_terminal_message(
     db: &rusqlite::Connection,
     run: &QueuedRun,
@@ -2831,6 +2879,11 @@ fn save_terminal_message(
 ) {
     let final_text = output.trim();
     let message_id = format!("run:{}", run.id);
+    // session reply 已经把结论写进会话。收口时的正文经常是同一段的再说一遍，不再另存一条。
+    if status == "completed" && closing_repeats_reply(&run_reply_texts(db, &run.id), final_text) {
+        let _ = db.execute("DELETE FROM messages WHERE id=?1", [&message_id]);
+        return;
+    }
     let prior = if status == "stopped" && final_text.is_empty() {
         db.query_row(
             "SELECT content FROM messages WHERE id = ?1",
@@ -3340,7 +3393,7 @@ fn dispatch_mentions(
         } else {
             format!(
                 "{}\n\n{}\n\n{}\n{instruction}",
-                tr!("你在这张卡片里接手这件事。按下面的要求做，把结果写在回复里。"),
+                tr!("你在这张卡片里接手这件事。按下面的要求做，把结果写在回复正文里。不要再调用 session reply 把同一段结论发一遍。"),
                 tr!("这张卡片是你和对方的一段对话。要对方继续，另起一段 @ 对方，把要做的事写在这一段里；不 @ 就不会叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、还在看，都不要发。"),
                 tr!("对方的要求："),
             )
@@ -6557,5 +6610,72 @@ mod tests {
             &previous,
             &text_event("，再补 PWA", false)
         ));
+    }
+
+    #[test]
+    fn closing_text_is_not_saved_when_session_reply_already_said_it() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        crate::database::migrate(&db).unwrap();
+        db.execute(
+            "INSERT INTO chat_sessions
+             (id, title, target_type, target_id, created_at, updated_at)
+             VALUES ('s', 'c', 'agent', 'a', 't', 't')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO messages
+             (id, session_id, role, content, run_id, agent_id, audience_type, message_kind, created_at)
+             VALUES ('reply', 's', 'assistant', '**灰度未填。** 当天总单只有生产行', 'run-1', 'a', 'agent', 'message', 't')",
+            [],
+        )
+        .unwrap();
+        let run = super::QueuedRun {
+            id: "run-1".into(),
+            session_id: "s".into(),
+            turn_id: None,
+            agent_id: "a".into(),
+            runtime_id: "cursor".into(),
+            assignment: String::new(),
+            instructions: String::new(),
+            model: String::new(),
+            user_message_id: None,
+            agent_name: "CMDB".into(),
+            system_key: None,
+            mode: crate::models::RunMode::Agent,
+        };
+        super::save_terminal_message(
+            &db,
+            &run,
+            "completed",
+            "**灰度未填。** 这两服务没有灰度",
+            None,
+            None,
+            "t2",
+        );
+        let kept: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE id='run:run-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, 0);
+
+        super::save_terminal_message(
+            &db,
+            &run,
+            "completed",
+            "另外发现后端分支还没合",
+            None,
+            None,
+            "t3",
+        );
+        let extra: String = db
+            .query_row("SELECT content FROM messages WHERE id='run:run-1'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert!(extra.contains("后端分支"));
     }
 }

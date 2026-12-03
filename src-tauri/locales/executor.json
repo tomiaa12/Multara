@@ -569,11 +569,11 @@
     "ja": "この実行の途中報告は上限に達しました",
     "ko": "이 실행의 중간 보고가 한도에 도달했습니다"
   },
-  "你在这张卡片里接手这件事。按下面的要求做，把结果写在回复里。": {
-    "en": "You are taking this on inside the card. Do what is asked below and put the result in your reply.",
-    "zh-TW": "你在這張卡片裡接手這件事。按下面的要求做，把結果寫在回覆裡。",
-    "ja": "このカードの中でこの仕事を引き受けます。下の依頼どおりに行い、結果は返信に書いてください。",
-    "ko": "이 카드 안에서 이 일을 맡습니다. 아래 요청대로 하고 결과는 답장에 쓰세요."
+  "你在这张卡片里接手这件事。按下面的要求做，把结果写在回复正文里。不要再调用 session reply 把同一段结论发一遍。": {
+    "en": "You are taking this on inside the card. Do what is asked below and put the result in your reply. Do not also call session reply with the same conclusion.",
+    "zh-TW": "你在這張卡片裡接手這件事。按下面的要求做，把結果寫在回覆正文裡。不要再呼叫 session reply 把同一段結論發一遍。",
+    "ja": "このカードの中でこの仕事を引き受けます。下の依頼どおりに行い、結果は返信本文に書いてください。同じ結論を session reply でもう一度送らないでください。",
+    "ko": "이 카드 안에서 이 일을 맡습니다. 아래 요청대로 하고 결과는 답장 본문에 쓰세요. 같은 결론을 session reply로 한 번 더 보내지 마세요."
   },
   "这张卡片是你和对方的一段对话。要对方继续，另起一段 @ 对方，把要做的事写在这一段里；不 @ 就不会叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、还在看，都不要发。": {
     "en": "This card is a conversation between you and the other party. To have them continue, start a new paragraph that @s them and contains the whole request; without an @ they are not woken. To leave one note without waking them, use `multara session reply --comment --text \"…\"`. Do not send either while you are still looking, running a command, or reading.",
