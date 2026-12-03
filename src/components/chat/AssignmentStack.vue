@@ -16,7 +16,6 @@ defineProps<{
         <span class="assistant-working-line">
           <LoaderCircle :size="12" />
           <UiShimmerText :text="working.label" rotate />
-          <span>· {{ working.elapsed }}</span>
         </span>
       </span>
     </div>

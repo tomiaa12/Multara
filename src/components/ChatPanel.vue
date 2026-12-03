@@ -2289,7 +2289,6 @@ defineExpose({
             <span class="assistant-working-lines">
               <span v-for="(line, index) in workingLines" :key="index" class="assistant-working-line">
                 <UiShimmerText :text="line.label" rotate />
-                <span>· {{ line.elapsed }}</span>
               </span>
             </span>
           </div>
