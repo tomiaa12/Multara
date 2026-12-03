@@ -9,19 +9,22 @@ import type { FeishuContact, InboxItem } from "../../domain/types";
 import * as backend from "../../services/backend";
 import { useAppStore } from "../../stores/app";
 import { relativeTime } from "../task-board";
-import { channelMarkType, inboxAgent, inboxListTitle, inboxSource, inboxSourceLabel, inboxSourceTone } from "./inbox-row";
+import { channelMarkType, inboxAgent, inboxListTitle, inboxRowTitle, inboxSource, inboxSourceLabel, inboxSourceTone } from "./inbox-row";
 
 const props = withDefaults(defineProps<{
   items: InboxItem[];
   selectedId?: string | null;
   showSourceTag?: boolean;
   contacts?: FeishuContact[];
+  /** 收件箱列表用最新提问做标题。别的入口保持原标题。 */
+  promptTitle?: boolean;
   /** @ 菜单键盘高亮。-1 表示不用。 */
   activeIndex?: number;
 }>(), {
   selectedId: null,
   showSourceTag: true,
   contacts: undefined,
+  promptTitle: false,
   activeIndex: -1,
 });
 
@@ -36,7 +39,7 @@ const contactsLoaded = ref(false);
 const contacts = computed(() => props.contacts ?? ownContacts.value);
 
 watch(
-  () => props.contacts === undefined && props.items.some((item) => inboxSource(item) === "channel"),
+  () => !props.promptTitle && props.contacts === undefined && props.items.some((item) => inboxSource(item) === "channel"),
   (needed) => {
     if (!needed || contactsLoaded.value) return;
     contactsLoaded.value = true;
@@ -48,6 +51,10 @@ watch(
   },
   { immediate: true },
 );
+
+function rowTitle(item: InboxItem) {
+  return props.promptTitle ? inboxRowTitle(item) : inboxListTitle(item, contacts.value);
+}
 
 function agentFor(item: InboxItem) {
   return inboxAgent(
@@ -85,7 +92,7 @@ function agentFor(item: InboxItem) {
             <span v-if="channelMarkType(item)" class="inbox-channel-mark">
               <ChannelMark :type="channelMarkType(item)!" />
             </span>
-            <span class="inbox-item-title">{{ inboxListTitle(item, contacts) }}</span>
+            <span class="inbox-item-title">{{ rowTitle(item) }}</span>
           </strong>
           <small>{{ plainInboxLine(item.preview) }}</small>
         </span>

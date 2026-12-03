@@ -101,6 +101,62 @@ impl FeishuApi {
         }
     }
 
+    /// 机器人所在的群。需要飞书「获取群组信息」权限；失败时把原因交回去，不假装没有群。
+    pub fn list_chats(&self) -> Result<Vec<(String, String)>, String> {
+        let mut page = String::new();
+        let mut chats = Vec::new();
+        for _ in 0..20 {
+            let path = if page.is_empty() {
+                "/open-apis/im/v1/chats?page_size=100".to_string()
+            } else {
+                format!("/open-apis/im/v1/chats?page_size=100&page_token={page}")
+            };
+            let value = self.get(&path)?;
+            let code = value.get("code").and_then(|item| item.as_i64()).unwrap_or(0);
+            if code != 0 {
+                let message = value
+                    .get("msg")
+                    .and_then(|item| item.as_str())
+                    .unwrap_or("list chats failed");
+                return Err(message.to_string());
+            }
+            let data = value.get("data").cloned().unwrap_or(Value::Null);
+            if let Some(items) = data.get("items").and_then(|item| item.as_array()) {
+                for item in items {
+                    let id = item.get("chat_id").and_then(|value| value.as_str()).unwrap_or("");
+                    if id.is_empty() {
+                        continue;
+                    }
+                    let mut name = chat_label(item);
+                    if name.is_empty() {
+                        name = self.chat_name(id).unwrap_or_default();
+                    }
+                    chats.push((id.to_string(), name));
+                }
+            }
+            let more = data.get("has_more").and_then(|item| item.as_bool()).unwrap_or(false);
+            page = data.get("page_token").and_then(|item| item.as_str()).unwrap_or("").to_string();
+            if !more || page.is_empty() {
+                break;
+            }
+        }
+        Ok(chats)
+    }
+
+    pub fn chat_name(&self, chat_id: &str) -> Result<String, String> {
+        let value = self.get(&format!("/open-apis/im/v1/chats/{chat_id}"))?;
+        let code = value.get("code").and_then(|item| item.as_i64()).unwrap_or(0);
+        if code != 0 {
+            let message = value.get("msg").and_then(|item| item.as_str()).unwrap_or("chat info failed");
+            return Err(message.to_string());
+        }
+        let name = chat_label(value.get("data").unwrap_or(&Value::Null));
+        if name.is_empty() {
+            return Err("feishu chat has no name".to_string());
+        }
+        Ok(name)
+    }
+
     pub fn bot_info(&self) -> Result<BotInfo, String> {
         let value = self.get("/open-apis/bot/v3/info")?;
         Ok(parse_bot_info(&value))
@@ -362,6 +418,17 @@ pub struct BotInfo {
     pub open_id: String,
     pub name: String,
     pub avatar_url: String,
+}
+
+fn chat_label(value: &Value) -> String {
+    for path in ["/name", "/i18n_names/zh_cn", "/i18n_names/en_us", "/i18n_names/ja_jp"] {
+        if let Some(name) = value.pointer(path).and_then(Value::as_str).map(str::trim) {
+            if !name.is_empty() {
+                return name.to_string();
+            }
+        }
+    }
+    String::new()
 }
 
 fn parse_bot_info(value: &Value) -> BotInfo {

@@ -958,6 +958,7 @@ const catalog: MessageCatalog = {
   "inbox.filter.chat": "채팅",
   "inbox.filter.channel": "통합",
   "inbox.channel.private": "개인 채팅 · {name}",
+  "inbox.list.named": "{name}: {prompt}",
   "inbox.filter.workflow": "워크플로",
   "common.all": "전체",
   "common.open": "열기",

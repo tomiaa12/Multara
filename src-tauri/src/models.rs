@@ -902,6 +902,12 @@ pub struct InboxItem {
     /// 飞书 / Lark 等渠道会话。没有绑定则为空。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channel_type: Option<String>,
+    /// 这条会话里最近一条用户提问。只给列表展示，不写回标题。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// 集成会话的人名、群名或备注。只给列表展示。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_label: Option<String>,
 }
 
 #[derive(Deserialize)]

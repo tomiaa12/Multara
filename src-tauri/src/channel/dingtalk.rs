@@ -578,6 +578,12 @@ pub fn decode_callback(body: &Value, installation_id: &str) -> Option<InboundMes
             .unwrap_or("")
             .to_string(),
         chat_type,
+        chat_name: body
+            .get("conversationTitle")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string),
         thread_id: None,
         root_id: None,
         parent_id: None,

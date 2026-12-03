@@ -62,6 +62,23 @@ fn handle_message(app: &AppHandle, installation: &Installation, mut message: Inb
         if !message.addressed_to_bot && !is_reply_to_bot(app, installation, &message) {
             return;
         }
+        let known = app
+            .state::<AppState>()
+            .lock_db()
+            .ok()
+            .and_then(|db| store::get_group(&db, &installation.id, &message.chat_id))
+            .and_then(|group| group.display_name)
+            .filter(|name| !name.trim().is_empty());
+        let name = if known.is_some() {
+            None
+        } else {
+            message.chat_name.clone().or_else(|| {
+                super::commands::lookup_group_name(app, installation, &message.chat_id)
+            })
+        };
+        if let Ok(db) = app.state::<AppState>().lock_db() {
+            let _ = store::touch_group(&db, &installation.id, &message.chat_id, name.as_deref());
+        }
     }
 
     let allowed = {
@@ -115,7 +132,14 @@ fn handle_message(app: &AppHandle, installation: &Installation, mut message: Inb
         return;
     }
 
-    if !store::user_has_target(&allowed) {
+    let group_has_target = message.chat_type == ChatType::Group
+        && app
+            .state::<AppState>()
+            .lock_db()
+            .ok()
+            .and_then(|db| store::get_group(&db, &installation.id, &message.chat_id))
+            .is_some_and(|group| store::group_has_target(&group));
+    if !store::user_has_target(&allowed) && !group_has_target {
         if pairing::allow_notice(&installation.id, &message.sender_id) {
             send_notice(
                 app,
@@ -664,17 +688,29 @@ fn ensure_binding(
         }
         store::retire_binding(&db, &binding.id)?;
     }
-    let target_type = user
-        .target_type
-        .as_deref()
-        .filter(|value| matches!(*value, "agent" | "squad"))
-        .ok_or_else(|| tr!("还没有为你指定智能体或小队"))?;
-    let target_id = user
-        .target_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| tr!("还没有为你指定智能体或小队"))?;
+    let group = if message.chat_type == ChatType::Group {
+        store::get_group(&db, &installation.id, &message.chat_id)
+    } else {
+        None
+    };
+    let (target_type, target_id) = if let Some(group) = group.as_ref().filter(|item| store::group_has_target(item)) {
+        (
+            group.target_type.as_deref().unwrap_or(""),
+            group.target_id.as_deref().unwrap_or("").trim(),
+        )
+    } else {
+        (
+            user.target_type
+                .as_deref()
+                .filter(|value| matches!(*value, "agent" | "squad"))
+                .ok_or_else(|| tr!("还没有为你指定智能体或小队"))?,
+            user.target_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| tr!("还没有为你指定智能体或小队"))?,
+        )
+    };
     let target_name: String = db
         .query_row(
             if target_type == "squad" {
@@ -707,7 +743,10 @@ fn ensure_binding(
         format!("{chat_label} · {first_line}")
     };
     // 关闭「读取工作区文件」或需求不在授权范围内时不挂需求，运行就没有需求工作区。
-    let grant = store::user_grant(user);
+    let grant = group
+        .as_ref()
+        .and_then(store::group_grant)
+        .unwrap_or_else(|| store::user_grant(user));
     let project_id = installation
         .project_id
         .clone()

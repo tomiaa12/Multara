@@ -4,7 +4,7 @@ import type { UnlistenFn } from "@tauri-apps/api/event";
 import { AlertTriangle, Check, ChevronDown, Copy, MessagesSquare, Pencil, Plus, RefreshCw, Trash2, X } from "@lucide/vue";
 import { onAppEvent } from "../dev/dev-events";
 import { copyText } from "../utils/clipboard";
-import type { ChannelInstallation, ChannelInstallationInput, ChannelStatus, ChannelType, ChannelUser } from "../domain/types";
+import type { ChannelGroup, ChannelInstallation, ChannelInstallationInput, ChannelStatus, ChannelType, ChannelUser } from "../domain/types";
 import { channelSourceLabel } from "../components/chat/message-speaker";
 import { confirmDialog } from "../components/ui/confirm-dialog";
 import { t } from "../i18n";
@@ -24,16 +24,53 @@ import { defaultChannelGrant, normalizeGrant, type ChannelGrant } from "../domai
 const store = useAppStore();
 const installations = ref<ChannelInstallation[]>([]);
 const users = reactive<Record<string, ChannelUser[]>>({});
+const groups = reactive<Record<string, ChannelGroup[]>>({});
 const grantEditor = ref<{
   item: ChannelInstallation;
   user: ChannelUser | null;
+  group: ChannelGroup | null;
   grant: ChannelGrant;
   targetValue: string;
 } | null>(null);
 const usersOpen = ref<Record<string, boolean>>({});
+const groupsOpen = ref<Record<string, boolean>>({});
 
 function toggleUsers(id: string) {
   usersOpen.value = { ...usersOpen.value, [id]: !usersOpen.value[id] };
+}
+function toggleGroups(id: string) {
+  const open = !groupsOpen.value[id];
+  groupsOpen.value = { ...groupsOpen.value, [id]: open };
+  if (open) void loadGroups(id);
+}
+async function loadGroups(id: string) {
+  groups[id] = await backend.listChannelGroups(id);
+}
+async function fetchGroups(item: ChannelInstallation) {
+  try {
+    groups[item.id] = await backend.refreshChannelGroups(item.id);
+  } catch (cause) {
+    error.value = String(cause).replace(/^Error:\s*/, "");
+    groups[item.id] = await backend.listChannelGroups(item.id).catch(() => groups[item.id] ?? []);
+  }
+}
+function groupTargetValue(group: ChannelGroup) {
+  return group.targetType && group.targetId ? `${group.targetType}:${group.targetId}` : "";
+}
+async function saveGroupNote(item: ChannelInstallation, group: ChannelGroup, event: Event) {
+  const note = (event.target as HTMLInputElement).value;
+  await backend.setChannelGroupNote(item.id, group.chatId, note);
+  await loadGroups(item.id);
+}
+async function saveGroupTarget(item: ChannelInstallation, group: ChannelGroup, value: string) {
+  const target = parseTargetValue(value);
+  await backend.setChannelGroupTarget(item.id, group.chatId, target.targetType, target.targetId);
+  await loadGroups(item.id);
+}
+async function removeGroup(item: ChannelInstallation, chatId: string) {
+  if (!(await confirmDialog(t("common.delete")))) return;
+  await backend.removeChannelGroup(item.id, chatId);
+  await loadGroups(item.id);
 }
 const showForm = ref(false);
 const step = ref<"pick" | "form">("pick");
@@ -307,6 +344,7 @@ function openDefaultGrant(item: ChannelInstallation) {
   grantEditor.value = {
     item,
     user: null,
+    group: null,
     grant: normalizeGrant(item.channelType, item.defaultGrant ?? defaultChannelGrant(item.channelType)),
     targetValue: item.defaultTargetType && item.defaultTargetId ? `${item.defaultTargetType}:${item.defaultTargetId}` : "",
   };
@@ -316,7 +354,18 @@ function openUserGrant(item: ChannelInstallation, user: ChannelUser) {
   grantEditor.value = {
     item,
     user,
+    group: null,
     grant: normalizeGrant(item.channelType, user.permissions ?? defaultChannelGrant(item.channelType)),
+    targetValue: "",
+  };
+}
+
+function openGroupGrant(item: ChannelInstallation, group: ChannelGroup) {
+  grantEditor.value = {
+    item,
+    user: null,
+    group,
+    grant: normalizeGrant(item.channelType, group.permissions ?? defaultChannelGrant(item.channelType)),
     targetValue: "",
   };
 }
@@ -327,6 +376,10 @@ async function saveGrant() {
   try {
     if (current.user) {
       await backend.setChannelUserGrant(current.item.id, current.user.channelUserId, current.grant);
+      await loadUsers(current.item.id);
+    } else if (current.group) {
+      await backend.setChannelGroupGrant(current.item.id, current.group.chatId, current.grant);
+      await loadGroups(current.item.id);
     } else {
       const target = parseTargetValue(current.targetValue);
       await backend.setChannelDefaults(current.item.id, target.targetType, target.targetId, current.grant);
@@ -782,7 +835,59 @@ function projectOptions() {
               </tbody>
             </table>
           </div>
-        </section>
+          </section>
+          <button v-if="item.channelType !== 'weixin'" type="button" class="channel-users-toggle" :aria-expanded="Boolean(groupsOpen[item.id])" @click="toggleGroups(item.id)">
+            <ChevronDown class="channel-users-chevron" :class="{ 'is-open': groupsOpen[item.id] }" :size="14" />
+            <span>{{ t("channels.groups") }}</span>
+            <small>{{ groups[item.id]?.length ?? 0 }}</small>
+          </button>
+          <section v-if="groupsOpen[item.id]" class="channel-users">
+            <p class="channel-hint">{{ t("channels.groupsHint") }}</p>
+            <UiButton variant="ghost" size="small" @click="fetchGroups(item)">{{ t("channels.refreshGroups") }}</UiButton>
+            <p v-if="!groups[item.id]?.length" class="empty-inline">{{ t("channels.noGroups") }}</p>
+            <div v-else class="channel-users-scroll">
+              <table class="ds-table">
+                <thead>
+                  <tr>
+                    <th>{{ t("common.name") }}</th>
+                    <th>{{ t("channels.groupId") }}</th>
+                    <th>{{ t("channels.userTarget") }}</th>
+                    <th>{{ t("channels.note") }}</th>
+                    <th>{{ t("common.actions") }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="group in groups[item.id]" :key="group.chatId">
+                    <td>{{ group.displayName || "—" }}</td>
+                    <td class="channel-user-id">{{ group.chatId }}</td>
+                    <td class="channel-user-target">
+                      <ChatTargetSelect
+                        size="sm"
+                        :model-value="groupTargetValue(group)"
+                        :placeholder="t('channels.userTargetNone')"
+                        :none-label="t('channels.userTargetNone')"
+                        :aria-label="t('channels.userTarget')"
+                        @update:model-value="(value) => saveGroupTarget(item, group, String(value ?? ''))"
+                      />
+                    </td>
+                    <td class="channel-user-note">
+                      <UiInput
+                        :model-value="group.note ?? ''"
+                        :placeholder="t('channels.notePlaceholder')"
+                        :aria-label="t('channels.note')"
+                        maxlength="200"
+                        @change="saveGroupNote(item, group, $event)"
+                      />
+                    </td>
+                    <td class="channel-user-actions">
+                      <UiButton variant="ghost" size="small" @click="openGroupGrant(item, group)">{{ t("channels.permissions") }}</UiButton>
+                      <UiButton variant="ghost" size="icon" :tip="t('common.delete')" @click="removeGroup(item, group.chatId)"><X :size="13" /></UiButton>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
         </div>
       </article>
     </div>
@@ -857,10 +962,10 @@ function projectOptions() {
     </UiModal>
     <ChannelGrantDialog
       v-if="grantEditor"
-      :title="grantEditor.user ? t('channels.permissions') : t('channels.defaultPermissions')"
+      :title="grantEditor.user || grantEditor.group ? t('channels.permissions') : t('channels.defaultPermissions')"
       :channel-type="grantEditor.item.channelType"
       :grant="grantEditor.grant"
-      :show-target="!grantEditor.user"
+      :show-target="!grantEditor.user && !grantEditor.group"
       :target-value="grantEditor.targetValue"
       :projects="projectOptions()"
       @update:grant="grantEditor && (grantEditor.grant = $event)"

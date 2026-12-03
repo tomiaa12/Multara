@@ -287,6 +287,7 @@ pub fn decode_callback(body: &Value, installation_id: &str) -> Option<InboundMes
         message_id,
         chat_id,
         chat_type,
+        chat_name: None,
         thread_id: None,
         root_id: None,
         parent_id: None,

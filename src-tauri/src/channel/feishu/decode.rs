@@ -204,6 +204,7 @@ fn decode_message(
         message_id,
         chat_id,
         chat_type,
+        chat_name: None,
         thread_id,
         root_id,
         parent_id,

@@ -958,6 +958,7 @@ const catalog: MessageCatalog = {
   "inbox.filter.chat": "チャット",
   "inbox.filter.channel": "連携",
   "inbox.channel.private": "個人チャット · {name}",
+  "inbox.list.named": "{name}：{prompt}",
   "inbox.filter.workflow": "ワークフロー",
   "common.all": "すべて",
   "common.open": "開く",

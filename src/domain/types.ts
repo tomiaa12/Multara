@@ -792,6 +792,10 @@ export interface InboxItem {
   archivedAt?: string | null;
   /** feishu / lark。渠道会话才有。 */
   channelType?: string | null;
+  /** 最近一条用户提问。只用于收件箱列表。 */
+  prompt?: string | null;
+  /** 集成会话的人名、群名或备注。只用于收件箱列表。 */
+  channelLabel?: string | null;
 }
 
 export interface InboxInput {
@@ -939,6 +943,16 @@ export interface ChannelInstallationInput {
   region?: "feishu" | "lark";
   groupEnabled: boolean;
   enabled: boolean;
+}
+
+export interface ChannelGroup {
+  chatId: string;
+  displayName?: string | null;
+  createdAt: string;
+  note?: string | null;
+  targetType?: "agent" | "squad" | null;
+  targetId?: string | null;
+  permissions?: import("./channel-grant").ChannelGrant | null;
 }
 
 export interface ChannelUser {

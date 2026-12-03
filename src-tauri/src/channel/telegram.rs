@@ -81,6 +81,20 @@ pub fn send(
     Ok(last)
 }
 
+pub fn chat_title(secret: &str, chat_id: &str) -> Result<String, String> {
+    let value = call(secret, "getChat", &json!({ "chat_id": chat_id }), 20)?;
+    let title = value
+        .pointer("/result/title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if title.is_empty() {
+        return Err("telegram chat has no title".to_string());
+    }
+    Ok(title)
+}
+
 pub fn probe(secret: &str) -> Result<(String, String), String> {
     let me = get_me(secret)?;
     Ok((me.id.clone(), me.name))
@@ -256,6 +270,12 @@ fn decode_update(update: &Value, installation_id: &str, bot: &Bot) -> Option<Inb
         message_id,
         chat_id,
         chat_type,
+        chat_name: message
+            .pointer("/chat/title")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string),
         thread_id: message
             .get("message_thread_id")
             .and_then(Value::as_i64)

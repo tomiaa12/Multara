@@ -66,3 +66,12 @@ export function inboxListTitle(item: InboxItem, contacts: FeishuContact[]) {
   if (!name) return item.title;
   return t("inbox.channel.private", { name });
 }
+
+/** 收件箱列表标题。详情页标题仍用 inboxListTitle。 */
+export function inboxRowTitle(item: InboxItem) {
+  const prompt = item.prompt?.trim() || "";
+  if (inboxSource(item) !== "channel") return prompt || item.title;
+  const name = item.channelLabel?.trim() || "";
+  if (name && prompt) return t("inbox.list.named", { name, prompt });
+  return prompt || name || item.title;
+}

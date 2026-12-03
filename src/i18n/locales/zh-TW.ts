@@ -958,6 +958,7 @@ const catalog: MessageCatalog = {
   "inbox.filter.chat": "聊天",
   "inbox.filter.channel": "整合",
   "inbox.channel.private": "私聊 · {name}",
+  "inbox.list.named": "{name}：{prompt}",
   "inbox.filter.workflow": "工作流程",
   "common.all": "全部",
   "common.open": "開啟",

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::database::AppState;
 
@@ -713,6 +713,155 @@ pub fn set_channel_user_grant(
 ) -> Result<(), String> {
     let json = serde_json::to_string(&grant).map_err(|error| error.to_string())?;
     store::set_allowed_user_grant(&*state.lock_db()?, &id, &user_id, &json)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelGroupView {
+    chat_id: String,
+    display_name: Option<String>,
+    created_at: String,
+    note: Option<String>,
+    target_type: Option<String>,
+    target_id: Option<String>,
+    permissions: Option<super::grant::ChannelGrant>,
+}
+
+pub(crate) fn lookup_group_name(
+    app: &AppHandle,
+    installation: &Installation,
+    chat_id: &str,
+) -> Option<String> {
+    if super::is_feishu(&installation.channel_type) {
+        let (_, api) = super::feishu::api_for(app, &installation.id).ok()?;
+        return api.chat_name(chat_id).ok();
+    }
+    let secret = secret::load(app, &installation.id)?;
+    match installation.channel_type.as_str() {
+        "telegram" => super::telegram::chat_title(&secret, chat_id).ok(),
+        "slack" => super::slack::channel_name(&secret, chat_id).ok(),
+        _ => None,
+    }
+}
+
+fn fill_missing_group_names(app: &AppHandle, installation: &Installation) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let db = state.lock_db()?;
+    let groups = store::list_groups(&db, &installation.id)?;
+    drop(db);
+    for group in groups {
+        if group
+            .display_name
+            .as_deref()
+            .is_some_and(|name| !name.trim().is_empty())
+        {
+            continue;
+        }
+        let Some(name) = lookup_group_name(app, installation, &group.chat_id) else {
+            continue;
+        };
+        let db = state.lock_db()?;
+        store::touch_group(&db, &installation.id, &group.chat_id, Some(&name))?;
+    }
+    Ok(())
+}
+
+fn group_view(group: store::ChannelGroup) -> ChannelGroupView {
+    ChannelGroupView {
+        permissions: store::group_grant(&group),
+        chat_id: group.chat_id,
+        display_name: group.display_name,
+        created_at: group.created_at,
+        note: group.note,
+        target_type: group.target_type,
+        target_id: group.target_id,
+    }
+}
+
+#[tauri::command]
+pub fn list_channel_groups(
+    id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<ChannelGroupView>, String> {
+    let db = state.lock_db()?;
+    store::import_groups_from_bindings(&db, &id)?;
+    Ok(store::list_groups(&db, &id)?.into_iter().map(group_view).collect())
+}
+
+#[tauri::command]
+pub fn refresh_channel_groups(
+    id: String,
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<ChannelGroupView>, String> {
+    let installation = {
+        let db = state.lock_db()?;
+        store::get_installation(&db, &id)?.ok_or_else(|| tr!("集成不存在"))?
+    };
+    if super::is_feishu(&installation.channel_type) {
+        let (_, api) = super::feishu::api_for(&app, &id)?;
+        let chats = api.list_chats()?;
+        let db = state.lock_db()?;
+        for (chat_id, name) in chats {
+            store::touch_group(
+                &db,
+                &id,
+                &chat_id,
+                (!name.is_empty()).then_some(name.as_str()),
+            )?;
+        }
+    }
+    fill_missing_group_names(&app, &installation)?;
+    list_channel_groups(id, state)
+}
+
+#[tauri::command]
+pub fn remove_channel_group(
+    id: String,
+    chat_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    store::remove_group(&*state.lock_db()?, &id, &chat_id)
+}
+
+#[tauri::command]
+pub fn set_channel_group_note(
+    id: String,
+    chat_id: String,
+    note: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    let note = note.trim();
+    store::set_group_note(&*state.lock_db()?, &id, &chat_id, (!note.is_empty()).then_some(note))
+}
+
+#[tauri::command]
+pub fn set_channel_group_target(
+    id: String,
+    chat_id: String,
+    target_type: Option<String>,
+    target_id: Option<String>,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    let target_type = target_type.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    let target_id = target_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    let (kind, target) = match (target_type, target_id) {
+        (None, None) => (None, None),
+        (Some(kind), Some(target)) if matches!(kind, "agent" | "squad") => (Some(kind), Some(target)),
+        _ => return Err(tr!("还没有为你指定智能体或小队")),
+    };
+    store::set_group_target(&*state.lock_db()?, &id, &chat_id, kind, target)
+}
+
+#[tauri::command]
+pub fn set_channel_group_grant(
+    id: String,
+    chat_id: String,
+    grant: super::grant::ChannelGrant,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    let json = serde_json::to_string(&grant).map_err(|error| error.to_string())?;
+    store::set_group_grant(&*state.lock_db()?, &id, &chat_id, &json)
 }
 
 #[derive(serde::Deserialize)]

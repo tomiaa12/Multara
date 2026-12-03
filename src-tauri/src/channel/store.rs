@@ -125,6 +125,7 @@ pub fn delete_installation(db: &Connection, id: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     for table in [
         "channel_allowed_users",
+        "channel_groups",
         "channel_session_bindings",
         "channel_inbound_dedup",
         "channel_run_deliveries",
@@ -329,6 +330,167 @@ pub fn set_allowed_user_grant(
     if updated == 0 {
         return Err(tr!("授权用户不存在"));
     }
+    Ok(())
+}
+
+#[derive(Clone, Debug)]
+pub struct ChannelGroup {
+    pub installation_id: String,
+    pub chat_id: String,
+    pub display_name: Option<String>,
+    pub note: Option<String>,
+    pub target_type: Option<String>,
+    pub target_id: Option<String>,
+    pub permissions_json: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+fn row_to_group(row: &rusqlite::Row) -> rusqlite::Result<ChannelGroup> {
+    Ok(ChannelGroup {
+        installation_id: row.get(0)?,
+        chat_id: row.get(1)?,
+        display_name: row.get(2)?,
+        note: row.get(3)?,
+        target_type: row.get(4)?,
+        target_id: row.get(5)?,
+        permissions_json: row.get(6)?,
+        created_at: row.get(7)?,
+        updated_at: row.get(8)?,
+    })
+}
+
+const GROUP_COLUMNS: &str = "installation_id, chat_id, display_name, note, target_type, target_id, permissions_json, created_at, updated_at";
+
+pub fn list_groups(db: &Connection, installation_id: &str) -> Result<Vec<ChannelGroup>, String> {
+    let mut statement = db
+        .prepare(&format!(
+            "SELECT {GROUP_COLUMNS} FROM channel_groups WHERE installation_id=?1 ORDER BY updated_at DESC"
+        ))
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([installation_id], row_to_group)
+        .map_err(|error| error.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|error| error.to_string())?;
+    Ok(rows)
+}
+
+pub fn get_group(db: &Connection, installation_id: &str, chat_id: &str) -> Option<ChannelGroup> {
+    db.query_row(
+        &format!("SELECT {GROUP_COLUMNS} FROM channel_groups WHERE installation_id=?1 AND chat_id=?2"),
+        params![installation_id, chat_id],
+        row_to_group,
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+/// 见过的群先记下来。已有名称或配置时，空名字不覆盖。
+pub fn touch_group(db: &Connection, installation_id: &str, chat_id: &str, name: Option<&str>) -> Result<(), String> {
+    let chat_id = chat_id.trim();
+    if chat_id.is_empty() {
+        return Ok(());
+    }
+    let now = Utc::now().to_rfc3339();
+    let name = name.map(str::trim).filter(|value| !value.is_empty());
+    db.execute(
+        "INSERT INTO channel_groups
+         (installation_id, chat_id, display_name, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?4)
+         ON CONFLICT(installation_id, chat_id) DO UPDATE SET
+           display_name=COALESCE(excluded.display_name, channel_groups.display_name),
+           updated_at=CASE WHEN excluded.display_name IS NULL THEN channel_groups.updated_at ELSE excluded.updated_at END",
+        params![installation_id, chat_id, name, now],
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+pub fn import_groups_from_bindings(db: &Connection, installation_id: &str) -> Result<(), String> {
+    let mut statement = db
+        .prepare(
+            "SELECT DISTINCT chat_id FROM channel_session_bindings
+             WHERE installation_id=?1 AND chat_type='group'",
+        )
+        .map_err(|error| error.to_string())?;
+    let ids = statement
+        .query_map([installation_id], |row| row.get::<_, String>(0))
+        .map_err(|error| error.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|error| error.to_string())?;
+    for chat_id in ids {
+        touch_group(db, installation_id, &chat_id, None)?;
+    }
+    Ok(())
+}
+
+pub fn group_has_target(group: &ChannelGroup) -> bool {
+    matches!(group.target_type.as_deref(), Some("agent" | "squad"))
+        && group.target_id.as_deref().is_some_and(|id| !id.trim().is_empty())
+}
+
+pub fn group_grant(group: &ChannelGroup) -> Option<super::grant::ChannelGrant> {
+    group
+        .permissions_json
+        .as_deref()
+        .and_then(|text| serde_json::from_str(text).ok())
+}
+
+pub fn set_group_note(db: &Connection, installation_id: &str, chat_id: &str, note: Option<&str>) -> Result<(), String> {
+    let updated = db
+        .execute(
+            "UPDATE channel_groups SET note=?1, updated_at=?2 WHERE installation_id=?3 AND chat_id=?4",
+            params![note, Utc::now().to_rfc3339(), installation_id, chat_id],
+        )
+        .map_err(|error| error.to_string())?;
+    if updated == 0 {
+        return Err(tr!("群不存在"));
+    }
+    Ok(())
+}
+
+pub fn set_group_target(
+    db: &Connection,
+    installation_id: &str,
+    chat_id: &str,
+    target_type: Option<&str>,
+    target_id: Option<&str>,
+) -> Result<(), String> {
+    let updated = db
+        .execute(
+            "UPDATE channel_groups SET target_type=?1, target_id=?2, updated_at=?3
+             WHERE installation_id=?4 AND chat_id=?5",
+            params![target_type, target_id, Utc::now().to_rfc3339(), installation_id, chat_id],
+        )
+        .map_err(|error| error.to_string())?;
+    if updated == 0 {
+        return Err(tr!("群不存在"));
+    }
+    Ok(())
+}
+
+pub fn set_group_grant(db: &Connection, installation_id: &str, chat_id: &str, grant_json: &str) -> Result<(), String> {
+    let updated = db
+        .execute(
+            "UPDATE channel_groups SET permissions_json=?1, updated_at=?2
+             WHERE installation_id=?3 AND chat_id=?4",
+            params![grant_json, Utc::now().to_rfc3339(), installation_id, chat_id],
+        )
+        .map_err(|error| error.to_string())?;
+    if updated == 0 {
+        return Err(tr!("群不存在"));
+    }
+    Ok(())
+}
+
+pub fn remove_group(db: &Connection, installation_id: &str, chat_id: &str) -> Result<(), String> {
+    db.execute(
+        "DELETE FROM channel_groups WHERE installation_id=?1 AND chat_id=?2",
+        params![installation_id, chat_id],
+    )
+    .map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -770,6 +932,7 @@ mod tests {
             message_id: "m1".into(),
             chat_id: "c1".into(),
             chat_type: ChatType::P2p,
+            chat_name: None,
             thread_id: None,
             root_id: None,
             parent_id: None,

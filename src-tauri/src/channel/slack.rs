@@ -107,6 +107,25 @@ pub fn send(
     Ok(last)
 }
 
+pub fn channel_name(secret: &str, channel: &str) -> Result<String, String> {
+    let tokens = parse_secret(secret)?;
+    let value = slack_call(
+        &tokens.bot,
+        "conversations.info",
+        &json!({ "channel": channel }).to_string(),
+    )?;
+    let name = value
+        .pointer("/channel/name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if name.is_empty() {
+        return Err("slack channel has no name".to_string());
+    }
+    Ok(name)
+}
+
 pub fn probe(secret: &str) -> Result<(String, String), String> {
     let tokens = parse_secret(secret)?;
     let identity = auth_test(&tokens.bot)?;
@@ -246,6 +265,7 @@ pub fn decode_event(
             .unwrap_or("")
             .to_string(),
         chat_type,
+        chat_name: None,
         thread_id: event
             .get("thread_ts")
             .and_then(Value::as_str)

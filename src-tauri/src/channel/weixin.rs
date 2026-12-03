@@ -689,6 +689,7 @@ pub fn decode_message(value: &Value) -> Option<InboundMessage> {
         message_id,
         chat_id: sender.to_string(),
         chat_type: ChatType::P2p,
+        chat_name: None,
         thread_id: None,
         root_id: None,
         parent_id: None,

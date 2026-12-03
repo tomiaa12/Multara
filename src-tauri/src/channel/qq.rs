@@ -599,6 +599,7 @@ pub fn decode_event(frame: &Value, installation_id: &str) -> Option<InboundMessa
         message_id,
         chat_id: chat_id.to_string(),
         chat_type,
+        chat_name: None,
         thread_id: None,
         root_id: None,
         parent_id: None,

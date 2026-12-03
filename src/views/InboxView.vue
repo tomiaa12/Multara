@@ -440,7 +440,7 @@ onUnmounted(() => {
         :items="visibleItems"
         :selected-id="selectedId"
         :show-source-tag="showSourceTag"
-        :contacts="channelContacts"
+        prompt-title
         @select="select"
         @scroll="onListScroll"
       />

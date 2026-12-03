@@ -2529,6 +2529,45 @@ export async function testChannelInstallation(
   return invoke<Record<string, string>>("test_channel_installation", { id });
 }
 
+export async function listChannelGroups(id: string): Promise<import("../domain/types").ChannelGroup[]> {
+  if (!hasBackend()) return [];
+  return invoke("list_channel_groups", { id });
+}
+
+export async function refreshChannelGroups(id: string): Promise<import("../domain/types").ChannelGroup[]> {
+  if (!hasBackend()) return [];
+  return invoke("refresh_channel_groups", { id });
+}
+
+export async function removeChannelGroup(id: string, chatId: string): Promise<void> {
+  if (!hasBackend()) return;
+  await invoke("remove_channel_group", { id, chatId });
+}
+
+export async function setChannelGroupNote(id: string, chatId: string, note: string): Promise<void> {
+  if (!hasBackend()) return;
+  await invoke("set_channel_group_note", { id, chatId, note });
+}
+
+export async function setChannelGroupTarget(
+  id: string,
+  chatId: string,
+  targetType: "agent" | "squad" | null,
+  targetId: string | null,
+): Promise<void> {
+  if (!hasBackend()) return;
+  await invoke("set_channel_group_target", { id, chatId, targetType, targetId });
+}
+
+export async function setChannelGroupGrant(
+  id: string,
+  chatId: string,
+  grant: import("../domain/channel-grant").ChannelGrant,
+): Promise<void> {
+  if (!hasBackend()) return;
+  await invoke("set_channel_group_grant", { id, chatId, grant });
+}
+
 export async function listChannelAllowedUsers(id: string): Promise<ChannelUser[]> {
   if (!hasBackend()) return [];
   return invoke<ChannelUser[]>("list_channel_allowed_users", { id });

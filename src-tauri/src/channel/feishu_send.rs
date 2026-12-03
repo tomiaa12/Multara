@@ -685,6 +685,7 @@ fn mirror_outbound(
         message_id: String::new(),
         chat_id: chat_id.to_string(),
         chat_type: super::ChatType::P2p,
+        chat_name: None,
         thread_id: None,
         root_id: None,
         parent_id: None,

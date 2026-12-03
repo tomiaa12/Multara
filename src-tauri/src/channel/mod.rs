@@ -199,6 +199,8 @@ pub struct InboundMessage {
     pub message_id: String,
     pub chat_id: String,
     pub chat_type: ChatType,
+    /// 平台带回的群名。私聊为空。
+    pub chat_name: Option<String>,
     pub thread_id: Option<String>,
     pub root_id: Option<String>,
     pub parent_id: Option<String>,

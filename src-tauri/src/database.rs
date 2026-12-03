@@ -319,6 +319,18 @@ pub(crate) fn migrate(db: &Connection) -> rusqlite::Result<()> {
           target_id TEXT,
           PRIMARY KEY (installation_id, channel_user_id)
         );
+        CREATE TABLE IF NOT EXISTS channel_groups (
+          installation_id TEXT NOT NULL,
+          chat_id TEXT NOT NULL,
+          display_name TEXT,
+          note TEXT,
+          target_type TEXT,
+          target_id TEXT,
+          permissions_json TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (installation_id, chat_id)
+        );
         CREATE TABLE IF NOT EXISTS channel_session_bindings (
           id TEXT PRIMARY KEY,
           installation_id TEXT NOT NULL,
