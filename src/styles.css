@@ -5634,6 +5634,9 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
   color: var(--color-text-strong);
   font-size: var(--font-size-sm);
 }
+.merge-queue .scm-hook {
+  margin: 0;
+}
 .merge-queue ol {
   display: grid;
   gap: var(--spacing-2);

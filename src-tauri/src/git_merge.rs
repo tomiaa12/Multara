@@ -315,6 +315,7 @@ pub fn apply(
     target: &MergeTarget,
     commit: &str,
     push: bool,
+    skip_verify: bool,
 ) -> Result<ApplyOutcome, String> {
     let mut outcome = ApplyOutcome::default();
     if push {
@@ -327,14 +328,27 @@ pub fn apply(
         // 找 node_modules：在依赖不一致、没链上 node_modules 的 Worktree 里会直接 MODULE_NOT_FOUND，
         // 所以从装好依赖的主工作区推。
         let push_dir = main_worktree(git, root).unwrap_or_else(|| root.to_string());
+        let mut args = vec!["push".to_string()];
+        if skip_verify {
+            args.push("--no-verify".to_string());
+        }
+        args.push(remote.to_string());
+        args.push(refspec);
+        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
         run_with_timeout(
             git,
             &push_dir,
-            &["push", remote, &refspec],
+            &arg_refs,
             Duration::from_secs(180),
             true,
         )
-        .map_err(|detail| explain_push_failure(target, &detail))?;
+        .map_err(|detail| {
+            explain_push_failure(
+                target,
+                &detail,
+                &crate::git::configured_hooks_path(&push_dir, git),
+            )
+        })?;
         outcome.pushed = true;
     }
     match rev(git, root, &target.local_ref()) {
@@ -398,7 +412,7 @@ pub fn is_non_fast_forward_push(detail: &str) -> bool {
         || lower.contains("has new commits")
 }
 
-fn explain_push_failure(target: &MergeTarget, detail: &str) -> String {
+fn explain_push_failure(target: &MergeTarget, detail: &str, hooks_path: &str) -> String {
     let lower = detail.to_lowercase();
     if is_non_fast_forward_push(detail) {
         return tr!(
@@ -415,6 +429,14 @@ fn explain_push_failure(target: &MergeTarget, detail: &str) -> String {
             "推送被拒绝：{branch} 受保护或被钩子拦截，无法直接推送。",
             branch = target.display()
         );
+    }
+    let explained = crate::hook_runtime::explain_failure(
+        crate::hook_runtime::GitOperation::Push,
+        detail,
+        hooks_path,
+    );
+    if explained.contains(crate::hook_runtime::DIAGNOSTIC_PREFIX) {
+        return explained;
     }
     tr!(
         "推送到 {branch} 失败：{detail}",
@@ -759,7 +781,7 @@ mod tests {
         else {
             panic!("expected a clean merge");
         };
-        let outcome = apply("git", root, &target, &commit, false).unwrap();
+        let outcome = apply("git", root, &target, &commit, false, false).unwrap();
 
         assert!(outcome.local_updated);
         assert_eq!(git(dir, &["branch", "--show-current"]), "feat");
@@ -859,7 +881,7 @@ mod tests {
         assert!(commit_resolution("git", merge_root, "Merge feat into sit", false).is_err());
         fs::write(merge_dir.join("a.txt"), "feat + sit\n").unwrap();
         let commit = commit_resolution("git", merge_root, "Merge feat into sit", false).unwrap();
-        apply("git", root, &target, &commit, false).unwrap();
+        apply("git", root, &target, &commit, false, false).unwrap();
         remove_worktree("git", root, merge_root);
 
         assert_eq!(git(dir, &["show", "sit:a.txt"]), "feat + sit");
@@ -929,7 +951,7 @@ mod tests {
 
         let target = resolve_target("git", root, "sit").unwrap();
         let head = head_commit("git", root).unwrap();
-        let outcome = apply("git", root, &target, &head, false).unwrap();
+        let outcome = apply("git", root, &target, &head, false, false).unwrap();
 
         assert!(!outcome.local_updated);
         assert_eq!(outcome.notes.len(), 1);
@@ -963,7 +985,7 @@ mod tests {
         else {
             panic!("expected a fast-forward");
         };
-        let outcome = apply("git", root, &target, &commit, true).unwrap();
+        let outcome = apply("git", root, &target, &commit, true, false).unwrap();
 
         assert!(outcome.pushed);
         assert!(!outcome.local_updated);
@@ -975,6 +997,29 @@ mod tests {
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&pushed.stdout).trim(), head);
         assert_eq!(git(dir, &["branch", "--show-current"]), "feat");
+    }
+
+    #[test]
+    fn missing_pre_push_module_is_a_skippable_hook_card() {
+        let target = MergeTarget {
+            branch: "uat".into(),
+            remote: Some("origin".into()),
+        };
+        let detail = "\
+Error: Cannot find module '/tmp/repo/node_modules/@fs/git-commit-lint/scripts/pre-push-check.js'
+    at Function._resolveFilename (node:internal/modules/cjs/loader:1430:15) {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+error: failed to push some refs to 'http://example.test/repo.git'";
+        let message = explain_push_failure(&target, detail, ".husky");
+        assert!(message.contains(crate::hook_runtime::DIAGNOSTIC_PREFIX));
+        assert!(message.contains("\"skippable\":true"));
+        assert!(message.contains("\"repairable\":true"));
+        assert!(message.contains("\"operation\":\"push\""));
+        assert!(message.contains("推送被本地 pre-push 拦住"));
+        assert!(message.contains("缺少 node_modules"));
+        assert!(!message.contains("Cannot find module"));
     }
 
     #[test]

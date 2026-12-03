@@ -2214,6 +2214,7 @@ export async function gitMergeIntoBranch(input: {
   workspaceId: string;
   target: string;
   push: boolean;
+  skipVerify?: boolean;
   chatTargetType: "agent" | "squad";
   chatTargetId: string;
 }): Promise<MergeIntoResult> {

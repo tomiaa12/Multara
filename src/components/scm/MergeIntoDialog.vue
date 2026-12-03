@@ -9,6 +9,7 @@ import type { GitRepositoryStatus, MergeIntoResult, MergePreview, Workspace } fr
 import * as backend from "../../services/backend";
 import { t } from "../../i18n";
 import { useAppStore } from "../../stores/app";
+import { parseGitHookFailure } from "../workbench/git-hook-error";
 import UiButton from "../ui/UiButton.vue";
 import UiInput from "../ui/UiInput.vue";
 import SegmentedTabs from "../ui/SegmentedTabs.vue";
@@ -70,6 +71,7 @@ const refreshing = ref(false);
 const error = ref("");
 const outcomes = ref<MergeOutcome[]>([]);
 const dragIndex = ref(-1);
+const hookNotice = ref("");
 
 const current = computed(() => props.repository.branch);
 const locals = computed(() => props.repository.branches.filter((name) => name !== current.value));
@@ -139,6 +141,21 @@ const queueTitle = computed(() => {
   return resultTitle.value;
 });
 const blocked = computed(() => running.value || Boolean(conflictOutcome.value));
+const hookFailure = computed(() => {
+  const row = outcomes.value.find((item) => item.status === "error");
+  if (!row) return null;
+  const failure = parseGitHookFailure(row.error);
+  if (!failure) return null;
+  return { name: row.name, failure };
+});
+const hookLines = computed(() =>
+  (hookFailure.value?.failure.message ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean),
+);
+const hookTitle = computed(() => hookLines.value[0] ?? "");
+const hookDetails = computed(() => hookLines.value.slice(1));
 
 /** 常用列表全局共用：别的项目选过的分支名也留着，这个项目里存在才会显示。 */
 function readRecent() {
@@ -230,6 +247,39 @@ function patchOutcome(name: string, patch: Partial<MergeOutcome>) {
   outcomes.value = outcomes.value.map((item) => (item.name === name ? { ...item, ...patch } : item));
 }
 
+function errorText(cause: unknown) {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+async function runTarget(name: string, skipVerify: boolean) {
+  const item = picked.value.find((row) => row.name === name);
+  const row = outcomes.value.find((entry) => entry.name === name);
+  patchOutcome(name, { status: "running", error: "" });
+  const outcome = await store.mergeIntoBranch(
+    props.workspace.id,
+    name,
+    Boolean(row?.pushRequested && item?.preview?.remote),
+    skipVerify,
+  );
+  const status = outcome.status === "conflict" ? "conflict" : outcome.status;
+  patchOutcome(name, { status, result: outcome, error: "" });
+  if (status === "merged" || status === "up_to_date") emit("merged");
+  return outcome;
+}
+
+function deferAfter(name: string) {
+  const queue = outcomes.value;
+  const index = queue.findIndex((item) => item.name === name);
+  const pending = queue.slice(index + 1).filter((item) => item.status === "queued" || item.status === "pending" || item.status === "stopped");
+  for (const row of pending) patchOutcome(row.name, { status: "pending" });
+  emit("defer", {
+    workspaceId: props.workspace.id,
+    pending: pending.map((row) => row.name),
+    push: push.value && canPush.value,
+  });
+  emit("close");
+}
+
 function rowClass(row: { item: PickedTarget; outcome: MergeOutcome | null }) {
   const status = row.outcome?.status || row.item.preview?.plan;
   return [status ? `is-${status}` : "", row.outcome ? "is-reporting" : ""];
@@ -239,6 +289,7 @@ async function start() {
   if (!canStart.value) return;
   running.value = true;
   error.value = "";
+  hookNotice.value = "";
   saveRecent();
   const pushRequested = push.value && canPush.value;
   const queue = mergeRunOrder(picked.value.flatMap((item) => {
@@ -283,7 +334,7 @@ async function start() {
       patchOutcome(item.name, {
         status: "error",
         result: null,
-        error: cause instanceof Error ? cause.message : String(cause),
+        error: errorText(cause),
       });
       for (const row of queue.slice(index + 1)) patchOutcome(row.name, { status: "stopped" });
       break;
@@ -291,6 +342,56 @@ async function start() {
   }
   running.value = false;
   if (mergedAny) emit("merged");
+}
+
+async function continueStopped() {
+  const pending = outcomes.value.filter((item) => item.status === "stopped");
+  for (const [index, item] of pending.entries()) {
+    try {
+      const outcome = await runTarget(item.name, false);
+      if (outcome.status === "conflict" && outcome.mergeSession) {
+        deferAfter(item.name);
+        return;
+      }
+    } catch (cause) {
+      patchOutcome(item.name, { status: "error", result: null, error: errorText(cause) });
+      for (const row of pending.slice(index + 1)) patchOutcome(row.name, { status: "stopped" });
+      return;
+    }
+  }
+}
+
+async function repairHookRuntime() {
+  if (running.value) return;
+  running.value = true;
+  error.value = "";
+  try {
+    hookNotice.value = await backend.gitRepairWorktreeRuntime(props.workspace.id);
+  } catch (cause) {
+    error.value = errorText(cause);
+  } finally {
+    running.value = false;
+  }
+}
+
+async function skipHooksOnce() {
+  const current = hookFailure.value;
+  if (!current?.failure.skippable || running.value) return;
+  running.value = true;
+  error.value = "";
+  hookNotice.value = "";
+  try {
+    const outcome = await runTarget(current.name, true);
+    if (outcome.status === "conflict" && outcome.mergeSession) {
+      deferAfter(current.name);
+      return;
+    }
+    await continueStopped();
+  } catch (cause) {
+    patchOutcome(current.name, { status: "error", result: null, error: errorText(cause) });
+  } finally {
+    running.value = false;
+  }
 }
 
 const mergeId = computed(() => conflictOutcome.value?.result?.mergeSession?.id ?? "");
@@ -454,6 +555,17 @@ onMounted(() => {
                     <UiTooltip v-if="!row.outcome" :content="t('scm.merge.dragOrder')">
                       <Codicon name="gripper" :size="14" />
                     </UiTooltip>
+                  </div>
+                  <div v-if="hookFailure && row.item.name === hookFailure.name" class="scm-hook">
+                    <div class="scm-hook-copy">
+                      <p class="scm-hook-title">{{ hookTitle }}</p>
+                      <p v-for="(line, lineIndex) in hookDetails" :key="lineIndex" class="scm-hook-line">{{ line }}</p>
+                      <p v-if="hookNotice" class="scm-hook-line">{{ hookNotice }}</p>
+                    </div>
+                    <div class="scm-hook-options">
+                      <UiButton v-if="hookFailure.failure.repairable" size="small" variant="primary" type="button" :disabled="running" @click="repairHookRuntime">{{ t("scm.repairRuntime") }}</UiButton>
+                      <UiButton v-if="hookFailure.failure.skippable" size="small" type="button" :disabled="running" @click="skipHooksOnce">{{ t("scm.skipHooks") }}</UiButton>
+                    </div>
                   </div>
                   <ul v-if="row.outcome?.result?.conflicts.length" class="merge-conflicts">
                     <li v-for="file in row.outcome?.result?.conflicts || []" :key="file">

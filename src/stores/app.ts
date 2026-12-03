@@ -1747,7 +1747,7 @@ export const useAppStore = defineStore("app", () => {
 
   const mergeStarts = new Set<string>();
 
-  async function mergeIntoBranch(workspaceId: string, target: string, push: boolean) {
+  async function mergeIntoBranch(workspaceId: string, target: string, push: boolean, skipVerify = false) {
     if (!data.value) throw new Error(t("app.dataNotLoaded"));
     if (mergeStarts.has(workspaceId) || sourceHasActiveMerge(data.value.mergeSessions, workspaceId)) {
       throw new Error(t("scm.merge.alreadyMerging"));
@@ -1761,6 +1761,7 @@ export const useAppStore = defineStore("app", () => {
         workspaceId,
         target,
         push,
+        skipVerify,
         chatTargetType: chat.type,
         chatTargetId: chat.id,
       });

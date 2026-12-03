@@ -130,6 +130,9 @@ pub struct MergeIntoInput {
     /// 有冲突时新建合并会话所用的执行者（智能体或小队）。
     pub chat_target_type: String,
     pub chat_target_id: String,
+    /// 本次推送跳过 pre-push 等本地钩子。
+    #[serde(default)]
+    pub skip_verify: bool,
 }
 
 #[derive(Serialize, Default)]
@@ -478,7 +481,7 @@ pub async fn git_merge_into_branch(
                     true,
                 );
             }
-            match git_merge::apply(&git, &root, &target, &commit, input.push) {
+            match git_merge::apply(&git, &root, &target, &commit, input.push, input.skip_verify) {
                 Ok(outcome) => {
                     result.status = "merged";
                     result.commit = Some(commit.chars().take(7).collect());
@@ -772,7 +775,14 @@ pub async fn git_finish_merge_session(
                 &crate::git::configured_hooks_path(&workspace.work_path, &git),
             )
         })?;
-        let outcome = git_merge::apply(&git, &workspace.source_path, &target, &commit, merge.push)?;
+        let outcome = git_merge::apply(
+            &git,
+            &workspace.source_path,
+            &target,
+            &commit,
+            merge.push,
+            skip_verify,
+        )?;
         close_merge(state, &merge, &workspace, &git, "completed")?;
         Ok(MergeFinishResult {
             commit: commit.chars().take(7).collect(),

@@ -176,6 +176,12 @@ describe("merge targets", () => {
     expect(mergeResultLines({ status: "running", pushRequested: false })[0]?.text).toBe("正在合并…");
     expect(mergeResultLines({ status: "stopped", pushRequested: false })[0]?.text).toBe("未继续，前面的分支没有合并成功");
     expect(mergeResultLines({
+      status: "error",
+      pushRequested: true,
+      error: '@@multara-hook@@{"kind":"local_hook","repairable":true,"skippable":true,"operation":"push"}\n推送被本地 pre-push 拦住\n缺少 node_modules',
+    })).toEqual([]);
+    expect(mergeResultLines({ status: "error", pushRequested: true, error: "推送到 origin/uat 失败：rejected" })[0]?.text).toBe("推送到 origin/uat 失败：rejected");
+    expect(mergeResultLines({
       status: "conflict",
       pushRequested: false,
       result: {

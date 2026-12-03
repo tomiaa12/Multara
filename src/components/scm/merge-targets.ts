@@ -1,4 +1,5 @@
 import type { MergeIntoResult, MergePreview } from "../../domain/types";
+import { parseGitHookFailure } from "../workbench/git-hook-error";
 import { t } from "../../i18n";
 
 export const MERGE_FILTER_ALL = "all";
@@ -245,7 +246,11 @@ export function mergeResultLines(input: {
   error?: string;
   pushRequested: boolean;
 }): MergeResultLine[] {
-  if (input.status === "error") return [{ text: input.error || t("scm.merge.result.failed"), warn: true }];
+  if (input.status === "error") {
+    // 钩子失败用卡片呈现，不把诊断前缀和 Node 堆栈铺进这一行。
+    if (parseGitHookFailure(input.error)) return [];
+    return [{ text: input.error || t("scm.merge.result.failed"), warn: true }];
+  }
   if (input.status === "pending") return [{ text: t("scm.merge.result.pending"), warn: false }];
   if (input.status === "queued") return [{ text: t("scm.merge.queue.waiting"), warn: false }];
   if (input.status === "running") return [{ text: t("scm.merge.running"), warn: false }];
