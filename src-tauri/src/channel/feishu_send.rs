@@ -14,7 +14,7 @@ use crate::models::{ChatMessage, FeishuSendView, InboxInput};
 use super::feishu::api::FeishuApi;
 use super::outbound::OUTBOUND_CHUNK_CHARS;
 use super::store::{self, record_outbound};
-use super::{Installation, TYPE_FEISHU, TYPE_LARK};
+use super::Installation;
 
 const HANDLE_PREFIX: &str = "feishu:";
 
@@ -62,13 +62,15 @@ struct Allowance {
     installation_name: String,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Target {
     root_run_id: String,
     actor_run_id: String,
     handle: String,
     installation_id: String,
     open_id: String,
+    /// `open_id` 发给人，`chat_id` 发给群。
+    receive_id_type: String,
     label: String,
     body: String,
 }
@@ -89,30 +91,14 @@ pub fn resolve(
         if !seen.insert(key) {
             continue;
         }
-        let row: Option<(String, String, Option<String>)> = db
-            .query_row(
-                "SELECT i.name, i.channel_type, u.display_name
-                 FROM channel_allowed_users u
-                 JOIN channel_installations i ON i.id = u.installation_id
-                 WHERE u.installation_id=?1 AND u.channel_user_id=?2
-                   AND i.enabled != 0 AND i.channel_type IN ('feishu', 'lark')",
-                params![installation_id, open_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()
-            .map_err(|error| error.to_string())?;
-        let Some((name, _channel_type, display_name)) = row else {
+        let Some(found) = lookup_recipient(db, installation_id, open_id)? else {
             return Err(tr!("这个飞书联系人现在不能发送"));
         };
-        let label = display_name
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| unnamed(open_id));
         resolved.push(ResolvedRecipient {
             installation_id: installation_id.to_string(),
             open_id: open_id.to_string(),
-            label,
-            installation_name: name,
+            label: found.label,
+            installation_name: found.installation_name,
         });
     }
     Ok(resolved)
@@ -228,6 +214,16 @@ pub fn prompt_for_run(db: &Connection, run_id: &str) -> Result<String, String> {
     lines.push(tr!(
         "发送：multara feishu send --to <句柄> --text \"<正文>\""
     ));
+    if rows.iter().any(|row| {
+        lookup_recipient(db, &row.installation_id, &row.open_id)
+            .ok()
+            .flatten()
+            .is_some_and(|found| found.group)
+    }) {
+        lines.push(tr!(
+            "发到群时，要提醒谁就在正文里写 @姓名。发送时会按群成员名单补上飞书 id。群成员名单被拒绝时，改用已授权联系人；两边都没有的人仍是普通文字。"
+        ));
+    }
     lines.push(tr!("发送由本次运行执行。"));
     Ok(lines.join("\n"))
 }
@@ -466,13 +462,16 @@ pub fn resend_feishu_send(id: String, app: AppHandle) -> Result<(), String> {
 }
 
 fn deliver(db: &Connection, target: &Target, api: &FeishuApi) -> Result<String, String> {
-    let payload = serde_json::json!({ "text": target.body }).to_string();
-    match api.send_to("open_id", &target.open_id, "text", &payload) {
+    let (body, member_error) = mentioned_group_body(db, api, target);
+    let payload = serde_json::json!({ "text": body }).to_string();
+    let mut sending = target.clone();
+    sending.body = body;
+    match api.send_to(&sending.receive_id_type, &sending.open_id, "text", &payload) {
         Ok(sent) => {
-            let inbox_session_id = mirror_outbound(db, target, &sent.chat_id).ok().flatten();
+            let inbox_session_id = mirror_outbound(db, &sending, &sent.chat_id).ok().flatten();
             write_send(
                 db,
-                target,
+                &sending,
                 "sent",
                 None,
                 Some(&sent.message_id),
@@ -488,13 +487,116 @@ fn deliver(db: &Connection, target: &Target, api: &FeishuApi) -> Result<String, 
                     "proactive",
                 );
             }
-            Ok(tr!("已发给 {label}", label = target.label))
+            let sent_label = tr!("已发给 {label}", label = sending.label);
+            let filled = sending.body != target.body;
+            Ok(match member_error {
+                Some(_) if filled => tr!(
+                    "{sent}。群成员名单被拒绝，已按已授权联系人补上能对上的 @。",
+                    sent = sent_label
+                ),
+                Some(error) => tr!(
+                    "{sent}。没有拿到群成员名单：{error}。正文里的 @姓名 不会在群里提醒。",
+                    sent = sent_label,
+                    error = error
+                ),
+                None => sent_label,
+            })
         }
         Err(error) => {
-            write_send(db, target, "failed", Some(&error), None, None, None)?;
+            write_send(db, &sending, "failed", Some(&error), None, None, None)?;
             Err(error)
         }
     }
+}
+
+/// 发到群时，把正文里的 `@姓名` 换成飞书能提醒的 `<at>`。
+/// 群成员接口被拒绝时，改用这个集成已授权联系人的姓名和 open_id。
+fn mentioned_group_body(db: &Connection, api: &FeishuApi, target: &Target) -> (String, Option<String>) {
+    if target.receive_id_type != "chat_id" {
+        return (target.body.clone(), None);
+    }
+    match api.list_members(&target.open_id) {
+        Ok(members) => (apply_member_mentions(&target.body, &members), None),
+        Err(error) => (
+            apply_member_mentions(&target.body, &allowed_mention_pairs(db, &target.installation_id)),
+            Some(error),
+        ),
+    }
+}
+
+fn allowed_mention_pairs(db: &Connection, installation_id: &str) -> Vec<(String, String)> {
+    let users = store::list_allowed_users(db, installation_id).unwrap_or_default();
+    let mut pairs = Vec::new();
+    for user in users {
+        let id = user.channel_user_id.trim();
+        if id.is_empty() {
+            continue;
+        }
+        let name = user
+            .display_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let note = user
+            .note
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        if let Some(name) = name.clone() {
+            pairs.push((id.to_string(), name));
+        }
+        if let Some(note) = note.filter(|note| name.as_ref() != Some(note)) {
+            pairs.push((id.to_string(), note));
+        }
+    }
+    pairs
+}
+
+fn apply_member_mentions(text: &str, members: &[(String, String)]) -> String {
+    let mut named: Vec<&(String, String)> = members
+        .iter()
+        .filter(|(_, name)| !name.trim().is_empty())
+        .collect();
+    named.sort_by_key(|(_, name)| std::cmp::Reverse(name.chars().count()));
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut index = 0;
+    while index < chars.len() {
+        if let Some(end) = at_tag_end(&chars, index) {
+            out.extend(chars[index..end].iter());
+            index = end;
+            continue;
+        }
+        let mark = chars[index] == '@' || chars[index] == '＠';
+        if mark {
+            let start = if chars.get(index + 1) == Some(&' ') { index + 2 } else { index + 1 };
+            if let Some((id, name)) = named.iter().find(|(_, name)| starts_with_chars(&chars[start..], name)) {
+                out.push_str(&format!("<at user_id=\"{id}\">{name}</at>"));
+                index = start + name.chars().count();
+                continue;
+            }
+        }
+        out.push(chars[index]);
+        index += 1;
+    }
+    out
+}
+
+fn starts_with_chars(chars: &[char], name: &str) -> bool {
+    let name: Vec<char> = name.chars().collect();
+    chars.len() >= name.len() && chars[..name.len()] == name
+}
+
+fn at_tag_end(chars: &[char], index: usize) -> Option<usize> {
+    let rest: String = chars[index..].iter().collect();
+    if !rest.starts_with("<at ") && !rest.starts_with("<at>") {
+        return None;
+    }
+    let end = rest.find("</at>")?;
+    let taken = rest[..end + "</at>".len()].chars().count();
+    Some(index + taken)
 }
 
 fn authorize(db: &Connection, run_id: &str, handle: &str, text: &str) -> Result<Target, String> {
@@ -526,6 +628,7 @@ fn authorize(db: &Connection, run_id: &str, handle: &str, text: &str) -> Result<
         root_run_id: root,
         actor_run_id: run_id.to_string(),
         handle: allowance.handle,
+        receive_id_type: receive_id_type(db, &allowance.installation_id, &allowance.open_id),
         installation_id: allowance.installation_id,
         open_id: allowance.open_id,
         label: allowance.label,
@@ -557,6 +660,7 @@ fn authorize_resend(db: &Connection, id: &str) -> Result<Target, String> {
         return Err(tr!("没有可重发的飞书消息"));
     };
     ensure_still_allowed(db, &installation_id, &open_id)?;
+    let receive_id_type = receive_id_type(db, &installation_id, &open_id);
     if already_sent(db, &root, &handle)? {
         return Err(tr!("这个收件人已经发过"));
     }
@@ -566,6 +670,7 @@ fn authorize_resend(db: &Connection, id: &str) -> Result<Target, String> {
         handle,
         installation_id,
         open_id,
+        receive_id_type,
         label,
         body,
     })
@@ -1002,27 +1107,86 @@ fn installation(db: &Connection, id: &str) -> Result<Installation, String> {
     store::get_installation(db, id)?.ok_or_else(|| tr!("渠道连接不存在"))
 }
 
+struct ListedRecipient {
+    installation_name: String,
+    label: String,
+    group: bool,
+}
+
+fn lookup_recipient(
+    db: &Connection,
+    installation_id: &str,
+    id: &str,
+) -> Result<Option<ListedRecipient>, String> {
+    let person: Option<(String, Option<String>)> = db
+        .query_row(
+            "SELECT i.name, u.display_name
+             FROM channel_allowed_users u
+             JOIN channel_installations i ON i.id = u.installation_id
+             WHERE u.installation_id=?1 AND u.channel_user_id=?2
+               AND i.enabled != 0 AND i.channel_type IN ('feishu', 'lark')",
+            params![installation_id, id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    if let Some((name, display_name)) = person {
+        let label = display_name
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| unnamed(id));
+        return Ok(Some(ListedRecipient {
+            installation_name: name,
+            label,
+            group: false,
+        }));
+    }
+    let group: Option<(String, Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT i.name, g.display_name, g.note
+             FROM channel_groups g
+             JOIN channel_installations i ON i.id = g.installation_id
+             WHERE g.installation_id=?1 AND g.chat_id=?2
+               AND i.enabled != 0 AND i.channel_type IN ('feishu', 'lark')",
+            params![installation_id, id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    let Some((name, display_name, note)) = group else {
+        return Ok(None);
+    };
+    let label = display_name
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            note.map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        })
+        .unwrap_or_else(|| unnamed_group(id));
+    Ok(Some(ListedRecipient {
+        installation_name: name,
+        label,
+        group: true,
+    }))
+}
+
+fn receive_id_type(db: &Connection, installation_id: &str, id: &str) -> String {
+    match lookup_recipient(db, installation_id, id) {
+        Ok(Some(found)) if found.group => "chat_id".to_string(),
+        _ => "open_id".to_string(),
+    }
+}
+
 fn ensure_still_allowed(
     db: &Connection,
     installation_id: &str,
     open_id: &str,
 ) -> Result<(), String> {
-    let allowed: bool = db
-        .query_row(
-            "SELECT EXISTS(
-               SELECT 1 FROM channel_allowed_users u
-               JOIN channel_installations i ON i.id = u.installation_id
-               WHERE u.installation_id=?1 AND u.channel_user_id=?2
-                 AND i.enabled != 0 AND i.channel_type IN (?3, ?4)
-             )",
-            params![installation_id, open_id, TYPE_FEISHU, TYPE_LARK],
-            |row| row.get(0),
-        )
-        .unwrap_or(false);
-    if allowed {
-        Ok(())
-    } else {
-        Err(tr!("这个飞书联系人现在不能发送"))
+    match lookup_recipient(db, installation_id, open_id) {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err(tr!("这个飞书联系人现在不能发送")),
+        Err(error) => Err(error),
     }
 }
 
@@ -1081,6 +1245,18 @@ fn handle_index(handle: &str) -> u32 {
         .next()
         .and_then(|value| value.parse().ok())
         .unwrap_or(0)
+}
+
+fn unnamed_group(chat_id: &str) -> String {
+    let tail: String = chat_id
+        .chars()
+        .rev()
+        .take(6)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
+    tr!("飞书群 · {tail}", tail = tail)
 }
 
 fn unnamed(open_id: &str) -> String {
@@ -1180,6 +1356,65 @@ mod tests {
             &"字".repeat(OUTBOUND_CHUNK_CHARS + 1)
         )
         .is_err());
+    }
+
+    #[test]
+    fn group_chip_resolves_and_sends_by_chat_id() {
+        let db = db();
+        db.execute(
+            "INSERT INTO channel_groups
+             (installation_id, chat_id, display_name, note, created_at, updated_at)
+             VALUES ('inst', 'oc_group', NULL, '群备注', 't0', 't0')",
+            [],
+        )
+        .unwrap();
+        let resolved = resolve(
+            &db,
+            &[FeishuRecipientInput {
+                installation_id: "inst".into(),
+                open_id: "oc_group".into(),
+            }],
+        )
+        .unwrap();
+        assert_eq!(resolved[0].label, "群备注");
+        grant(&db, &["r1".into()], &resolved).unwrap();
+        let target = authorize(&db, "r1", "feishu:1", "hello").unwrap();
+        assert_eq!(target.receive_id_type, "chat_id");
+        assert_eq!(target.open_id, "oc_group");
+    }
+
+    #[test]
+    fn group_mentions_use_member_ids_and_keep_existing_at_tags() {
+        let members = vec![
+            ("ou_a".into(), "施怡".into()),
+            ("ou_long".into(), "施怡怡".into()),
+            ("ou_b".into(), "邝永鑫".into()),
+        ];
+        let text = "<at user_id=\"ou_b\">邝永鑫</at> @施怡 和 @施怡怡";
+        assert_eq!(
+            apply_member_mentions(text, &members),
+            "<at user_id=\"ou_b\">邝永鑫</at> <at user_id=\"ou_a\">施怡</at> 和 <at user_id=\"ou_long\">施怡怡</at>"
+        );
+        assert_eq!(apply_member_mentions("没有艾特", &members), "没有艾特");
+    }
+
+    #[test]
+    fn rejected_member_list_uses_authorized_names() {
+        let db = db();
+        db.execute(
+            "INSERT INTO channel_allowed_users
+             (installation_id, channel_user_id, display_name, note, role, created_at)
+             VALUES ('inst', 'ou_note', NULL, '施怡', 'member', 't1')",
+            [],
+        )
+        .unwrap();
+        let pairs = allowed_mention_pairs(&db, "inst");
+        assert!(pairs.iter().any(|(id, name)| id == "ou_abcdef" && name == "张三"));
+        assert!(pairs.iter().any(|(id, name)| id == "ou_note" && name == "施怡"));
+        assert_eq!(
+            apply_member_mentions("@张三 @施怡 @不在名单", &pairs),
+            "<at user_id=\"ou_abcdef\">张三</at> <at user_id=\"ou_note\">施怡</at> @不在名单"
+        );
     }
 
     #[test]

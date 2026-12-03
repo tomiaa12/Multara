@@ -143,6 +143,42 @@ impl FeishuApi {
         Ok(chats)
     }
 
+    /// 群成员的 open_id 和姓名。机器人要在群里，并且有「查看群成员」权限。
+    pub fn list_members(&self, chat_id: &str) -> Result<Vec<(String, String)>, String> {
+        let mut page = String::new();
+        let mut members = Vec::new();
+        for _ in 0..20 {
+            let path = if page.is_empty() {
+                format!("/open-apis/im/v1/chats/{chat_id}/members?member_id_type=open_id&page_size=100")
+            } else {
+                format!("/open-apis/im/v1/chats/{chat_id}/members?member_id_type=open_id&page_size=100&page_token={page}")
+            };
+            let value = self.get(&path)?;
+            let code = value.get("code").and_then(|item| item.as_i64()).unwrap_or(0);
+            if code != 0 {
+                let message = value.get("msg").and_then(|item| item.as_str()).unwrap_or("list members failed");
+                return Err(message.to_string());
+            }
+            let data = value.get("data").cloned().unwrap_or(Value::Null);
+            if let Some(items) = data.get("items").and_then(|item| item.as_array()) {
+                for item in items {
+                    let id = item.get("member_id").and_then(|value| value.as_str()).unwrap_or("").trim();
+                    if id.is_empty() {
+                        continue;
+                    }
+                    let name = item.get("name").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+                    members.push((id.to_string(), name));
+                }
+            }
+            let more = data.get("has_more").and_then(|item| item.as_bool()).unwrap_or(false);
+            page = data.get("page_token").and_then(|item| item.as_str()).unwrap_or("").to_string();
+            if !more || page.is_empty() {
+                break;
+            }
+        }
+        Ok(members)
+    }
+
     pub fn chat_name(&self, chat_id: &str) -> Result<String, String> {
         let value = self.get(&format!("/open-apis/im/v1/chats/{chat_id}"))?;
         let code = value.get("code").and_then(|item| item.as_i64()).unwrap_or(0);

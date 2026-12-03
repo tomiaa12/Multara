@@ -587,11 +587,35 @@
     "ja": "Feishu ユーザー · {tail}",
     "ko": "Feishu 사용자 · {tail}"
   },
+  "飞书群 · {tail}": {
+    "en": "Feishu group · {tail}",
+    "zh-TW": "飛書群 · {tail}",
+    "ja": "Feishu グループ · {tail}",
+    "ko": "Feishu 그룹 · {tail}"
+  },
   "本条消息允许发给以下飞书联系人。按用户的话决定发给谁，没有点名的不要发：": {
     "en": "This message may be sent to these Feishu contacts. Send only to the people the user named:",
     "zh-TW": "本則訊息允許發給以下飛書聯絡人。按使用者的話決定發給誰，沒有點名的不要發：",
     "ja": "このメッセージは次の Feishu 連絡先に送れます。ユーザーが名指しした人にだけ送ってください：",
     "ko": "이 메시지는 다음 Feishu 연락처에게 보낼 수 있습니다. 사용자가 지목한 사람에게만 보내세요:"
+  },
+  "发到群时，要提醒谁就在正文里写 @姓名。发送时会按群成员名单补上飞书 id。群成员名单被拒绝时，改用已授权联系人；两边都没有的人仍是普通文字。": {
+    "en": "In a group, write @name for anyone who should be notified. The send fills in the Feishu id from the member list. If that list is rejected, authorized contacts are used instead. Anyone in neither stays plain text.",
+    "zh-TW": "發到群時，要提醒誰就在正文裡寫 @姓名。傳送時會按群成員名單補上飛書 id。群成員名單被拒絕時，改用已授權聯絡人；兩邊都沒有的人仍是普通文字。",
+    "ja": "グループへ送るときは、通知したい人を本文に @名前 と書いてください。送信時にメンバー一覧から Feishu id を補います。一覧が拒否されたときは許可済みの連絡先を使います。どちらにもいない人は普通の文字のままです。",
+    "ko": "그룹으로 보낼 때는 알릴 사람을 본문에 @이름 으로 쓰세요. 보낼 때 멤버 목록에서 Feishu id를 채웁니다. 목록이 거부되면 이미 허가된 연락처를 씁니다. 둘 다에 없는 사람은 일반 텍스트로 남습니다."
+  },
+  "{sent}。群成员名单被拒绝，已按已授权联系人补上能对上的 @。": {
+    "en": "{sent}. The member list was rejected, so matching @mentions were filled from authorized contacts.",
+    "zh-TW": "{sent}。群成員名單被拒絕，已按已授權聯絡人補上能對上的 @。",
+    "ja": "{sent}。メンバー一覧は拒否されたため、一致した @ は許可済みの連絡先から補いました。",
+    "ko": "{sent}. 멤버 목록이 거부되어, 일치하는 @는 허가된 연락처에서 채웠습니다."
+  },
+  "{sent}。没有拿到群成员名单：{error}。正文里的 @姓名 不会在群里提醒。": {
+    "en": "{sent}. The group member list was not available: {error}. @name in the text will not notify anyone.",
+    "zh-TW": "{sent}。沒有拿到群成員名單：{error}。正文裡的 @姓名 不會在群裡提醒。",
+    "ja": "{sent}。グループメンバー一覧を取得できませんでした：{error}。本文の @名前 は通知されません。",
+    "ko": "{sent}. 그룹 멤버 목록을 가져오지 못했습니다: {error}. 본문의 @이름은 알림이 가지 않습니다."
   },
   "发送：multara feishu send --to <句柄> --text \"<正文>\"": {
     "en": "Send: multara feishu send --to <handle> --text \"<text>\"",

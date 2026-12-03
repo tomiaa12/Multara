@@ -130,12 +130,20 @@ function onChange(nextNodes: ComposerNode[]) {
   );
 }
 
-function startReask() {
+async function startReask() {
   if (props.viewOnly || !props.enableReplay) return;
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && root.value?.contains(active)) active.blur();
+  await nextTick();
   const serialized = composer.value?.serialize();
-  const content = serialized && !serialized.empty
+  const content = serialized
     ? formatAgentPrompt(serialized.nodes, { directMentions: true })
     : props.message.content;
+  if (!content.trim() && !replayAttachments.value.length) {
+    editNotice.value = t("chat.reaskEmpty");
+    return;
+  }
+  editNotice.value = "";
   emit("start-reask", props.message.id, content, replayAttachments.value);
 }
 
@@ -322,6 +330,7 @@ watch(
       :allow-target-change="allowTargetChange && !viewOnly"
       :can-send="!viewOnly && !draftEmpty"
       :readonly="viewOnly"
+      submit-on-compose-confirm
       :show-context-usage="false"
       footer-mode="focus"
       @change="onChange"
@@ -346,9 +355,9 @@ watch(
           <UiButton
             v-else
             class="ds-send-button send-button"
-            type="submit"
-            :disabled="draftEmpty"
+            type="button"
             :tip="t('chat.send')"
+            @click="startReask"
           >
             <ArrowUp :size="16" />
           </UiButton>

@@ -1545,7 +1545,12 @@ async function startReaskFromMessage(
   reaskTarget.value = { messageId, content, attachments };
   const filesByMessage = diffStore.snapshots.get(session.value.id) ?? new Map();
   if (!reaskTouchesFiles(sessionMessages.value, messageId, filesByMessage)) {
-    void confirmReshuffle(false);
+    try {
+      await confirmReshuffle(false);
+    } catch (cause) {
+      composerError.value = cause instanceof Error ? cause.message : String(cause);
+      reaskTarget.value = null;
+    }
     return;
   }
   reshuffleOpen.value = true;

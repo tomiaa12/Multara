@@ -22,7 +22,7 @@ import ComposerSuggestMenu, {
 import ContextUsageButton from "./ContextUsageButton.vue";
 import ChatModePicker from "./ChatModePicker.vue";
 import ComposerPlanHint from "./ComposerPlanHint.vue";
-import type { ChannelInstallation, EditorSelectionContext, FeishuContact } from "../../domain/types";
+import type { ChannelGroup, ChannelInstallation, EditorSelectionContext, FeishuContact } from "../../domain/types";
 import { channelSourceLabel } from "./message-speaker";
 import type { SelectOption } from "../ui/select-types";
 import type { ComposerFeishuChipNode, ComposerNode } from "./composer-content";
@@ -95,6 +95,8 @@ const props = withDefaults(defineProps<{
   dictation?: boolean;
   /** false 时 Enter 插入换行，不触发提交（仅创建任务弹窗等）。 */
   enterToSubmit?: boolean;
+  /** 历史提问：输入法确认用的那下回车也发送。 */
+  submitOnComposeConfirm?: boolean;
   /** 气泡、工作台、任务评论才展示飞书联系人。收件箱和任务描述不传。 */
   allowFeishu?: boolean;
 }>(), {
@@ -114,6 +116,7 @@ const props = withDefaults(defineProps<{
   projectId: null,
   dictation: false,
   enterToSubmit: true,
+  submitOnComposeConfirm: false,
   allowFeishu: false,
 });
 
@@ -148,6 +151,7 @@ const suggestAnchor = ref<{ left: number; top: number; bottom: number; width?: n
 const suggestFromAttach = ref(false);
 const workspaceRootItems = ref<ComposerSuggestItem[]>([]);
 const feishuContacts = ref<{ enabled: boolean; contacts: FeishuContact[] }>({ enabled: false, contacts: [] });
+const channelGroups = ref<Record<string, ChannelGroup[]>>({});
 const channelInstallations = ref<ChannelInstallation[]>([]);
 const injectedOpenEditors = inject(composerOpenEditorsKey, null);
 let treeDropOver = false;
@@ -337,10 +341,18 @@ async function loadFeishuContacts() {
       backend.listChannelInstallations(),
     ]);
     feishuContacts.value = contacts;
-    channelInstallations.value = installations.filter((item) => item.enabled);
+    const enabled = installations.filter((item) => item.enabled);
+    channelInstallations.value = enabled;
+    const listed = await Promise.all(enabled.map(async (item) => {
+      if (item.channelType === "weixin") return [item.id, []] as const;
+      const groups = await backend.listChannelGroups(item.id).catch(() => []);
+      return [item.id, groups] as const;
+    }));
+    channelGroups.value = Object.fromEntries(listed);
   } catch {
     feishuContacts.value = { enabled: false, contacts: [] };
     channelInstallations.value = [];
+    channelGroups.value = {};
   }
 }
 
@@ -366,6 +378,58 @@ function feishuSuggestItems(): ComposerSuggestItem[] {
       leading: "feishu",
     };
   });
+}
+
+function groupSuggestItems(installationId: string, installationName: string): ComposerSuggestItem[] {
+  return (channelGroups.value[installationId] ?? []).map((group) => {
+    const name = group.displayName?.trim();
+    const note = group.note?.trim();
+    const tail = group.chatId.slice(-6);
+    return {
+      id: `feishu:${installationId}:${group.chatId}`,
+      kind: "feishu",
+      label: name || note || t("chat.feishu.unnamed", { tail }),
+      description: [installationName, t("chat.context.groups"), note && name ? note : "", group.chatId].filter(Boolean).join(" · "),
+      leading: "feishu",
+    };
+  });
+}
+
+function integrationSections(
+  id: string,
+  label: string,
+  channelType: ChannelInstallation["channelType"],
+  people: ComposerSuggestItem[],
+  chats: ComposerSuggestItem[],
+): ComposerSuggestGroup[] {
+  if (people.length && !chats.length) {
+    return [{ id, drillId: id, label, channelType, items: people }];
+  }
+  const sections: ComposerSuggestGroup[] = [];
+  if (people.length) {
+    sections.push({
+      id: `${id}:people`,
+      drillId: id,
+      drillLabel: label,
+      label: t("chat.context.direct"),
+      channelType,
+      items: people,
+    });
+  }
+  if (chats.length) {
+    sections.push({
+      id: `${id}:groups`,
+      drillId: id,
+      drillLabel: label,
+      label: t("chat.context.groups"),
+      channelType,
+      items: chats,
+    });
+  }
+  if (!sections.length) {
+    sections.push({ id, drillId: id, drillLabel: label, label, channelType, items: [] });
+  }
+  return sections;
 }
 
 function automationTriggerLabel(triggerType: string) {
@@ -513,30 +577,43 @@ const suggestCategories = computed<ComposerSuggestCategoryItem[]>(() => {
       emptyText: t("canvas.menuEmpty"),
     });
   }
-  if (props.allowFeishu && (channelInstallations.value.length || feishuContacts.value.contacts.length)) {
+  const listedGroups = Object.values(channelGroups.value).some((items) => items.length);
+  if (props.allowFeishu && (channelInstallations.value.length || feishuContacts.value.contacts.length || listedGroups)) {
     const people = feishuSuggestItems();
     const known = new Set(channelInstallations.value.map((item) => item.id));
-    const groups = channelInstallations.value.map((installation) => ({
-      id: installation.id,
-      label: installation.name.trim() || channelSourceLabel(installation.channelType),
-      channelType: installation.channelType,
-      items: people.filter((item) => item.id.startsWith(`feishu:${installation.id}:`)),
-    }));
+    const groups = channelInstallations.value.flatMap((installation) => {
+      const label = installation.name.trim() || channelSourceLabel(installation.channelType);
+      return integrationSections(
+        installation.id,
+        label,
+        installation.channelType,
+        people.filter((item) => item.id.startsWith(`feishu:${installation.id}:`)),
+        groupSuggestItems(installation.id, label),
+      );
+    });
     for (const contact of feishuContacts.value.contacts) {
       if (known.has(contact.installationId)) continue;
       known.add(contact.installationId);
-      groups.push({
-        id: contact.installationId,
-        label: contact.installationName.trim() || t("chat.context.feishu"),
-        channelType: "feishu" as const,
-        items: people.filter((item) => item.id.startsWith(`feishu:${contact.installationId}:`)),
-      });
+      const label = contact.installationName.trim() || t("chat.context.feishu");
+      groups.push(...integrationSections(
+        contact.installationId,
+        label,
+        "feishu",
+        people.filter((item) => item.id.startsWith(`feishu:${contact.installationId}:`)),
+        [],
+      ));
     }
-    const several = groups.length > 1;
+    const several = new Set(groups.map((item) => item.drillId || item.id)).size > 1;
     categories.push({
       id: "integration",
       label: t("chat.context.integrations"),
-      groups: several ? groups : [{ id: "people", label: "", items: groups[0]?.items ?? people }],
+      groups: several
+        ? groups
+        : groups.map((item) => ({
+          ...item,
+          drillId: undefined,
+          label: groups.length === 1 && !item.id.endsWith(":groups") ? "" : item.label,
+        })),
       emptyText: t("chat.feishu.empty"),
       drill: several,
     });
@@ -915,6 +992,7 @@ defineExpose({
       :disabled="isDisabled"
       :readonly="readonly"
       :enter-to-submit="enterToSubmit"
+      :submit-on-compose-confirm="submitOnComposeConfirm"
       @change="onComposerChange"
       @submit="onSubmit"
       @paste-image="emit('paste-image', $event)"

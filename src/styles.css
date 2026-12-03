@@ -889,6 +889,8 @@
   display: none;
 }
 .chat-composer.footer-on-focus:focus-within .composer-footer,
+/* 点开历史提问后底栏保持可见。只靠 :focus-within 时，点发送会先失焦，按钮被收起，点击落空。 */
+.chat-composer.user-prompt.is-expanded .composer-footer,
 /* 智能体下拉的浮层 Teleport 到 body，打开搜索时焦点会离开输入框；展开期间保持底栏可见 */
 .chat-composer.footer-on-focus:has(.composer-footer [aria-expanded="true"]) .composer-footer {
   display: flex;

@@ -56,6 +56,10 @@ export type ComposerSuggestGroup = {
   label: string;
   items: ComposerSuggestItem[];
   channelType?: ChannelType;
+  /** 多个集成时先点这个 id，再展开它下面的私聊和群聊。 */
+  drillId?: string;
+  /** 集成列表上的名字。分组标题仍用 label。 */
+  drillLabel?: string;
 };
 
 export type ComposerSuggestCategoryItem = {
@@ -108,8 +112,22 @@ const store = useAppStore();
 const drilledGroupId = ref("");
 const activeCategory = computed(() => props.categories[categoryIndex.value] ?? props.categories[0]);
 const integrationGroups = computed(() => activeCategory.value?.groups ?? []);
+function drillKey(group: ComposerSuggestGroup) {
+  return group.drillId || group.id;
+}
+const integrationEntries = computed(() => {
+  const seen = new Set<string>();
+  const rows: ComposerSuggestGroup[] = [];
+  for (const group of integrationGroups.value) {
+    const key = drillKey(group);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push(group);
+  }
+  return rows;
+});
 const showIntegrationList = computed(() =>
-  Boolean(activeCategory.value?.drill) && integrationGroups.value.length > 1 && !drilledGroupId.value,
+  Boolean(activeCategory.value?.drill) && integrationEntries.value.length > 1 && !drilledGroupId.value,
 );
 const sessionRows = computed(() => {
   if (activeCategory.value?.id !== "session") return [];
@@ -124,7 +142,7 @@ const sessionRows = computed(() => {
 const filteredGroups = computed(() => {
   const groups = activeCategory.value?.groups ?? [];
   const source = drilledGroupId.value
-    ? groups.filter((group) => group.id === drilledGroupId.value)
+    ? groups.filter((group) => drillKey(group) === drilledGroupId.value)
     : groups;
   return source.map((group) => ({
     ...group,
@@ -141,7 +159,7 @@ const visibleGroups = computed(() =>
 );
 const navigationEntries = computed((): Array<{ item?: ComposerSuggestItem; more?: ComposerSuggestGroup; drill?: string }> => {
   if (showIntegrationList.value) {
-    return integrationGroups.value.map((group) => ({ drill: group.id }));
+    return integrationEntries.value.map((group) => ({ drill: drillKey(group) }));
   }
   if (activeCategory.value?.id === "session") {
     return sessionRows.value.map((item) => ({
@@ -433,18 +451,18 @@ onBeforeUnmount(() => {
         </div>
         <div v-else-if="showIntegrationList" ref="listEl" class="ds-select-list composer-suggest-integrations vs-scroll" @mousedown.prevent>
           <button
-            v-for="(group, index) in integrationGroups"
-            :key="group.id"
+            v-for="(group, index) in integrationEntries"
+            :key="drillKey(group)"
             type="button"
             class="ds-select-option composer-suggest-integration"
             :data-nav-index="index"
             :data-active="activePane === 'results' && activeIndex === index ? '' : undefined"
             @mousemove="activePane = 'results'; activeIndex = index"
-            @click="drilledGroupId = group.id; activeIndex = 0"
+            @click="drilledGroupId = drillKey(group); activeIndex = 0"
           >
             <ChannelMark class="composer-suggest-channel-mark" :type="group.channelType ?? 'feishu'" />
             <span class="ds-select-option-body">
-              <span class="ds-select-option-label">{{ group.label }}</span>
+              <span class="ds-select-option-label">{{ group.drillLabel || group.label }}</span>
             </span>
             <ChevronRight :size="13" />
           </button>

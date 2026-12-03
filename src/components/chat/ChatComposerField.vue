@@ -45,10 +45,12 @@ const props = withDefaults(defineProps<{
   readonly?: boolean;
   /** false 时 Enter 插入换行（创建任务弹窗等）。 */
   enterToSubmit?: boolean;
+  submitOnComposeConfirm?: boolean;
 }>(), {
   disabled: false,
   readonly: false,
   enterToSubmit: true,
+  submitOnComposeConfirm: false,
 });
 
 const locked = computed(() => props.disabled || props.readonly);
@@ -665,7 +667,7 @@ function onKeydown(event: KeyboardEvent) {
       return;
     }
     event.preventDefault();
-    if (action === "submit") emit("submit");
+    if (action === "submit" || (action === "confirm" && props.submitOnComposeConfirm)) emit("submit");
     return;
   }
   if (event.key === "Enter" && event.shiftKey) {
