@@ -4576,9 +4576,12 @@ button.read-row-line.is-clickable:hover .read-row-text {
   color: var(--color-info);
 }
 .composer-chip[data-chip-kind="link"] .composer-chip-label {
-  display: flex;
+  display: block;
   flex: 1 1 auto;
-  text-overflow: clip;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .composer-chip-label-head {
   flex: 0 1 auto;
@@ -12295,9 +12298,9 @@ body.is-dragging-inbox-float * {
   text-align: left;
   cursor: pointer;
 }
-/* 展开到二级时只标当前分类，底色淡一点；左右键把焦点切回一级后再用实色。 */
-.composer-suggest-categories button[data-active] {
-  background: color-mix(in srgb, var(--color-surface-hover) 48%, transparent);
+/* 焦点在二级时，一级只留淡选中；按左回到一级后颜色加深。 */
+.composer-suggest-categories button[data-active]:not([data-focused]) {
+  background: color-mix(in srgb, var(--color-surface-hover) 42%, transparent);
   color: var(--color-text);
 }
 .composer-suggest-categories button[data-focused] {
@@ -12346,12 +12349,18 @@ body.is-dragging-inbox-float * {
 .composer-suggest-integration {
   min-height: 32px;
   height: 32px;
+  margin: 0;
   padding: 0 10px;
+  border: 0;
   border-radius: 0;
+  box-shadow: none;
   gap: 8px;
 }
 .composer-suggest-integration + .composer-suggest-integration {
   border-top: 1px solid var(--color-border);
+}
+.composer-suggest-results.is-integrations .ds-select-search {
+  border-bottom: 0;
 }
 .composer-suggest-integration .composer-suggest-channel-mark {
   flex: none;

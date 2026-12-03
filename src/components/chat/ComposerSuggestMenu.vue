@@ -410,7 +410,7 @@ onBeforeUnmount(() => {
           <ChevronRight v-if="!category.action" :size="13" />
         </button>
       </nav>
-      <section class="composer-suggest-results">
+      <section class="composer-suggest-results" :class="{ 'is-integrations': showIntegrationList || Boolean(drilledGroupId) }">
         <label v-if="!activeCategory?.action" class="ds-select-search">
           <Search :size="14" />
           <input

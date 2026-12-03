@@ -18,6 +18,60 @@ pub fn fork_session(
     Ok(forked)
 }
 
+fn fork_base_title(title: &str) -> String {
+    let mut current = title.trim();
+    loop {
+        if let Some(rest) = current.strip_suffix("（副本）") {
+            current = rest.trim();
+            continue;
+        }
+        let Some(rest) = current.strip_prefix('(') else {
+            break;
+        };
+        let Some((number, after)) = rest.split_once(')') else {
+            break;
+        };
+        if number.is_empty() || !number.chars().all(|ch| ch.is_ascii_digit()) {
+            break;
+        }
+        let after = after.trim_start();
+        if after.is_empty() {
+            break;
+        }
+        current = after;
+    }
+    current.to_string()
+}
+
+fn leading_fork_index(title: &str) -> Option<u32> {
+    let rest = title.trim().strip_prefix('(')?;
+    let (number, _) = rest.split_once(')')?;
+    number.parse().ok()
+}
+
+fn next_fork_title(
+    db: &Connection,
+    title: &str,
+    project_id: Option<&str>,
+) -> Result<String, String> {
+    let base = fork_base_title(title);
+    let mut statement = db
+        .prepare("SELECT title FROM chat_sessions WHERE COALESCE(project_id, '') = COALESCE(?1, '')")
+        .map_err(|error| error.to_string())?;
+    let titles = statement
+        .query_map([project_id.unwrap_or("")], |row| row.get::<_, String>(0))
+        .map_err(|error| error.to_string())?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|error| error.to_string())?;
+    let max = titles
+        .iter()
+        .filter(|item| fork_base_title(item) == base)
+        .map(|item| leading_fork_index(item).unwrap_or(0))
+        .max()
+        .unwrap_or(0);
+    Ok(format!("({}) {base}", max + 1))
+}
+
 fn copy_session(
     db: &Connection,
     session_id: &str,
@@ -32,11 +86,7 @@ fn copy_session(
         .map_err(|_| tr!("会话不存在"))?;
     let now = Utc::now().to_rfc3339();
     let id = Uuid::new_v4().to_string();
-    let forked_title = if title.ends_with("（副本）") {
-        title
-    } else {
-        format!("{title}（副本）")
-    };
+    let forked_title = next_fork_title(db, &title, project_id.as_deref())?;
     db.execute(
         "INSERT INTO chat_sessions
          (id, project_id, title, target_type, target_id, created_at, updated_at, default_mode)
@@ -394,6 +444,11 @@ mod tests {
         .unwrap();
 
         let forked = fork_session(&db, "s1", None).unwrap();
+        assert_eq!(forked.title, "(1) 会话");
+        let again = fork_session(&db, "s1", None).unwrap();
+        assert_eq!(again.title, "(2) 会话");
+        let from_copy = fork_session(&db, &forked.id, None).unwrap();
+        assert_eq!(from_copy.title, "(3) 会话");
 
         assert_eq!(forked.project_id.as_deref(), Some("p1"));
         assert_eq!(forked.project_ids, ["p1", "p2"]);

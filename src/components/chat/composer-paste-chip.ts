@@ -10,18 +10,17 @@ export function isMultilineClipboardText(text: string): boolean {
   return clipboardLineCount(text) >= 2;
 }
 
-const LINK_CHIP_TAIL = 12;
-
-/**
- * 链接芯片固定宽度时，省略号落在中间：前面可缩，末尾路径或末段字符保持可见。
- * 短到放得下整段时不拆。
- */
-export function linkChipEnds(url: string): { head: string; tail: string } {
-  const slash = url.lastIndexOf("/");
-  const segment = slash >= 0 ? url.slice(slash) : "";
-  const tail = segment.length > 1 && segment.length <= 16 ? segment : url.slice(-LINK_CHIP_TAIL);
-  if (!tail || tail.length >= url.length - 8) return { head: url, tail: "" };
-  return { head: url.slice(0, -tail.length), tail };
+/** 芯片从域名开始显示，协议不出现；过长由样式在末尾省略。 */
+export function linkChipLabel(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./, "");
+    const path = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    const rest = path === "/" ? "" : path;
+    return `${host}${rest}`;
+  } catch {
+    return url.replace(/^https?:\/\//, "");
+  }
 }
 
 /** 整段粘贴只有一个 http(s) 链接时，收成链接芯片。 */
