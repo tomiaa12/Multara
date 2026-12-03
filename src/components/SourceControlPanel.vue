@@ -507,6 +507,15 @@ function finishMerge(workspace: Workspace) {
   );
 }
 
+async function returnFromMerge(workspace: Workspace) {
+  const merge = store.mergeSessionFor(workspace.id);
+  if (!merge) return;
+  return run(`leave-merge:${workspace.id}`, async () => {
+    await store.leaveMergeSession(merge.id);
+    selectedWorkspaceId.value = merge.sourceWorkspaceId;
+  });
+}
+
 async function abortMergeSession(workspace: Workspace) {
   const merge = store.mergeSessionFor(workspace.id);
   if (!merge) return;
@@ -677,6 +686,7 @@ defineExpose({ refresh, revealCommit });
       @finish-merge="finishMerge(item.workspace)"
       @pull-merge="pullMerge(item.workspace)"
       @abort-merge-session="abortMergeSession(item.workspace)"
+      @return-from-merge="returnFromMerge(item.workspace)"
       @resolve-with-ai="resolveWithAi(item.workspace)"
       @update:expanded="setExpanded(item.workspace.id, $event)"
       @primary="item.repository && commit(item.workspace, item.repository)"

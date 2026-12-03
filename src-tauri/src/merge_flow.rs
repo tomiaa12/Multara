@@ -539,6 +539,8 @@ fn start_conflict_session(
         start.base,
         start.head,
         start.message,
+        &start.target.branch,
+        start.target.remote.as_deref(),
     )?;
     let dir_text = dir.to_string_lossy().to_string();
     let now = Utc::now().to_rfc3339();
@@ -797,6 +799,31 @@ pub async fn git_abort_merge_session(merge_id: String, app: AppHandle) -> Result
         };
         let _ = crate::git::run_strings(&git, &workspace.work_path, &["merge", "--abort"]);
         close_merge(state, &merge, &workspace, &git, "aborted")
+    })
+    .await
+}
+
+/// 合并已经提交且工作区干净时，删掉临时工作区并回到来源工作区。不撤销已提交的合并。
+#[tauri::command]
+pub async fn git_leave_merge_session(merge_id: String, app: AppHandle) -> Result<(), String> {
+    let _span = crate::diag::span("git_leave_merge_session");
+    off_main(app, move |state| {
+        let (merge, workspace, git) = {
+            let db = state.lock_db()?;
+            let merge = load_merge(&db, &merge_id)?;
+            ensure_session_idle(&db, &merge.session_id)?;
+            let workspace = get_workspace(&db, &merge.workspace_id)?;
+            (merge, workspace, setting_value(&db, "gitExecutable", "git"))
+        };
+        if git_merge::rev(&git, &workspace.work_path, "MERGE_HEAD").is_some() {
+            return Err(tr!("合并还没提交，先在源码管理里提交，再回到原来的工作区"));
+        }
+        let dirty = crate::git::output(&git, &workspace.work_path, &["status", "--porcelain"])
+            .unwrap_or_default();
+        if !dirty.trim().is_empty() {
+            return Err(tr!("工作区还有未提交的改动，提交干净后再回到原来的工作区"));
+        }
+        close_merge(state, &merge, &workspace, &git, "left")
     })
     .await
 }

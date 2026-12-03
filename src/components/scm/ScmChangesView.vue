@@ -66,6 +66,7 @@ const emit = defineEmits<{
   finishMerge: [];
   pullMerge: [];
   abortMergeSession: [];
+  returnFromMerge: [];
   resolveWithAi: [];
   generate: [];
   openSettings: [section: string];
@@ -216,6 +217,15 @@ const mergeTargetLabel = computed(() => {
   return merge.targetRemote ? `${merge.targetRemote}/${merge.targetBranch}` : merge.targetBranch;
 });
 const unresolvedCount = computed(() => groups.value.find((group) => group.id === "merge")?.files.length ?? 0);
+const mergeTreeClean = computed(() =>
+  Boolean(
+    props.mergeSession
+    && props.repository
+    && !props.repository.merging
+    && unresolvedCount.value === 0
+    && props.repository.changes.length === 0,
+  ),
+);
 
 const checkoutList = computed(() => {
   if (!props.repository) return [] as CheckoutRow[];
@@ -515,33 +525,24 @@ function onPrimary() {
             </UiButton>
           </div>
           <div v-if="mergeSession" class="scm-merge-session">
-            <div class="scm-merge-session-title">
-              <Codicon name="git-merge" :size="16" />
-              <span>
-                {{ t("scm.mergeProgress", { source: mergeSession.sourceLabel, target: mergeTargetLabel }) }}
-              </span>
-            </div>
-            <p>
-              {{ unresolvedCount ? t("scm.conflictsLeft", { count: unresolvedCount }) : t("scm.conflictsDone") }}
-              · {{ t("scm.mergeCleanup", { action: mergeSession.push ? t("scm.mergeThenPush") : t("scm.mergeThenLocal") }) }}
+            <p v-if="unresolvedCount">
+              {{ t("scm.mergeEnvHint", { source: mergeSession.sourceLabel, target: mergeTargetLabel }) }}
             </p>
-            <div v-if="!readonly" class="scm-merge-session-actions">
+            <p v-else-if="mergeTreeClean">
+              {{ t("scm.mergeCleanHint", { source: mergeSession.sourceLabel, target: mergeTargetLabel }) }}
+            </p>
+            <p v-else>
+              {{ t("scm.mergeSettledHint", { source: mergeSession.sourceLabel, target: mergeTargetLabel }) }}
+            </p>
+            <div v-if="!readonly && (unresolvedCount || mergeTreeClean)" class="scm-merge-session-actions">
               <UiButton
+                v-if="unresolvedCount"
                 size="small"
                 :disabled="Boolean(busy)"
                 :tip="scmBusyTitle(busy, `abort-merge:${workspace.id}`, t('scm.abortMergeTitle'))"
                 @click="emit('abortMergeSession')"
               >
-                {{ t("scm.abortMerge") }}
-              </UiButton>
-              <UiButton
-                v-if="mergeSession.push && !unresolvedCount"
-                size="small"
-                :disabled="Boolean(busy)"
-                :tip="scmBusyTitle(busy, `pull-merge:${workspace.id}`, t('scm.pullLatestTitle'))"
-                @click="emit('pullMerge')"
-              >
-                {{ t("scm.pullLatest") }}
+                {{ t("scm.leaveMerge") }}
               </UiButton>
               <UiButton
                 v-if="unresolvedCount"
@@ -553,18 +554,18 @@ function onPrimary() {
                 {{ t("scm.aiResolve") }}
               </UiButton>
               <UiButton
+                v-if="mergeTreeClean"
                 size="small"
-                variant="primary"
                 :disabled="Boolean(busy)"
-                :tip="scmBusyTitle(busy, `finish-merge:${workspace.id}`, t('scm.finishMergeTitle'))"
-                @click="emit('finishMerge')"
+                :tip="scmBusyTitle(busy, `leave-merge:${workspace.id}`, t('scm.returnFromMergeTitle'))"
+                @click="emit('returnFromMerge')"
               >
-                {{ t("scm.finishMerge") }}
+                {{ t("scm.returnFromMerge") }}
               </UiButton>
             </div>
           </div>
           <ScmCommitBox
-            v-if="!readonly && !mergeSession"
+            v-if="!readonly"
             v-model="message"
             :workspace-id="workspace.id"
             :repository="repository"

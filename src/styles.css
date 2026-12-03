@@ -5453,16 +5453,13 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
-/* 临时合并 Worktree：替代提交框，显示合并方向和完成 / 放弃 */
+/* 临时合并工作区：提交框上方的说明，提交本身仍用源码管理 */
 .scm-merge-session {
   display: grid;
   gap: var(--spacing-1-5);
   min-width: 0;
-  margin: var(--spacing-1) 0 var(--spacing-1-5) 16px;
-  padding: var(--spacing-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-raised);
+  margin: var(--spacing-1) 0 0 16px;
+  padding: 0 var(--spacing-2) var(--spacing-1);
 }
 .scm-merge-session-title {
   display: flex;

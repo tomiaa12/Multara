@@ -1844,6 +1844,11 @@ export const useAppStore = defineStore("app", () => {
     dropMergeSession(mergeId);
   }
 
+  async function leaveMergeSession(mergeId: string) {
+    await backend.gitLeaveMergeSession(mergeId);
+    dropMergeSession(mergeId);
+  }
+
   function sessionWorkspaces(sessionId: string) {
     const session = data.value?.sessions.find((item) => item.id === sessionId);
     const projectWorkspaces =
@@ -2395,6 +2400,7 @@ export const useAppStore = defineStore("app", () => {
     inboxItemIdForSession,
     finishMergeSession,
     abortMergeSession,
+    leaveMergeSession,
     stopActiveRun,
     stopSessionRuns,
     withdrawUnansweredPrompt,

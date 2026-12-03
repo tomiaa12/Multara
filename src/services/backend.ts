@@ -2234,6 +2234,10 @@ export async function gitAbortMergeSession(mergeId: string): Promise<void> {
   await invoke("git_abort_merge_session", { mergeId });
 }
 
+export async function gitLeaveMergeSession(mergeId: string): Promise<void> {
+  await invoke("git_leave_merge_session", { mergeId });
+}
+
 export async function gitFetchWorkspace(workspaceId: string): Promise<GitRepositoryStatus> {
   if (!hasBackend()) throw new Error("浏览器预览不能刷新远程");
   return invoke<GitRepositoryStatus>("git_fetch_workspace", { workspaceId });

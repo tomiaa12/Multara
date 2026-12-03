@@ -2,10 +2,10 @@
 //!
 //! - 无冲突：用 `git merge-tree --write-tree` 在内存里算出合并结果，再 `commit-tree` 生成合并提交，
 //!   不检出任何文件；随后推送到远程和/或更新本地目标分支。
-//! - 有冲突：在独立的临时 Worktree 里执行 `git merge --no-commit`，冲突交给用户或 AI 在那里解决，
-//!   解决完再提交、推送并删除临时 Worktree。
+//! - 有冲突：在独立的临时 Worktree 里检出目标分支，再执行 `git merge --no-commit`。
+//!   目录在目标分支上，原有的同步 / 推送按钮就会推到这个分支。冲突交给用户或 AI 在那里解决。
 
-use std::{fs, path::Path, time::Duration};
+use std::{fs, path::{Path, PathBuf}, time::Duration};
 
 use crate::git::{exec, output, remotes, run_strings, run_with_timeout, validate_branch};
 
@@ -439,6 +439,7 @@ pub fn checked_out_path(git: &str, root: &str, branch: &str) -> Option<String> {
 }
 
 /// 在临时 Worktree 里开始一次带冲突的合并，返回冲突文件。
+/// 工作区检出的是目标分支本身（起点是 `base`），这样提交后原有的推送 / 同步会推到该分支。
 pub fn start_conflict_worktree(
     git: &str,
     repository: &str,
@@ -446,6 +447,8 @@ pub fn start_conflict_worktree(
     base: &str,
     source: &str,
     message: &str,
+    branch: &str,
+    remote: Option<&str>,
 ) -> Result<Vec<String>, String> {
     if let Some(parent) = dir.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -459,6 +462,10 @@ pub fn start_conflict_worktree(
     .map_err(|detail| tr!("创建合并工作区失败：{detail}", detail = detail))?;
     // 合并工作区的 package.json 常与主检出不同；钩子仍需要主检出的 node_modules。
     crate::hook_runtime::link_worktree_runtime_with(Path::new(repository), dir, true);
+    if let Err(error) = attach_target_branch(git, repository, &dir_text, branch, remote) {
+        remove_worktree(git, repository, &dir_text);
+        return Err(error);
+    }
     // 有冲突时 git merge 以非零退出，这是预期的，之后用 MERGE_HEAD 判断是否真的进入了合并状态。
     let merged = exec(
         git,
@@ -474,6 +481,79 @@ pub fn start_conflict_worktree(
         return Err(tr!("在合并工作区里执行合并失败：{detail}", detail = detail));
     }
     Ok(conflict_files(git, &dir_text))
+}
+
+/// 把游离的合并工作区落到目标分支上。分支若已在别的目录检出，先把那个目录暂时游离，删除工作区时再切回去。
+fn attach_target_branch(
+    git: &str,
+    repository: &str,
+    dir: &str,
+    branch: &str,
+    remote: Option<&str>,
+) -> Result<(), String> {
+    if let Some(path) = checked_out_path(git, repository, branch) {
+        if path != dir {
+            let previous = rev(git, &path, "HEAD").unwrap_or_default();
+            run_strings(git, &path, &["switch", "--detach"]).map_err(|detail| {
+                tr!(
+                    "目标分支 {branch} 正在 {path} 检出，暂时让开失败：{detail}",
+                    branch = branch,
+                    path = path,
+                    detail = detail
+                )
+            })?;
+            if let Some(admin) = worktree_admin_path(git, dir) {
+                let _ = fs::write(
+                    admin.join("multara-released-branch"),
+                    format!("{path}\n{branch}\n{previous}\n"),
+                );
+            }
+        }
+    }
+    run_strings(git, dir, &["checkout", "-B", branch]).map_err(|detail| {
+        tr!(
+            "在合并工作区检出 {branch} 失败：{detail}",
+            branch = branch,
+            detail = detail
+        )
+    })?;
+    if let Some(remote) = remote {
+        let upstream = format!("{remote}/{branch}");
+        if rev(git, dir, &upstream).is_some() {
+            run_strings(git, dir, &["branch", "--set-upstream-to", &upstream]).map_err(
+                |detail| {
+                    tr!(
+                        "设置 {branch} 的上游 {upstream} 失败：{detail}",
+                        branch = branch,
+                        upstream = upstream,
+                        detail = detail
+                    )
+                },
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn worktree_admin_path(git: &str, dir: &str) -> Option<std::path::PathBuf> {
+    let path = output(git, dir, &["rev-parse", "--absolute-git-dir"]).ok()?;
+    let path = path.trim();
+    if path.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(path))
+}
+
+fn released_branch(git: &str, dir: &str) -> Option<(String, String)> {
+    let admin = worktree_admin_path(git, dir)?;
+    let text = fs::read_to_string(admin.join("multara-released-branch")).ok()?;
+    let mut lines = text.lines();
+    let path = lines.next()?.to_string();
+    let branch = lines.next()?.to_string();
+    if path.is_empty() || branch.is_empty() {
+        return None;
+    }
+    Some((path, branch))
 }
 
 /// `-z` 输出不加引号，否则默认 core.quotepath 下中文文件名会被转义，后面按路径读不到文件。
@@ -580,11 +660,22 @@ pub fn commit_resolution(
 }
 
 pub fn remove_worktree(git: &str, repository: &str, dir: &str) {
+    let released = released_branch(git, dir);
     let _ = run_strings(git, repository, &["worktree", "remove", "--force", dir]);
     if Path::new(dir).exists() {
         let _ = fs::remove_dir_all(dir);
     }
     let _ = run_strings(git, repository, &["worktree", "prune"]);
+    if let Some((path, branch)) = released {
+        let still_detached = output(git, &path, &["symbolic-ref", "--short", "HEAD"]).is_err();
+        let clean = output(git, &path, &["status", "--porcelain"])
+            .unwrap_or_default()
+            .trim()
+            .is_empty();
+        if still_detached && clean {
+            let _ = run_strings(git, &path, &["switch", &branch]);
+        }
+    }
 }
 
 /// 「将合入 N 个提交 · M 个文件」：只用本地已有的引用，不联网。
@@ -750,10 +841,19 @@ mod tests {
 
         let merge_dir = temp.path().join(".merge");
         let merge_root = merge_dir.to_str().unwrap();
-        let conflicts =
-            start_conflict_worktree("git", root, &merge_dir, &base, &head, "Merge feat into sit")
-                .unwrap();
+        let conflicts = start_conflict_worktree(
+            "git",
+            root,
+            &merge_dir,
+            &base,
+            &head,
+            "Merge feat into sit",
+            "sit",
+            None,
+        )
+        .unwrap();
         assert_eq!(conflicts, vec!["a.txt".to_string()]);
+        assert_eq!(git(&merge_dir, &["branch", "--show-current"]), "sit");
         assert_eq!(git(dir, &["branch", "--show-current"]), "feat");
 
         assert!(commit_resolution("git", merge_root, "Merge feat into sit", false).is_err());
@@ -771,6 +871,46 @@ mod tests {
         );
         assert!(!merge_dir.exists());
         assert_eq!(git(dir, &["branch", "--show-current"]), "feat");
+    }
+
+    #[test]
+    fn conflict_worktree_takes_the_target_branch_and_gives_it_back() {
+        let temp = repository();
+        let dir = temp.path();
+        let root = dir.to_str().unwrap();
+        commit_file(dir, "a.txt", "feat\n", "feat change");
+        git(dir, &["switch", "-q", "sit"]);
+        commit_file(dir, "a.txt", "sit\n", "sit change");
+        let head = rev("git", root, "refs/heads/feat").unwrap();
+        let base = rev("git", root, "refs/heads/sit").unwrap();
+        let remote_dir = tempfile::tempdir().unwrap();
+        let remote = remote_dir.path().join("remote.git");
+        git(dir, &["init", "-q", "--bare", remote.to_str().unwrap()]);
+        git(dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
+        git(dir, &["push", "-q", "-u", "origin", "sit"]);
+
+        let merge_dir = temp.path().join(".merge");
+        start_conflict_worktree(
+            "git",
+            root,
+            &merge_dir,
+            &base,
+            &head,
+            "Merge feat into sit",
+            "sit",
+            Some("origin"),
+        )
+        .unwrap();
+
+        assert_eq!(git(&merge_dir, &["branch", "--show-current"]), "sit");
+        assert_eq!(
+            git(&merge_dir, &["rev-parse", "--abbrev-ref", "@{upstream}"]),
+            "origin/sit"
+        );
+        assert_eq!(git(dir, &["branch", "--show-current"]), "");
+
+        remove_worktree("git", root, merge_dir.to_str().unwrap());
+        assert_eq!(git(dir, &["branch", "--show-current"]), "sit");
     }
 
     #[test]

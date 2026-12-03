@@ -427,6 +427,7 @@ pub fn run() {
             merge_flow::git_finish_merge_session,
             merge_flow::git_pull_merge_session,
             merge_flow::git_abort_merge_session,
+            merge_flow::git_leave_merge_session,
             detach_workspace,
             add_workspace,
             scan_workspace_candidates,

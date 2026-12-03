@@ -629,7 +629,10 @@ pub fn authorize(
             };
             on(plan(perm, Post::OwnSession), "workspace", workspace_id)
         }
-        "git_pull_merge_session" | "git_finish_merge_session" | "git_abort_merge_session" => {
+        "git_pull_merge_session"
+        | "git_finish_merge_session"
+        | "git_abort_merge_session"
+        | "git_leave_merge_session" => {
             let (workspace_id, pushes) = merge_session(db, required(args, "mergeId")?)?;
             workspace(db, ctx, &workspace_id, true, &[])?;
             let perm = if pushes && cmd == "git_finish_merge_session" {
