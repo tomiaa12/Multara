@@ -320,6 +320,13 @@
   font-size: 13px;
 }
 
+.story .frame {
+  --shot-start: 0.54;
+  --shot-end: 0.88;
+  transform: scale(var(--shot-start));
+  transform-origin: center top;
+}
+
 @supports (animation-timeline: view()) {
   .story-inbox .frame {
     animation: story-from-right linear both;
@@ -377,18 +384,18 @@
 }
 
 @keyframes story-from-right {
-  from { opacity: 0.35; transform: translateX(56px); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0.35; transform: translateX(56px) scale(var(--shot-start, 0.54)); }
+  to { opacity: 1; transform: scale(var(--shot-end, 0.88)); }
 }
 
 @keyframes story-from-left {
-  from { opacity: 0.35; transform: translateX(-56px); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0.35; transform: translateX(-56px) scale(var(--shot-start, 0.54)); }
+  to { opacity: 1; transform: scale(var(--shot-end, 0.88)); }
 }
 
 @keyframes story-rise {
-  from { opacity: 0.4; transform: translateY(48px) scale(0.96); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0.4; transform: translateY(48px) scale(var(--shot-start, 0.96)); }
+  to { opacity: 1; transform: scale(var(--shot-end, 1)); }
 }
 
 @keyframes story-fade {

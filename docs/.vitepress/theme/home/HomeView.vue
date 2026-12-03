@@ -41,6 +41,8 @@ const features = computed(() => [
 
 const SHOT_FLAT = "none"
 const SHOT_CLOSE_DELAY_MS = 80
+const SHOT_HOVER_SCALE = 1.72
+const SHOT_VIEWPORT_GAP = 48
 const PLAY_CHAT = 0.4
 const PLAY_REST = 0.62
 
@@ -131,8 +133,9 @@ function widthForHeight(height: number) {
 
 function centerShot() {
   if (!origin) return
-  const maxHeight = window.innerHeight - 16
-  let width = Math.min(window.innerWidth - 16, Math.max(origin.width * 1.9, window.innerWidth * 0.92))
+  const maxHeight = window.innerHeight - SHOT_VIEWPORT_GAP
+  const maxWidth = window.innerWidth - SHOT_VIEWPORT_GAP
+  let width = Math.min(origin.width * SHOT_HOVER_SCALE, maxWidth)
   let height = heightForWidth(width)
   if (height > maxHeight) {
     height = maxHeight

@@ -426,6 +426,13 @@
   line-height: 1.6;
 }
 
+.feature .frame {
+  --shot-start: 0.5;
+  --shot-end: 0.88;
+  transform: scale(var(--shot-start));
+  transform-origin: center top;
+}
+
 @supports (animation-timeline: view()) {
   .feature {
     animation: feature-in linear both;
@@ -547,8 +554,8 @@
 }
 
 @keyframes feature-shot {
-  from { opacity: 0.45; transform: scale(0.62) translateY(72px); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0.45; transform: scale(var(--shot-start)) translateY(72px); }
+  to { opacity: 1; transform: scale(var(--shot-end)); }
 }
 
 @keyframes ticker {
