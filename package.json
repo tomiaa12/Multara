@@ -27,7 +27,8 @@
     "screenshots": "node scripts/capture-readme-screenshots.mjs",
     "docs:dev": "pnpm --filter @multara/docs dev",
     "docs:build": "pnpm --filter @multara/docs build",
-    "docs:preview": "pnpm --filter @multara/docs preview"
+    "docs:preview": "pnpm --filter @multara/docs preview",
+    "docs:capture": "node scripts/capture-docs.mjs"
   },
   "dependencies": {
     "@dicebear/collection": "^9.4.2",

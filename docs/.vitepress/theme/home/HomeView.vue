@@ -7,8 +7,9 @@ import WindowChrome from "./WindowChrome.vue"
 import FeatureStory from "./FeatureStory.vue"
 import LangSwitch from "./LangSwitch.vue"
 import catalog from "../../../../shared/cli-catalog.json"
-import { bootDocsLocale, locale } from "./locale"
+import { locale } from "./locale"
 import { siteCopy } from "./copy"
+import { docsNavItems } from "./docs-outline"
 import "./home.css"
 
 const TICKER_SECONDS_PER_BRAND = 3.2
@@ -18,6 +19,7 @@ const tickerCopies = [0, 1]
 const tickerDuration = `${brands.length * TICKER_SECONDS_PER_BRAND}s`
 
 const text = computed(() => siteCopy(locale.value))
+const docsNav = computed(() => docsNavItems(locale.value))
 const features = computed(() => [
   {
     id: "agents",
@@ -80,7 +82,6 @@ async function loadCues() {
 }
 
 onMounted(() => {
-  bootDocsLocale()
   void loadCues()
 })
 
@@ -200,6 +201,9 @@ onBeforeUnmount(() => window.clearTimeout(closeTimer))
         <img :src="withBase('/icon.png')" width="28" height="28" alt="" />
         Multara
       </a>
+      <nav class="nav-links">
+        <a v-for="item in docsNav" :key="item.link" :href="withBase(item.link)">{{ item.text }}</a>
+      </nav>
       <div class="nav-actions">
         <a class="ghost" :href="REPO_URL">GitHub</a>
         <LangSwitch />

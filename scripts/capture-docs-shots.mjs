@@ -2,12 +2,13 @@ import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { docsLocale, docsOut } from "./docs-locale.mjs";
+import { docsLocale, docsOut, docsUi } from "./docs-locale.mjs";
 
 const PORT = process.env.MULTARA_MOCK_PORT || "1422";
 const BASE = `http://127.0.0.1:${PORT}`;
 const OUT = docsOut();
 const LOCALE = docsLocale();
+const UI = docsUi();
 const VIEWPORT = { width: 1600, height: 1000 };
 
 function sleep(ms) {
@@ -71,6 +72,21 @@ async function capture() {
   const browser = await chromium.launch({ headless: true, channel: "chrome" });
   const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 1, colorScheme: "dark" });
   await prepare(page);
+
+  await page.goto(`${BASE}/#/projects`, { waitUntil: "domcontentloaded" });
+  await page.getByText("登录改造").first().waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(400);
+  await shot(page, "projects.png");
+
+  await page.getByRole("tab", { name: UI.chatMode, exact: true }).click();
+  await page.locator(".req-run-rail").waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(400);
+  await shot(page, "projects-chat.png");
+
+  await page.goto(`${BASE}/#/runtimes`, { waitUntil: "domcontentloaded" });
+  await page.getByText("Claude Code").first().waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(400);
+  await shot(page, "runtimes.png");
 
   await page.goto(`${BASE}/#/projects/req-login`, { waitUntil: "domcontentloaded" });
   await page.locator(".tree-name", { hasText: /^src$/ }).first().click({ timeout: 20_000 });

@@ -3,29 +3,19 @@ import { watch } from "vue"
 import { useData } from "vitepress"
 import DefaultTheme from "vitepress/theme"
 import HomeView from "./home/HomeView.vue"
-import LangSwitch from "./home/LangSwitch.vue"
-import { bootDocsLocale, locale } from "./home/locale"
-import { siteCopy } from "./home/copy"
+import { isDocsLocale, locale } from "./home/locale"
 
-const { frontmatter } = useData()
+const { frontmatter, lang } = useData()
 const DocLayout = DefaultTheme.Layout
 
-watch(locale, () => {
+watch(lang, (value) => {
+  if (isDocsLocale(value)) locale.value = value
   if (typeof document === "undefined") return
-  document.documentElement.lang = locale.value
-  const copy = siteCopy(locale.value)
-  const foot = document.querySelector(".VPFooter .message")
-  if (foot) foot.textContent = copy.footer
-}, { flush: "post" })
-
-bootDocsLocale()
+  document.documentElement.lang = value
+}, { immediate: true })
 </script>
 
 <template>
   <HomeView v-if="frontmatter.shell" />
-  <DocLayout v-else>
-    <template #nav-bar-content-after>
-      <LangSwitch />
-    </template>
-  </DocLayout>
+  <DocLayout v-else />
 </template>

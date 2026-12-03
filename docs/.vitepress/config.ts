@@ -1,7 +1,18 @@
 import { defineConfig } from "vitepress"
-import { nav, REPO_URL } from "./site"
+import { REPO_URL } from "./site"
+import { DOCS_LOCALES, LOCALE_LABEL, type DocsLocale } from "./theme/home/locale"
+import { docsTheme } from "./theme/home/docs-outline"
 
 const base = process.env.DOCS_BASE ?? "/"
+
+const locales: Record<string, { label: string; lang: DocsLocale; themeConfig: ReturnType<typeof docsTheme> }> = {}
+for (const id of DOCS_LOCALES) {
+  locales[id === "zh-CN" ? "root" : id] = {
+    label: LOCALE_LABEL[id],
+    lang: id,
+    themeConfig: docsTheme(id),
+  }
+}
 
 export default defineConfig({
   title: "Multara",
@@ -12,18 +23,11 @@ export default defineConfig({
   appearance: "dark",
   titleTemplate: ":title · Multara",
   head: [["link", { rel: "icon", href: `${base}icon.png` }]],
+  locales,
   themeConfig: {
     logo: "/icon.png",
     siteTitle: "Multara",
-    nav,
     socialLinks: [{ icon: "github", link: REPO_URL }],
-    sidebar: false,
-    outline: { label: "本页目录", level: [2, 3] },
     search: { provider: "local" },
-    docFooter: { prev: "上一页", next: "下一页" },
-    footer: {
-      message: "本地优先的 AI 编程工作台",
-      copyright: "Multara",
-    },
   },
 })
