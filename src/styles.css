@@ -9824,8 +9824,13 @@ body.is-dragging-workspace-file * {
   flex-direction: column;
   overflow: hidden;
 }
-.tasks-page > .task-board {
+.tasks-page > .task-board,
+.tasks-page > .task-status-list,
+.tasks-page > .task-table,
+.tasks-page > .task-gantt,
+.tasks-page > .task-swimlane {
   flex: 1;
+  min-height: 0;
 }
 .task-toolbar {
   position: relative;
@@ -10385,6 +10390,160 @@ body.is-dragging-task .task-board {
 .task-view-toggle > button {
   display: inline-grid;
   place-items: center;
+}
+.task-display-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-1);
+  margin-top: var(--spacing-2);
+  padding-top: var(--spacing-2);
+  border-top: 1px solid var(--color-border-light);
+}
+.task-display-choices > span {
+  flex: 1 0 100%;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+}
+.task-display-choices > button {
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  padding: 2px 8px;
+}
+.task-display-choices > button.active {
+  background: var(--color-selection);
+  color: var(--color-text-strong);
+}
+.task-table,
+.task-gantt,
+.task-swimlane {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: var(--spacing-4) var(--spacing-6) var(--spacing-6);
+}
+.task-table-batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin-bottom: var(--spacing-3);
+}
+.task-table-batch > button,
+.task-table select {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  padding: 2px 8px;
+}
+.task-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.task-table th,
+.task-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border-light);
+  text-align: left;
+  vertical-align: middle;
+}
+.task-table tbody tr {
+  cursor: pointer;
+}
+.task-table tbody tr:hover {
+  background: var(--color-surface-hover);
+}
+.task-table-check {
+  width: 36px;
+}
+.task-gantt-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 280px) minmax(240px, 1fr);
+  gap: var(--spacing-3);
+  align-items: center;
+}
+.task-gantt-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-inline-start: min(280px, 35%);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+}
+.task-gantt-row {
+  width: 100%;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.task-gantt-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-gantt-track {
+  position: relative;
+  height: 16px;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-tertiary);
+}
+.task-gantt-bar {
+  position: absolute;
+  top: 2px;
+  height: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary);
+}
+.task-swimlane-lane {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: var(--spacing-3);
+  margin-bottom: var(--spacing-4);
+}
+.task-swimlane-lane h2 {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+.task-swimlane-cols {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(160px, 1fr);
+  gap: var(--spacing-2);
+}
+.task-swimlane-col {
+  display: grid;
+  align-content: start;
+  gap: var(--spacing-1);
+  min-width: 0;
+  padding: var(--spacing-2);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-tertiary);
+}
+.task-swimlane-col header {
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+.task-swimlane-card {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 .task-status-list {
   display: flex;

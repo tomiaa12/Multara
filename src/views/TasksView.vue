@@ -10,18 +10,23 @@ import {
   CircleDashed,
   CircleX,
   Clock3,
+  ChartNoAxesGantt,
   Columns3,
+  GalleryHorizontalEnd,
   List,
   MoreHorizontal,
   Plus,
   Rows3,
+  Table2,
   Users,
 } from "@lucide/vue";
 import { LONG_PRESS_DELAY_MS } from "../ui/long-press";
-import { useViewport } from "../ui/viewport";
 import { SHELL_APPBAR_ACTIONS_ID } from "../components/shell/shell";
 import { useAppBarActions } from "./use-appbar-actions";
+import TaskGanttView from "./TaskGanttView.vue";
 import TaskStatusList from "./TaskStatusList.vue";
+import TaskSwimlaneView from "./TaskSwimlaneView.vue";
+import TaskTableView from "./TaskTableView.vue";
 import type { Task, TaskChangedFile, TaskStatus } from "../domain/types";
 import AgentAvatar from "../components/AgentAvatar.vue";
 import AgentLiveStatus from "../components/AgentLiveStatus.vue";
@@ -37,17 +42,42 @@ import { readTaskMeta } from "./task-meta";
 import { beginTaskCardDrag, cancelTaskCardDrag, type TaskDropTarget } from "./task-card-drag";
 const ORDER_KEY = "multara.task-board-order";
 const DISPLAY_KEY = "multara.task-board-display";
-/** 紧凑级别默认按状态分组的列表，可切回横向看板 */
-const COMPACT_VIEW_KEY = "multara.tasks.compact-view";
-const COMPACT_VIEW = { list: "list", board: "board" } as const;
-type CompactView = (typeof COMPACT_VIEW)[keyof typeof COMPACT_VIEW];
-const { isCompact } = useViewport();
+const VIEW_KEY = "multara.tasks.view";
+const TASK_VIEWS = ["list", "board", "table", "gantt", "swimlane"] as const;
+type TaskView = (typeof TASK_VIEWS)[number];
+const BOARD_GROUPS = ["status", "agent", "project"] as const;
+const SWIMLANE_GROUPS = ["parent", "project", "agent"] as const;
+type BoardGroup = (typeof BOARD_GROUPS)[number];
+type SwimlaneGroup = (typeof SWIMLANE_GROUPS)[number];
 const showAppBarActions = useAppBarActions();
-const compactView = ref<CompactView>(readStorage(COMPACT_VIEW_KEY) === COMPACT_VIEW.board ? COMPACT_VIEW.board : COMPACT_VIEW.list);
-const showStatusList = computed(() => isCompact.value && compactView.value === COMPACT_VIEW.list);
-function setCompactView(view: CompactView) {
-  compactView.value = view;
-  writeStorage(COMPACT_VIEW_KEY, view);
+const view = ref<TaskView>(readView());
+const boardGroup = ref<BoardGroup>(readGroup(BOARD_GROUPS, "multara.tasks.board-group", "status"));
+const swimlaneGroup = ref<SwimlaneGroup>(readGroup(SWIMLANE_GROUPS, "multara.tasks.swimlane-group", "parent"));
+const statusBusy = ref(false);
+
+function readView(): TaskView {
+  const saved = readStorage(VIEW_KEY);
+  return TASK_VIEWS.includes(saved as TaskView) ? saved as TaskView : "board";
+}
+
+function readGroup<T extends string>(options: readonly T[], key: string, fallback: T): T {
+  const saved = readStorage(key);
+  return options.includes(saved as T) ? saved as T : fallback;
+}
+
+function setView(next: TaskView) {
+  view.value = next;
+  writeStorage(VIEW_KEY, next);
+}
+
+function setBoardGroup(next: BoardGroup) {
+  boardGroup.value = next;
+  writeStorage("multara.tasks.board-group", next);
+}
+
+function setSwimlaneGroup(next: SwimlaneGroup) {
+  swimlaneGroup.value = next;
+  writeStorage("multara.tasks.swimlane-group", next);
 }
 const store = useAppStore();
 const remote = useRemoteStore();
@@ -225,6 +255,83 @@ function columnTasks(status: TaskStatus) {
 const statusGroups = computed(() =>
   columns.value.map((column) => ({ id: column.id, label: column.label, tasks: columnTasks(column.id) })),
 );
+const visibleTasks = computed(() => filtered.value.filter((task) => {
+  if (task.status === "done" && !showDone.value) return false;
+  if (task.status === "cancelled" && !showCancelled.value) return false;
+  return true;
+}));
+const boardColumns = computed(() => {
+  if (boardGroup.value === "status") {
+    return columns.value.map((column) => ({
+      id: column.id,
+      label: column.label,
+      status: column.id as TaskStatus,
+      tasks: columnTasks(column.id),
+    }));
+  }
+  const tasks = visibleTasks.value;
+  if (boardGroup.value === "agent") {
+    const groups = new Map<string, Task[]>();
+    for (const task of tasks) {
+      const id = task.agentId || "none";
+      groups.set(id, [...(groups.get(id) ?? []), task]);
+    }
+    return [...groups.entries()].map(([id, items]) => ({
+      id,
+      label: id === "none" ? t("common.unassigned") : (agentFor(id)?.name ?? id),
+      tasks: items,
+    }));
+  }
+  const groups = new Map<string, { label: string; tasks: Task[] }>();
+  const put = (id: string, label: string, task: Task) => {
+    const bucket = groups.get(id) ?? { label, tasks: [] };
+    bucket.tasks.push(task);
+    groups.set(id, bucket);
+  };
+  for (const task of tasks) {
+    const related = taskProjects(task);
+    if (!related.length) put("none", t("tasks.lane.noProject"), task);
+    else for (const project of related) put(project.id, project.name, task);
+  }
+  return [...groups.entries()].map(([id, bucket]) => ({ id, label: bucket.label, tasks: bucket.tasks }));
+});
+const swimlanes = computed(() => {
+  const rows = visibleTasks.value;
+  const groups = new Map<string, { id: string; label: string; tasks: Task[] }>();
+  const put = (id: string, label: string, task: Task) => {
+    const bucket = groups.get(id) ?? { id, label, tasks: [] };
+    bucket.tasks.push(task);
+    groups.set(id, bucket);
+  };
+  if (swimlaneGroup.value === "agent") {
+    for (const task of rows) {
+      const id = task.agentId || "none";
+      put(id, id === "none" ? t("common.unassigned") : (agentFor(id)?.name ?? id), task);
+    }
+  } else if (swimlaneGroup.value === "project") {
+    for (const task of rows) {
+      const related = taskProjects(task);
+      if (!related.length) put("none", t("tasks.lane.noProject"), task);
+      else for (const project of related) put(project.id, project.name, task);
+    }
+  } else {
+    const titles = new Map(tasks.value.map((task) => [task.id, task.title]));
+    for (const task of rows) {
+      const parentId = task.parentTaskId || "";
+      if (!parentId) put("none", t("tasks.lane.noParent"), task);
+      else put(parentId, titles.get(parentId) || parentId, task);
+    }
+  }
+  return [...groups.values()].map((group) => ({
+    id: group.id,
+    label: group.label,
+    columns: columns.value.map((column) => ({
+      id: column.id,
+      label: column.label,
+      tasks: group.tasks.filter((task) => task.status === column.id),
+    })),
+  }));
+});
 
 function taskAgentItem(agentId: string) {
   const agent = agentFor(agentId);
@@ -237,6 +344,22 @@ function taskAgentItem(agentId: string) {
 
 function agentFor(agentId: string) {
   return agentsById.value.get(agentId);
+}
+
+async function setTasksStatus(ids: string[], status: TaskStatus) {
+  statusBusy.value = true;
+  error.value = "";
+  try {
+    for (const id of ids) {
+      const task = tasks.value.find((item) => item.id === id);
+      if (!task || task.status === status) continue;
+      await store.updateTaskStatus(id, status);
+    }
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    statusBusy.value = false;
+  }
 }
 
 function openCreate(status: TaskStatus = "todo", lockStatus = false) {
@@ -420,19 +543,12 @@ function onColumnMenu(id: string) {
     <header class="task-toolbar">
       <div class="task-toolbar-title">
         <h1>{{ t("tasks.title") }}</h1>
-        <nav v-if="isCompact" class="ds-segmented task-view-toggle" :aria-label="t('responsive.tasks.view')">
-          <button
-            type="button"
-            :class="{ active: compactView === COMPACT_VIEW.list }"
-            :aria-label="t('responsive.tasks.viewList')"
-            @click="setCompactView(COMPACT_VIEW.list)"
-          ><List :size="14" /></button>
-          <button
-            type="button"
-            :class="{ active: compactView === COMPACT_VIEW.board }"
-            :aria-label="t('responsive.tasks.viewBoard')"
-            @click="setCompactView(COMPACT_VIEW.board)"
-          ><Columns3 :size="14" /></button>
+        <nav class="ds-segmented task-view-toggle" :aria-label="t('tasks.view.label')">
+          <button type="button" :class="{ active: view === 'list' }" :aria-label="t('tasks.view.list')" @click="setView('list')"><List :size="14" /></button>
+          <button type="button" :class="{ active: view === 'board' }" :aria-label="t('tasks.view.board')" @click="setView('board')"><Columns3 :size="14" /></button>
+          <button type="button" :class="{ active: view === 'table' }" :aria-label="t('tasks.view.table')" @click="setView('table')"><Table2 :size="14" /></button>
+          <button type="button" :class="{ active: view === 'gantt' }" :aria-label="t('tasks.view.gantt')" @click="setView('gantt')"><ChartNoAxesGantt :size="14" /></button>
+          <button type="button" :class="{ active: view === 'swimlane' }" :aria-label="t('tasks.view.swimlane')" @click="setView('swimlane')"><GalleryHorizontalEnd :size="14" /></button>
         </nav>
         <UiButton
           class="task-toolbar-create"
@@ -477,6 +593,18 @@ function onColumnMenu(id: string) {
             <div v-motion="{ leave: 'dropdown' }" v-if="displayOpen" class="task-popover task-popover-start">
               <label><input v-model="showDone" type="checkbox" @change="persistDisplay" />{{ t("tasks.showDone") }}</label>
               <label><input v-model="showCancelled" type="checkbox" @change="persistDisplay" />{{ t("tasks.showCancelled") }}</label>
+              <div v-if="view === 'board'" class="task-display-choices">
+                <span>{{ t("tasks.group.label") }}</span>
+                <button type="button" :class="{ active: boardGroup === 'status' }" @click="setBoardGroup('status')">{{ t("tasks.group.status") }}</button>
+                <button type="button" :class="{ active: boardGroup === 'agent' }" @click="setBoardGroup('agent')">{{ t("tasks.group.agent") }}</button>
+                <button type="button" :class="{ active: boardGroup === 'project' }" @click="setBoardGroup('project')">{{ t("tasks.group.project") }}</button>
+              </div>
+              <div v-if="view === 'swimlane'" class="task-display-choices">
+                <span>{{ t("tasks.group.label") }}</span>
+                <button type="button" :class="{ active: swimlaneGroup === 'parent' }" @click="setSwimlaneGroup('parent')">{{ t("tasks.group.parent") }}</button>
+                <button type="button" :class="{ active: swimlaneGroup === 'project' }" @click="setSwimlaneGroup('project')">{{ t("tasks.group.project") }}</button>
+                <button type="button" :class="{ active: swimlaneGroup === 'agent' }" @click="setSwimlaneGroup('agent')">{{ t("tasks.group.agent") }}</button>
+              </div>
             </div>
           </div>
         </div>
@@ -517,32 +645,56 @@ function onColumnMenu(id: string) {
     </div>
     <p v-if="error" class="task-board-error">{{ error }}</p>
     <TaskStatusList
-      v-if="showStatusList"
+      v-if="view === 'list'"
       :groups="statusGroups"
       :codes="taskCodes"
       :agent-item="taskAgentItem"
       @open="openTask"
       @menu="openCardMenu"
     />
+    <TaskTableView
+      v-else-if="view === 'table'"
+      :tasks="visibleTasks"
+      :codes="taskCodes"
+      :statuses="columns"
+      :agent-item="taskAgentItem"
+      :status-busy="statusBusy"
+      @open="openTask"
+      @menu="openCardMenu"
+      @set-status="setTasksStatus"
+    />
+    <TaskGanttView
+      v-else-if="view === 'gantt'"
+      :tasks="visibleTasks"
+      :codes="taskCodes"
+      @open="openTask"
+    />
+    <TaskSwimlaneView
+      v-else-if="view === 'swimlane'"
+      :lanes="swimlanes"
+      :codes="taskCodes"
+      @open="openTask"
+      @menu="openCardMenu"
+    />
     <div v-else ref="boardRef" v-drag-pan class="task-board vs-scroll">
       <section
-        v-for="column in columns"
+        v-for="column in boardColumns"
         :key="column.id"
         class="task-column"
-        :class="{ 'is-drop-target': dropStatus === column.id && !!dragId }"
-        :data-status="column.id"
+        :class="{ 'is-drop-target': column.status && dropStatus === column.status && !!dragId }"
+        :data-status="column.status"
       >
         <header>
-          <component :is="icons[column.id]" :size="15" />
+          <component :is="icons[column.status]" v-if="column.status" :size="15" />
           <strong>{{ column.label }}</strong>
-          <span>{{ columnTasks(column.id).length }}</span>
-          <div v-if="canAddInColumn(column.id)" class="task-column-actions">
+          <span>{{ column.tasks.length }}</span>
+          <div v-if="column.status && canAddInColumn(column.status)" class="task-column-actions">
             <UiButton
               variant="ghost"
               size="icon"
               class="task-column-action"
               :tip="t('tasks.columnMenu')"
-              @click="openColumnMenu($event, column.id)"
+              @click="column.status && openColumnMenu($event, column.status)"
             >
               <MoreHorizontal :size="15" />
             </UiButton>
@@ -552,7 +704,7 @@ function onColumnMenu(id: string) {
               class="task-column-action"
               :disabled="remote.locked('taskCreate')"
               :tip="remote.lockTip('taskCreate') || t('tasks.addTask')"
-              @click="openCreate(column.id, true)"
+              @click="column.status && openCreate(column.status, true)"
             >
               <Plus :size="15" />
             </UiButton>
@@ -560,7 +712,7 @@ function onColumnMenu(id: string) {
         </header>
         <TransitionGroup tag="div" name="ds-reorder" class="task-column-list vs-scroll" data-task-list>
           <article
-            v-for="task in columnTasks(column.id)"
+            v-for="task in column.tasks"
             :key="task.id"
             class="task-card"
             :data-task-id="task.id"
@@ -568,9 +720,9 @@ function onColumnMenu(id: string) {
             data-no-longpress
             :class="{
               'is-dragging': dragId === task.id,
-              'is-drop-before': dropStatus === column.id && dropBeforeId === task.id && dragId !== task.id,
+              'is-drop-before': column.status && dropStatus === column.status && dropBeforeId === task.id && dragId !== task.id,
             }"
-            @pointerdown="onCardPointerDown($event, task)"
+            @pointerdown="column.status && onCardPointerDown($event, task)"
             @click="openTask(task)"
             @contextmenu.prevent="openCardMenu($event, task)"
           >
@@ -641,7 +793,7 @@ function onColumnMenu(id: string) {
               </UiButton>
             </footer>
           </article>
-          <p v-if="!columnTasks(column.id).length" key="__empty" class="task-column-empty">{{ t("tasks.columnEmpty") }}</p>
+          <p v-if="!column.tasks.length" key="__empty" class="task-column-empty">{{ t("tasks.columnEmpty") }}</p>
         </TransitionGroup>
       </section>
     </div>

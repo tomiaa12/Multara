@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { Info, TriangleAlert, CircleAlert, CircleCheck } from "@lucide/vue";
 import { t } from "../../i18n";
+import { vMotion } from "../../ui/motion";
 import { dismissToast, getToasts, onToastsChange, type ToastItem, type ToastTone } from "./toast";
 
 const toasts = ref<ToastItem[]>(getToasts());
