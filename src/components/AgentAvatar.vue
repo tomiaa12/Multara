@@ -12,10 +12,13 @@ const props = withDefaults(defineProps<{
   value?: string | null;
   name?: string;
   size?: number | null;
+  /** 悬停时是否用名称做提示。左下角主机行自己提示名称，这里关掉。 */
+  tip?: boolean;
 }>(), {
   value: "",
   name: "",
   size: 42,
+  tip: true,
 });
 
 const attrs = useAttrs();
@@ -29,7 +32,7 @@ const sizeStyle = computed(() =>
 </script>
 
 <template>
-  <UiTooltip :content="name || ''" :disabled="!name">
+  <UiTooltip :content="name || ''" :disabled="!tip || !name">
     <span class="agent-avatar" v-bind="attrs" :style="[sizeStyle, attrs.style as Record<string, string> | undefined]">
       <img v-if="isImage" draggable="false" referrerpolicy="no-referrer" :src="value ?? ''" :alt="name ? `${name} 的头像` : '智能体头像'" />
       <span v-else class="agent-avatar-glyph">{{ fallback }}</span>

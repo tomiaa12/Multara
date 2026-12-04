@@ -42,9 +42,27 @@ hydrateFaces();
 
 onMounted(() => {
   void publishLocalProfile();
+  const id = remote.hostId;
+  if (!id) return;
+  void refreshHostFace(id).then((face) => {
+    if (face) faces.value = { ...faces.value, [id]: face };
+  }).catch(() => undefined);
 });
 
 const selfName = computed(() => profile.value.name.trim());
+
+const shown = computed(() => {
+  const id = remote.hostId;
+  if (!id) return { avatar: profile.value.avatar, name: selfName.value };
+  const host = remote.hosts.find((item) => item.id === id);
+  const face = faceOf(id);
+  return {
+    avatar: face?.avatar || "",
+    name: (face?.name || host?.name || "").trim(),
+  };
+});
+
+const hasAvatar = computed(() => shown.value.avatar.trim().length > 0);
 
 function hostState(host: { status?: { state?: string } | null }) {
   return host.status?.state || "offline";
@@ -114,10 +132,12 @@ function pick(id: string | null) {
 </script>
 
 <template>
-  <UiTooltip placement="right" :content="selfName" :disabled="!selfName">
-    <button type="button" class="nav-item" :class="{ 'router-link-active': remote.isRemote }" @click="open">
-      <AgentAvatar :value="profile.avatar" :name="selfName" :size="16" />
-      <span class="nav-item-label">{{ selfName }}</span>
+  <UiTooltip placement="top" :content="shown.name" :disabled="!shown.name">
+    <button type="button" class="nav-item nav-device" :class="{ 'router-link-active': remote.isRemote, 'has-avatar': hasAvatar }" @click="open">
+      <span class="nav-device-avatar">
+        <AgentAvatar :tip="false" :value="shown.avatar" :name="shown.name" :size="28" />
+      </span>
+      <span class="nav-item-label">{{ shown.name }}</span>
     </button>
   </UiTooltip>
   <Teleport to="body">
@@ -174,6 +194,35 @@ function pick(id: string | null) {
 </template>
 
 <style scoped>
+.nav-device {
+  min-height: 40px;
+  overflow: visible;
+}
+.nav-device-avatar {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+.nav-device-avatar :deep(.ds-tooltip-trigger) {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+.nav-device-avatar :deep(.agent-avatar) {
+  transform-origin: center;
+  transition: transform 480ms var(--motion-ease);
+}
+.nav-device .nav-item-label {
+  transition: transform 320ms var(--motion-ease);
+}
+.nav-device.has-avatar:hover .nav-device-avatar :deep(.agent-avatar) {
+  transform: scale(1.14);
+}
+.nav-device.has-avatar:hover .nav-item-label {
+  transform: translateX(14px);
+}
 .remote-self-backdrop {
   position: fixed;
   inset: 0;

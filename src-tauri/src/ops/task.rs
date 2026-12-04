@@ -23,7 +23,7 @@ pub struct CreateTaskInput<'a> {
 const TASK_COLUMNS: &str = "t.id, t.session_id, t.title, t.description, t.agent_id, t.status,
                     t.created_at, t.updated_at, t.parent_task_id, t.labels_json, t.default_mode,
                     t.result_run_id, t.result_kind, t.result_reason, t.changed_file_count,
-                    t.changed_files_json, t.review";
+                    t.changed_files_json, t.review, t.origin_session_id";
 
 fn parse_labels(raw: String) -> Vec<String> {
     serde_json::from_str::<Vec<String>>(&raw)
@@ -63,6 +63,7 @@ fn map_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
             row.get::<_, String>(15).unwrap_or_else(|_| "[]".into()),
         ),
         review: row.get(16)?,
+        origin_session_id: row.get(17)?,
     })
 }
 
@@ -258,6 +259,7 @@ pub fn create(db: &mut Connection, input: CreateTaskInput<'_>) -> Result<Created
             changed_file_count: 0,
             changed_files: Vec::new(),
             review: None,
+            origin_session_id: input.source_session_id.map(str::to_string),
         },
         queued,
     })

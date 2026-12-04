@@ -409,6 +409,9 @@ pub struct Task {
     pub updated_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_task_id: Option<String>,
+    /// 派活来源会话。子任务还在跑时，来源会话也要算作运行中。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_session_id: Option<String>,
     #[serde(default)]
     pub labels: Vec<String>,
     pub default_mode: RunMode,

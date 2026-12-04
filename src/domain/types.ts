@@ -285,6 +285,8 @@ export interface Task {
   createdAt: string;
   updatedAt: string;
   parentTaskId?: string | null;
+  /** 派活来源会话。子任务的运行也算在这个会话上。 */
+  originSessionId?: string | null;
   labels?: string[];
   defaultMode?: RunMode;
   resultRunId?: string | null;

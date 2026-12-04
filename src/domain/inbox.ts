@@ -1,5 +1,40 @@
+import type { RemotePerm } from "./remote";
 import type { InboxItem } from "./types";
-import { isWorkflowNodeSession } from "./workflow";
+import { isWorkflowNodeSession, isWorkflowRunSession } from "./workflow";
+
+const CHANNEL_SOURCES = new Set(["feishu", "lark", "slack", "dingtalk", "wecom", "telegram", "weixin", "qq"]);
+
+/**
+ * 远程上把未读清掉是一次修改。查看权限不够：需求要「修改需求」，任务要「管理任务」，
+ * 气泡会话要能跑智能体。工作流和频道在远程没有对应的修改权限，只能看。
+ */
+export function inboxClearPerm(item: {
+  sessionId: string;
+  taskId?: string | null;
+  projectId?: string | null;
+  channelType?: string | null;
+}): RemotePerm | null {
+  if (isWorkflowRunSession(item.sessionId)) return null;
+  if (CHANNEL_SOURCES.has(item.channelType ?? "")) return null;
+  if (item.taskId) return "taskManage";
+  if (item.projectId) return "projectWrite";
+  return "agentRun";
+}
+
+export function canClearInboxUnread(
+  isRemote: boolean,
+  perms: readonly string[],
+  item: {
+    sessionId: string;
+    taskId?: string | null;
+    projectId?: string | null;
+    channelType?: string | null;
+  },
+): boolean {
+  if (!isRemote) return true;
+  const perm = inboxClearPerm(item);
+  return perm != null && perms.includes(perm);
+}
 import { COUNT_BADGE_LIMIT, formatCountBadge } from "../ui/count-badge";
 
 export type InboxNoticeInput = {

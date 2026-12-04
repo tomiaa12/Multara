@@ -1,4 +1,4 @@
-import { defineStore } from "pinia";
+import { defineStore, getActivePinia } from "pinia";
 import { computed, getCurrentScope, ref, watch, type ComputedRef } from "vue";
 import { onAppEvent } from "../dev/dev-events";
 import { notifyDesktop } from "../utils/desktop-notify";
@@ -31,7 +31,8 @@ import { hasAwaitingQuestion } from "../components/chat/question-state";
 import { isGenUiEnabled } from "../components/chat/genui/block";
 import { previewFromTimelineItem } from "../components/chat/agent-preview";
 import { attachmentsAsInput, lastUnansweredUser } from "../components/chat/unanswered-turn";
-import { currentAppPath, inboxPreview, shouldNotifyInbox } from "../domain/inbox";
+import { canClearInboxUnread, currentAppPath, inboxPreview, shouldNotifyInbox } from "../domain/inbox";
+import { remoteHostId } from "../services/remote-target";
 import { confirmDialog } from "../components/ui/confirm-dialog";
 import { t, translate } from "../i18n";
 import { isWorkflowNodeSession, isWorkflowRunSession } from "../domain/workflow";
@@ -289,14 +290,38 @@ export const useAppStore = defineStore("app", () => {
     if (backend.inTauri() || isWebClient() || !backend.hasBackend()) return;
     window.setInterval(() => { void syncActiveRuns(); }, 1000);
   }
-  function sessionProcessing(sessionId: string) {
-    return sendingSessions.value.has(sessionId)
-      || pendingRunSessions.value.has(sessionId)
-      || Object.values(runStates.value).some((event) =>
+  function liveRunIds(sessionId: string) {
+    return Object.values(runStates.value)
+      .filter((event) =>
         event.sessionId === sessionId
         && (event.status === "queued" || event.status === "running")
         && !event.runId.startsWith("pending:"),
-      );
+      )
+      .map((event) => event.runId);
+  }
+
+  /** 从这个会话派出去、并且自己还有进行中运行的子任务会话。 */
+  function runningOriginChildSessionIds(sessionId: string) {
+    const seen = new Set<string>([sessionId]);
+    const pending = [sessionId];
+    const found: string[] = [];
+    while (pending.length) {
+      const origin = pending.pop()!;
+      for (const task of data.value?.tasks ?? []) {
+        if (task.originSessionId !== origin || !task.sessionId || seen.has(task.sessionId)) continue;
+        seen.add(task.sessionId);
+        pending.push(task.sessionId);
+        if (liveRunIds(task.sessionId).length) found.push(task.sessionId);
+      }
+    }
+    return found;
+  }
+
+  function sessionProcessing(sessionId: string) {
+    return sendingSessions.value.has(sessionId)
+      || pendingRunSessions.value.has(sessionId)
+      || liveRunIds(sessionId).length > 0
+      || runningOriginChildSessionIds(sessionId).length > 0;
   }
   const processingMessage = computed(() => sessionProcessing(activeSessionId.value));
 
@@ -1123,12 +1148,17 @@ export const useAppStore = defineStore("app", () => {
     };
   }
 
+  function inboxClearAllowed(item: { sessionId: string; taskId?: string | null; projectId?: string | null; channelType?: string | null }) {
+    const remote = getActivePinia()?.state.value.remote as { me?: { perms?: string[] } | null } | undefined;
+    return canClearInboxUnread(Boolean(remoteHostId()) || isWebClient(), remote?.me?.perms ?? [], item);
+  }
+
   /** 用户已在任一聊天面看到该会话：推进已读游标并清掉未读数。 */
   async function markSessionInboxSeen(sessionId: string) {
     const id = sessionId.trim();
     if (!id || !data.value) return;
     const item = data.value.inbox.find((entry) => entry.sessionId === id);
-    if (!item) return;
+    if (!item || !inboxClearAllowed(item)) return;
     const lastId = messages.value[id]?.at(-1)?.id ?? null;
     await markInboxRead(item.id, lastId);
   }
@@ -1199,7 +1229,7 @@ export const useAppStore = defineStore("app", () => {
 
   async function markInboxRead(id: string, messageId?: string | null) {
     const item = data.value?.inbox.find((entry) => entry.id === id);
-    if (!item) return;
+    if (!item || !inboxClearAllowed(item)) return;
     const cursor = messageId?.trim() || null;
     // 已读且无未读、游标无需推进时跳过；看过新消息后仍要推进游标 / 清计数。
     if (item.read && item.unreadCount === 0 && (!cursor || cursor === item.readMessageId)) return;
@@ -1220,7 +1250,7 @@ export const useAppStore = defineStore("app", () => {
 
   async function markInboxUnread(id: string) {
     const item = data.value?.inbox.find((entry) => entry.id === id);
-    if (!item) return;
+    if (!item || !inboxClearAllowed(item)) return;
     item.read = false;
     item.unreadCount = Math.max(1, item.unreadCount);
     try {
@@ -1232,6 +1262,11 @@ export const useAppStore = defineStore("app", () => {
 
   async function markInboxAllRead() {
     if (!data.value) return;
+    if (Boolean(remoteHostId()) || isWebClient()) {
+      const targets = data.value.inbox.filter((item) => inboxClearAllowed(item));
+      await Promise.all(targets.map((item) => markInboxRead(item.id)));
+      return;
+    }
     const previous = data.value.inbox.map((item) => ({ id: item.id, read: item.read, unreadCount: item.unreadCount }));
     for (const item of data.value.inbox) {
       item.read = true;
@@ -2197,13 +2232,10 @@ export const useAppStore = defineStore("app", () => {
   }
 
   async function stopSessionRuns(sessionId: string) {
-    const ids = Object.values(runStates.value)
-      .filter((event) =>
-        event.sessionId === sessionId &&
-        (event.status === "queued" || event.status === "running") &&
-        !event.runId.startsWith("pending:")
-      )
-      .map((event) => event.runId);
+    const ids = [
+      ...liveRunIds(sessionId),
+      ...runningOriginChildSessionIds(sessionId).flatMap((childId) => liveRunIds(childId)),
+    ];
     if (!ids.length) return;
     await Promise.all(ids.map((runId) => backend.stopRun(runId).catch(() => undefined)));
     for (const runId of ids) {

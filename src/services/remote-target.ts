@@ -1,3 +1,4 @@
+import { clearLastProjectsPath } from "../views/dashboard/last-projects-path";
 import { readStorage, removeStorage, writeStorage } from "../utils/safe-storage";
 
 const REMOTE_HOST_KEY = "multara.remote-host";
@@ -9,9 +10,25 @@ export function remoteHostId(): string | null {
   return currentHostId;
 }
 
+/** 工作台地址属于上一台主机的需求。切主机后回到需求主页，避免标题只剩一个对不上的 id。 */
+export function projectsHomeAfterHostSwitch(path: string): string | null {
+  const bare = (path.split("?")[0] || "/").trim();
+  if (bare !== "/projects" && bare.startsWith("/projects/")) return "/projects";
+  return null;
+}
+
 export function switchHost(hostId: string | null) {
   if (hostId === currentHostId) return;
   if (hostId) writeStorage(REMOTE_HOST_KEY, hostId);
   else removeStorage(REMOTE_HOST_KEY);
-  window.location.reload();
+  clearLastProjectsPath();
+  const hash = window.location.hash.replace(/^#/, "");
+  const home = projectsHomeAfterHostSwitch(hash);
+  if (!home) {
+    window.location.reload();
+    return;
+  }
+  const next = new URL(window.location.href);
+  next.hash = `#${home}`;
+  window.location.replace(next.href);
 }

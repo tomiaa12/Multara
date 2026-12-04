@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { firstUnreadMessageId, inboxPreview, shouldNotifyInbox, unreadBadgeLabel, unreadTotal, type InboxNoticeInput } from "./inbox";
+import { canClearInboxUnread, firstUnreadMessageId, inboxPreview, shouldNotifyInbox, unreadBadgeLabel, unreadTotal, type InboxNoticeInput } from "./inbox";
 
 function notice(partial: Partial<InboxNoticeInput> = {}): InboxNoticeInput {
   return {
@@ -13,6 +13,29 @@ function notice(partial: Partial<InboxNoticeInput> = {}): InboxNoticeInput {
     ...partial,
   };
 }
+
+describe("canClearInboxUnread", () => {
+  const task = { sessionId: "s", taskId: "t", projectId: "p", channelType: null };
+  const project = { sessionId: "s", taskId: null, projectId: "p", channelType: null };
+  const chat = { sessionId: "s", taskId: null, projectId: null, channelType: null };
+  const channel = { sessionId: "s", taskId: null, projectId: "p", channelType: "feishu" };
+  const workflow = { sessionId: "wf-run:1", taskId: null, projectId: "p", channelType: null };
+
+  it("always allows it on the local host", () => {
+    expect(canClearInboxUnread(false, [], task)).toBe(true);
+  });
+
+  it("needs the matching write permission on a remote host", () => {
+    expect(canClearInboxUnread(true, ["taskRead"], task)).toBe(false);
+    expect(canClearInboxUnread(true, ["taskManage"], task)).toBe(true);
+    expect(canClearInboxUnread(true, ["projectRead"], project)).toBe(false);
+    expect(canClearInboxUnread(true, ["projectWrite"], project)).toBe(true);
+    expect(canClearInboxUnread(true, ["projectRead"], chat)).toBe(false);
+    expect(canClearInboxUnread(true, ["agentRun"], chat)).toBe(true);
+    expect(canClearInboxUnread(true, ["projectWrite"], channel)).toBe(false);
+    expect(canClearInboxUnread(true, ["projectWrite"], workflow)).toBe(false);
+  });
+});
 
 describe("shouldNotifyInbox", () => {
   it("marks a workbench chat unread when the user is not on that requirement", () => {

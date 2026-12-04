@@ -145,6 +145,25 @@ describe("run-event surface refresh", () => {
     vi.restoreAllMocks();
   });
 
+  test("a running subtask counts as the origin chat still running", async () => {
+    const data = initialData();
+    data.tasks = [{
+      ...task("in_progress"),
+      id: "child",
+      sessionId: "child-session",
+      originSessionId: "welcome",
+    }];
+    backend.bootstrap.mockResolvedValue(data);
+    backend.listTaskInboxSurfaces.mockResolvedValue(surfaces(data.tasks));
+    const store = useAppStore();
+    await store.initialize();
+    await emit({ runId: "child-run", sessionId: "child-session" });
+    expect(store.sessionProcessing("welcome")).toBe(true);
+    expect(store.sessionProcessing("child-session")).toBe(true);
+    await emit({ runId: "child-run", sessionId: "child-session", status: "completed" });
+    expect(store.sessionProcessing("welcome")).toBe(false);
+  });
+
   test("ordinary chat streams refresh only at lifecycle boundaries, never through bootstrap", async () => {
     const store = useAppStore();
     await store.initialize();

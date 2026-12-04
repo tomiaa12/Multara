@@ -9,12 +9,13 @@ import ChatPanel from "../components/ChatPanel.vue";
 import WorkflowRunView from "./workflows/WorkflowRunView.vue";
 import { isWorkflowRunSession, workflowRunIdFromSession } from "../domain/workflow";
 import SegmentedTabs from "../components/ui/SegmentedTabs.vue";
-import { firstUnreadMessageId, unreadBadgeLabel, unreadTotal } from "../domain/inbox";
+import { canClearInboxUnread, firstUnreadMessageId, unreadBadgeLabel, unreadTotal } from "../domain/inbox";
 import type { EditorSelectionContext, FeishuContact, InboxItem } from "../domain/types";
 import { useInboxUnsavedEditors, type InboxEditableFile } from "./inbox/use-inbox-editor";
 import { t } from "../i18n";
 import * as backend from "../services/backend";
 import { useAppStore } from "../stores/app";
+import { useRemoteStore } from "../stores/remote";
 import InboxFileReview from "./InboxFileReview.vue";
 import InboxList from "./inbox/InboxList.vue";
 import InboxToolRail from "./inbox/InboxToolRail.vue";
@@ -23,6 +24,7 @@ import { inboxAgent, inboxListTitle, inboxSource, sortedInboxItems } from "./inb
 import TaskActivity from "./TaskActivity.vue";
 
 const store = useAppStore();
+const remote = useRemoteStore();
 const route = useRoute();
 const router = useRouter();
 const selectedId = ref<string | null>(null);
@@ -200,6 +202,12 @@ const selectedTask = computed(() =>
   store.data?.tasks.find((task) => task.id === selected.value?.taskId) ?? null,
 );
 const unreadCount = computed(() => unreadTotal(items.value));
+
+function mayClearUnread(item: InboxItem) {
+  return canClearInboxUnread(remote.isRemote, remote.me?.perms ?? [], item);
+}
+
+const showMarkAllRead = computed(() => visibleItems.value.some((item) => mayClearUnread(item)));
 
 function statusLabel(status: string) {
   if (status === "completed") return t("inbox.status.completed");
@@ -429,7 +437,7 @@ onUnmounted(() => {
       <header :class="{ 'is-scrolled': listScrolled }">
         <div v-if="unreadCount" class="inbox-rail-title">
           <span class="ds-badge" data-tone="primary">{{ unreadBadgeLabel(unreadCount) }}</span>
-          <UiButton variant="ghost" size="small" @click="store.markInboxAllRead()">{{ t("common.markRead") }}</UiButton>
+          <UiButton v-if="showMarkAllRead" variant="ghost" size="small" @click="store.markInboxAllRead()">{{ t("common.markRead") }}</UiButton>
         </div>
         <div v-if="items.length" class="inbox-filters">
           <SegmentedTabs v-model="sourceFilter" :label="t('inbox.filterBySource')" :items="sourceTabs" />
@@ -472,7 +480,7 @@ onUnmounted(() => {
       <WorkflowRunView :key="selectedRunId" :run-id="selectedRunId">
         <template #actions>
           <UiButton v-if="paneMode === LIST_DETAIL_MODE.detail" variant="ghost" size="icon" :tip="t('responsive.listDetail.back')" @click="backToList"><ChevronLeft :size="16" /></UiButton>
-          <UiButton v-if="selected.read" variant="ghost" size="small" @click="store.markInboxUnread(selected.id)">{{ t("common.markUnread") }}</UiButton>
+          <UiButton v-if="selected.read && mayClearUnread(selected)" variant="ghost" size="small" @click="store.markInboxUnread(selected.id)">{{ t("common.markUnread") }}</UiButton>
           <UiButton variant="ghost" size="icon" :tip="t('common.archive')" @click="store.archiveInboxItem(selected.id)"><Archive :size="14" /></UiButton>
           <UiButton variant="ghost" size="icon" :tip="t('common.delete')" @click="store.deleteInboxItem(selected.id)"><Trash2 :size="14" /></UiButton>
         </template>
@@ -489,7 +497,7 @@ onUnmounted(() => {
           {{ destination(selected)?.label }}
           <ArrowRight :size="14" />
         </UiButton>
-        <UiButton v-if="selected.read" variant="ghost" size="small" @click="store.markInboxUnread(selected.id)">{{ t("common.markUnread") }}</UiButton>
+        <UiButton v-if="selected.read && mayClearUnread(selected)" variant="ghost" size="small" @click="store.markInboxUnread(selected.id)">{{ t("common.markUnread") }}</UiButton>
         <UiButton variant="ghost" size="icon" :tip="t('common.archive')" @click="store.archiveInboxItem(selected.id)"><Archive :size="14" /></UiButton>
         <UiButton variant="ghost" size="icon" :tip="t('common.delete')" @click="store.deleteInboxItem(selected.id)"><Trash2 :size="14" /></UiButton>
       </header>
