@@ -291,7 +291,7 @@ struct MediaKind {
     mime: &'static str,
 }
 
-/// 媒体预览：网页视图能直接打开的图片、音频、视频，以及 PDF。
+/// 媒体预览：网页视图能直接打开的图片、音频、视频。PDF 走浏览器标签的 file 地址。
 fn media_preview(path: &Path) -> Option<MediaKind> {
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match extension.as_str() {
@@ -362,10 +362,6 @@ fn media_preview(path: &Path) -> Option<MediaKind> {
         "mov" => MediaKind {
             kind: "video",
             mime: "video/quicktime",
-        },
-        "pdf" => MediaKind {
-            kind: "pdf",
-            mime: "application/pdf",
         },
         _ => return None,
     })
@@ -1101,7 +1097,6 @@ mod tests {
             ("clip.flac", "audio", "data:audio/flac;base64,"),
             ("clip.mov", "video", "data:video/quicktime;base64,"),
             ("clip.m4v", "video", "data:video/mp4;base64,"),
-            ("spec.pdf", "pdf", "data:application/pdf;base64,"),
         ];
         for (name, kind, prefix) in cases {
             fs::write(temp.path().join(name), [0_u8, 1, 2, 3]).unwrap();

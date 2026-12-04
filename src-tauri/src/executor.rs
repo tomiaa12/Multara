@@ -3615,25 +3615,149 @@ fn workspace_context(
             ),
         ));
     }
-    let paths = session::session_workspaces(&db, session_id)?
-        .into_iter()
-        .map(|workspace| workspace.work_path)
+    let workspaces = session::session_workspaces(&db, session_id)?;
+    let mut paths = workspaces
+        .iter()
+        .map(|workspace| workspace.work_path.clone())
         .collect::<Vec<_>>();
     let cwd = paths
         .first()
         .cloned()
         .ok_or_else(|| tr!("没有可执行任务的项目目录，请先为需求添加 Git 项目或文件夹"))?;
-    Ok((
-        cwd,
-        (
-            tr!(
-                "只能修改以下需求工作区目录。用户拖入或点名的工作区外文件可以阅读，不要修改那些路径：\n{paths}",
-                paths = paths.join("\n")
-            ),
-            paths,
-            true,
-        ),
-    ))
+    let mut described = Vec::new();
+    for workspace in &workspaces {
+        let project_name: String = db
+            .query_row(
+                "SELECT name FROM projects WHERE id=?1",
+                [&workspace.project_id],
+                |row| row.get(0),
+            )
+            .unwrap_or_else(|_| workspace.project_id.clone());
+        let branch = workspace.branch.clone().unwrap_or_default();
+        described.push(tr!(
+            "项目 {project}（{project_id}）\n工作区 {name}（{workspace_id}）分支 {branch}\n{path}",
+            project = project_name,
+            project_id = workspace.project_id,
+            name = workspace.name,
+            workspace_id = workspace.id,
+            branch = if branch.is_empty() { "-".to_string() } else { branch },
+            path = workspace.work_path
+        ));
+    }
+    let mut text = tr!(
+        "只能修改以下需求工作区目录。用户拖入或点名的工作区外文件可以阅读，不要修改那些路径：\n{paths}",
+        paths = described.join("\n\n")
+    );
+    if let Some(note) = merge_conflict_note(&db, session_id, &project_ids) {
+        text.push_str("\n\n");
+        text.push_str(&note.0);
+        for path in note.1 {
+            if !paths.iter().any(|item| item == &path) {
+                paths.push(path);
+            }
+        }
+    }
+    Ok((cwd, (text, paths, true)))
+}
+
+fn merge_conflict_note(
+    db: &rusqlite::Connection,
+    session_id: &str,
+    project_ids: &[String],
+) -> Option<(String, Vec<String>)> {
+    let mut statement = db
+        .prepare(
+            "SELECT m.session_id, m.source_label, m.target_branch, m.target_remote, w.work_path, COALESCE(m.conflicts, '[]')
+             FROM merge_sessions m
+             JOIN workspaces w ON w.id = m.workspace_id
+             WHERE m.status='resolving' AND (m.session_id=?1 OR m.project_id=?2)",
+        )
+        .ok()?;
+    let mut rows = Vec::new();
+    for project_id in project_ids {
+        let found = statement
+            .query_map(rusqlite::params![session_id, project_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                ))
+            })
+            .ok()?
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        rows.extend(found);
+    }
+    if project_ids.is_empty() {
+        let found = statement
+            .query_map(rusqlite::params![session_id, ""], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                ))
+            })
+            .ok()?
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        rows.extend(found);
+    }
+    rows.sort_by(|left, right| left.4.cmp(&right.4));
+    rows.dedup_by(|left, right| left.4 == right.4);
+    if rows.is_empty() {
+        return None;
+    }
+    let mut lines = Vec::new();
+    let mut paths = Vec::new();
+    for (owner, source, branch, remote, path, conflicts) in &rows {
+        let target = match remote.as_deref().filter(|item| !item.is_empty()) {
+            Some(remote) => format!("{remote}/{branch}"),
+            None => branch.clone(),
+        };
+        let files: Vec<String> = serde_json::from_str(conflicts).unwrap_or_default();
+        let files = if files.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\n冲突文件：\n{}",
+                files
+                    .iter()
+                    .map(|file| format!("- {file}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            )
+        };
+        if owner == session_id && rows.len() == 1 {
+            lines.push(tr!(
+                "当前工作区 `{path}` 是「合并到其他分支」的临时目录，只用来解决冲突。方向是把 `{source}` 合并进 `{target}`：目录已经检出在目标分支上，merge 已经开始。不要把目标分支拉到原来的开发目录，也不要在这里再执行 git merge、pull、checkout、switch。{files}",
+                path = path,
+                source = source,
+                target = target,
+                files = files
+            ));
+        } else {
+            lines.push(tr!(
+                "临时工作区 `{path}` 正在把 `{source}` 合并到 `{target}`。它只用来解决冲突，源码管理会把它和来源仓库并列显示。只在这个目录里改冲突，不要把目标分支拉到原来的开发目录，也不要再执行 git merge、pull、checkout、switch。冲突改完并提交干净后，执行 `multara workspace merge-leave` 回到原来的工作区。{files}",
+                path = path,
+                source = source,
+                target = target,
+                files = files
+            ));
+        }
+        paths.push(path.clone());
+    }
+    if rows.len() > 1 {
+        lines.push(tr!(
+            "同一个项目合到多个分支时，上面每个冲突都是一个临时工作区，源码管理会同时列出。全部提交干净后再执行 `multara workspace merge-leave`。"
+        ));
+    }
+    Some((lines.join("\n\n"), paths))
 }
 
 /// 没关联项目时，这次会话的工作目录：`{app_data}/task-workspaces/{session_id}`。

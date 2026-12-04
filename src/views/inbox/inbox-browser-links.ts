@@ -36,11 +36,29 @@ export function inboxBrowserLinks(messages: readonly ChatMessage[] | undefined):
   return out;
 }
 
+/** file 地址里的文件名。网页地址返回空字符串。 */
+export function fileNameFromFileUrl(url: string): string {
+  if (!/^file:\/\//i.test(url)) return "";
+  try {
+    const name = decodeURIComponent(new URL(url).pathname).split("/").filter(Boolean).pop() || "";
+    return name;
+  } catch {
+    return "";
+  }
+}
+
+/** 本地 PDF 给内嵌浏览器的 file 地址。空格等字符按路径段编码。 */
+export function fileUrlFromPath(path: string): string {
+  const normalized = path.replace(/\\/g, "/");
+  const absolute = normalized.startsWith("/") ? normalized : `/${normalized}`;
+  return `file://${absolute.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
+}
+
 /** 地址栏：已有协议的原样使用，否则补上 https。 */
 export function normalizeBrowserUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^(https?|file):\/\//i.test(trimmed)) return trimmed;
   return `https://${trimmed}`;
 }
 

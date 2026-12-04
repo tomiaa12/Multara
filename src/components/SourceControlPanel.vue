@@ -483,14 +483,14 @@ async function continueMergeBatch(sourceWorkspaceId: string) {
   }
   while (batch.pending.length) {
     const name = batch.pending.shift()!;
-    const outcome = await store.mergeIntoBranch(sourceWorkspaceId, name, batch.push);
-    if (outcome.status === "conflict" && outcome.mergeSession) {
-      mergeBatch.value = { ...batch };
-      return;
-    }
+    await store.mergeIntoBranch(sourceWorkspaceId, name, batch.push);
+    mergeBatch.value = { ...batch };
   }
   mergeBatch.value = null;
-  mergeDoneOpen.value = true;
+  const stillResolving = store.data?.mergeSessions?.some(
+    (item) => item.sourceWorkspaceId === sourceWorkspaceId,
+  );
+  if (!stillResolving) mergeDoneOpen.value = true;
 }
 
 function finishMerge(workspace: Workspace) {

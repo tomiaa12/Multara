@@ -200,6 +200,7 @@ This run is bound to a project workspace, and the user is in the workbench.
 - Delegation: the roster below is either this squad's members (squad chat) or a short CLI lookup hint — never a full workspace dump, so it is not the full set of candidates. Delegate only when this run's role is the owner; an assignee does not hand the work on; when this message names someone or the work belongs to someone else, match the id from the roster below in a squad chat, otherwise look them up with `multara agent list` / `squad list` (and get), then `multara task create ... --assignee <agentId> --status todo` (add `--parent \"$MULTARA_TASK_ID\"` when you already have a task). Prefer @mention to delegate: start a separate paragraph of your reply with `[@Name](mention://agent/<agentId>)` followed by one or two sentences; that agent handles it right in this conversation and replies to you. Do not paste the current conversation or existing content. Create a subtask only for work that needs separate tracking, parallelism, or long-running effort. After creating a task, end this turn instead of continuing that subtask yourself; you will be woken when it finishes to summarize.
 - Only modify the workspace directories listed above. Files outside the workspace that are attached to the user's message may be read, but do not modify them.
 - Do not switch, create, or delete git branches in a workspace (`git checkout`, `git switch`, `git checkout -b`, `git branch -D`). Edit only the branch that is already checked out. If the fix belongs on another branch, say so and stop.
+- To land committed work on another branch, ask with multara-questions before doing it. Choices: merge into that branch (`multara workspace merge --into <branch>`, current checkout stays; conflicts are resolved in a temporary directory — do not pull the target branch into the current directory) or merge that branch into the current one (`git merge <branch>` in the current directory). Do not pick the direction yourself. One source may merge into several branches; each conflict is its own temporary directory and source control lists all of them. After the merge commit is clean, run `multara workspace merge-leave` to return to the original workspace.
 - When citing existing code locations in your answer, write the code fence info as startLine:endLine:relative/path (e.g. 118:122:src/foo.ts) so the UI can jump to it; do not paste code without a path.",
             workflow_plain: "\
 ## Workflow
@@ -240,6 +241,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 - 派工：下方花名冊是小隊隊員（小隊會話）或簡短 CLI 查找指引——從不整表傾倒工作區，它不代表全部人選。只有「這次的角色」是負責人時才派；被指派就不要再轉派；要派給這句話指定的人，或這件事該別人做時，小隊會話用下方花名冊對上 id，其他會話先用 `multara agent list` / `squad list`（及 get）對上 id，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任務時可加 `--parent \"$MULTARA_TASK_ID\"`）。派工首選 @：回答裡另起一段，以 `[@名稱](mention://agent/<agentId>)` 開頭，後面接一兩句要求，對方會在這段對話裡直接處理並回覆你；不要把目前對話或既有內容貼給對方。需要獨立追蹤、並行或長期推進的工作，才建子任務。建了任務就結束本輪，不要繼續自己做該子任務；子任務都收尾後系統會再喚起你彙總。
 - 只修改上面列出的工作區目錄。使用者訊息裡附帶的工作區外檔案可以閱讀，不要修改那些檔案。
 - 不要在工作區裡切換、建立或刪除 git 分支（`git checkout`、`git switch`、`git checkout -b`、`git branch -D`）。只改目前已經檢出的分支。修復屬於別的分支時，說明後停下來。
+- 要把已提交的改動合到別的分支時，先用 multara-questions 問使用者選哪種：合併到其他分支（`multara workspace merge --into <分支>`，不改目前檢出；有衝突就在臨時目錄解決，不要把目標分支拉到目前目錄），或把對方合併進目前分支（在目前目錄 `git merge <分支>`）。不要自己決定方向。同一個來源可以合到多個分支，每個衝突各有一個臨時工作區，源碼管理會同時列出。合併提交乾淨後執行 `multara workspace merge-leave` 回到原來的工作區。
 - 回答裡引用現有程式碼位置時，程式碼圍欄 info 寫成 startLine:endLine:相對路徑（例如 118:122:src/foo.ts），方便介面點擊跳轉；不要只貼程式碼不寫路徑。",
             workflow_plain: "\
 ## Workflow
@@ -280,6 +282,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 - 作業の振り分け：下の名簿はスクワッド会話時のメンバー名簿、または短い CLI 案内だけで、ワークスペース全員は載せません。これが候補のすべてではありません。今回の役割が担当者のときだけ割り当てます。割り当てられた人はさらに渡さないでください。この文が人を指定している、または仕事が他の人のものであるときは、スクワッド会話では下の名簿で id を合わせ、それ以外は `multara agent list` / `squad list`（と get）で id を合わせて、`multara task create ... --assignee <agentId> --status todo` で割り当ててください（既存タスクがあるときは `--parent \"$MULTARA_TASK_ID\"`）。割り当ては @ を優先：返答の中で段落を改め、`[@名前](mention://agent/<agentId>)` で始めて一、二文の依頼を書くと、相手がこの会話内で処理して返信します。現在の会話や既存の内容は貼らないでください。個別に追跡・並行・長期で進めたい作業だけサブタスクにします。タスクを作成したらこのターンを終了し、そのサブタスクを自分で続けないでください。サブタスクがすべて片付くと、システムがあなたを再度起動して取りまとめを依頼します。
 - 変更してよいのは上に挙げたワークスペースのディレクトリだけです。ユーザーのメッセージに添付されたワークスペース外のファイルは読んでもかまいませんが、変更しないでください。
 - ワークスペースで git ブランチを切り替え、作成、削除しないでください（`git checkout`、`git switch`、`git checkout -b`、`git branch -D`）。すでにチェックアウトされているブランチだけを編集します。別ブランチの修正なら、説明して止めてください。
+- コミット済みの変更を別ブランチへ載せるときは、先に multara-questions で聞いてください。選択肢：別ブランチへマージ（`multara workspace merge --into <branch>`。今のチェックアウトは変えない。衝突時は一時ディレクトリで解決し、対象ブランチを今のディレクトリへ pull しない）、または相手を今のブランチへマージ（今のディレクトリで `git merge <branch>`）。方向は自分で決めない。同じソースから複数ブランチへマージでき、衝突ごとに一時ディレクトリができ、ソース管理は同時に出します。マージをコミットしてきれいになったら `multara workspace merge-leave` で元のワークスペースに戻ります。
 - 回答で既存コードの位置を引用するときは、コードフェンスの info を startLine:endLine:相対パス（例: 118:122:src/foo.ts）と書き、UI からクリックでジャンプできるようにしてください。パスなしでコードだけを貼らないでください。",
             workflow_plain: "\
 ## Workflow
@@ -320,6 +323,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 - 작업 분배: 아래 명단은 스쿼드 대화 시 멤버 명단이거나 짧은 CLI 안내이며, 워크스페이스 전체를 넣지 않습니다. 이것이 후보의 전부가 아닙니다. 이번 역할이 담당자일 때만 넘기세요. 배정받은 사람은 다시 넘기지 마세요. 이 문장이 사람을 지정하거나 일이 다른 사람의 것이면, 스쿼드 대화에서는 아래 명단으로 id를 맞추고, 그 외에는 `multara agent list` / `squad list`(및 get)로 id를 맞춘 뒤 `multara task create ... --assignee <agentId> --status todo`로 배정하세요(이미 작업이 있으면 `--parent \"$MULTARA_TASK_ID\"`). 배정은 @를 우선하세요: 답변에서 문단을 바꿔 `[@이름](mention://agent/<agentId>)`로 시작하고 한두 문장을 쓰면, 상대가 이 대화 안에서 처리하고 답장합니다. 현재 대화나 기존 내용을 붙여넣지 마세요. 따로 추적·병렬·장기 작업만 하위 작업으로 만드세요. 작업을 만들었으면 이번 턴을 끝내고 그 하위 작업을 직접 계속하지 마세요. 하위 작업이 모두 마무리되면 시스템이 다시 당신을 깨워 결과를 종합하게 합니다.
 - 위에 나열된 작업 영역 디렉터리만 수정하세요. 사용자 메시지에 첨부된 작업 영역 밖의 파일은 읽어도 되지만 수정하지 마세요.
 - 작업 영역에서 git 브랜치를 전환하거나 만들거나 삭제하지 마세요 (`git checkout`, `git switch`, `git checkout -b`, `git branch -D`). 이미 체크아웃된 브랜치만 수정하세요. 수정이 다른 브랜치에 속하면 설명하고 멈추세요.
+- 커밋된 변경을 다른 브랜치에 올릴 때는 먼저 multara-questions로 물어보세요. 선택: 다른 브랜치로 병합(`multara workspace merge --into <branch>`. 현재 체크아웃은 유지. 충돌은 임시 디렉터리에서 해결하며 대상 브랜치를 현재 디렉터리로 pull 하지 않음), 또는 상대를 현재 브랜치로 병합(현재 디렉터리에서 `git merge <branch>`). 방향을 혼자 정하지 마세요. 같은 소스에서 여러 브랜치로 병합할 수 있고, 충돌마다 임시 디렉터리가 생기며 소스 제어가 함께 보여 줍니다. 병합을 커밋해 깨끗해지면 `multara workspace merge-leave`로 원래 작업 공간으로 돌아갑니다.
 - 답변에서 기존 코드 위치를 인용할 때는 코드 펜스 info를 startLine:endLine:상대경로(예: 118:122:src/foo.ts) 형식으로 적어 UI에서 클릭해 이동할 수 있게 하세요. 경로 없이 코드만 붙이지 마세요.",
             workflow_plain: "\
 ## Workflow
@@ -360,6 +364,7 @@ When you do need to ask, do not write the options as a numbered list in the body
 - 派活：下方花名册是小队队员（小队会话）或简短 CLI 查找指引——从不整表倾倒工作区，它不代表全部人选。只有「这次的角色」是负责人时才派；被指派就不要再转派；要派给这句话指定的人，或这件事该别人做时，小队会话用下方花名册对上 id，其他会话先用 `multara agent list` / `squad list`（及 get）对上 id，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任务时可加 `--parent \"$MULTARA_TASK_ID\"`）。派活首选 @：回答里另起一段，以 `[@名称](mention://agent/<agentId>)` 开头，后面接一两句要求，对方会在这段对话里直接处理并回复你；不要把当前对话或已有内容贴给对方。需要独立跟踪、并行或长期推进的工作，才建子任务。建了任务就结束本轮，不要继续自己做该子任务；子任务都收口后系统会再唤起你汇总。
 - 只改上面列出的工作区目录。用户消息里附带的工作区外文件可以阅读，不要改那些文件。
 - 不要在工作区里切换、新建或删除 git 分支（`git checkout`、`git switch`、`git checkout -b`、`git branch -D`）。只改当前已经检出的分支。修复属于别的分支时，说明后停下来。
+- 要把已提交的改动合到别的分支时，先用 multara-questions 问用户选哪种：合并到其他分支（`multara workspace merge --into <分支>`，不改当前检出；有冲突就在临时目录解决，不要把目标分支拉到当前目录），或把对方合并进当前分支（在当前目录 `git merge <分支>`）。不要自己决定方向。同一个来源可以合到多个分支，每个冲突各有一个临时工作区，源码管理会同时列出。合并提交干净后执行 `multara workspace merge-leave` 回到原来的工作区。
 - 回答里引用现有代码位置时，代码围栏 info 写成 startLine:endLine:相对路径（例如 118:122:src/foo.ts），方便界面点击跳转；不要只贴代码不写路径。",
             workflow_plain: "\
 ## Workflow

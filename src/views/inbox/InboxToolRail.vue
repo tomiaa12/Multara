@@ -33,7 +33,8 @@ import SearchView from "../../components/workbench/SearchView.vue";
 import TerminalPanel from "../../components/workbench/TerminalPanel.vue";
 import { terminalSelectionContext } from "../../components/workbench/terminal-selection";
 import WorkspaceFileTree from "../../components/workbench/WorkspaceFileTree.vue";
-import { fileNameOf, workspaceMode, workspaceModeHint, workspaceModeLabel, workspaceSubtitle } from "../../components/workbench/workspace-mode";
+import { fileNameOf, joinWorkPath, workspaceMode, workspaceModeHint, workspaceModeLabel, workspaceSubtitle } from "../../components/workbench/workspace-mode";
+import { fileUrlFromPath } from "./inbox-browser-links";
 import { isPreviewMedia, loadScmDiff, scmDiffId, scmOpensAsFile } from "../../components/workbench/scm-diff";
 import type { ScmOpenChangesPayload, ScmOpenTarget } from "../../components/workbench/scm-groups";
 import { isAbsoluteFsPath, matchLongestWorkspaceRoot, normalizeFsPath } from "../../components/workbench/workspace-file-location";
@@ -850,6 +851,12 @@ function closeEmptyFilesTab() {
 }
 
 async function previewInFiles(workspaceId: string, path: string) {
+  if (/\.pdf$/i.test(path)) {
+    const workspace = props.workspaces.find((item) => item.id === workspaceId);
+    const root = workspace?.workPath || workspace?.sourcePath || "";
+    showBrowser(fileUrlFromPath(root ? joinWorkPath(root, path) : path));
+    return;
+  }
   showFiles();
   if (filePreview.value && !(await fileEditor.confirmFiles([filePreview.value]))) return;
   const opened = editorTabs.value.find((tab) => tab.key === `${workspaceId}\n${path}`);

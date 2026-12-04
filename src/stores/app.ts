@@ -23,7 +23,6 @@ import { clearLastProjectsPath } from "../views/dashboard/last-projects-path";
 import { boardStatusFromRun } from "../views/task-board";
 import { setFileIconTheme } from "../file-icons";
 import { useDiffStore } from "./diff";
-import { sourceHasActiveMerge } from "../components/scm/merge-targets";
 import { mergeById, patchById } from "./merge-by-id";
 import { executeReask } from "./reask";
 import { applyAssistantChunk } from "../domain/assistant-text";
@@ -227,6 +226,7 @@ export const useAppStore = defineStore("app", () => {
           runStates.value[id] = { ...event, status: "completed", chunk: null, timelineItem: null };
         }
       }
+      await refreshMergeSurfaces();
     } catch (cause) {
       console.error("[app] reconcile active runs failed", cause);
     } finally {
@@ -1069,6 +1069,20 @@ export const useAppStore = defineStore("app", () => {
     return taskInboxRefresh;
   }
 
+  /** CLI 的合并写在另一条数据库连接上，界面靠这里把冲突临时区拉进源码管理。 */
+  async function refreshMergeSurfaces() {
+    if (!data.value) return;
+    const next = await backend.listActiveMergeSessions();
+    const previous = data.value.mergeSessions ?? [];
+    const previousIds = new Set(previous.map((item) => item.id));
+    const nextIds = new Set(next.map((item) => item.id));
+    data.value.mergeSessions = mergeById(previous, next);
+    const appeared = next.some((item) => !previousIds.has(item.id));
+    const disappeared = previous.some((item) => !nextIds.has(item.id));
+    if (!appeared && !disappeared) return;
+    await refreshProjects();
+  }
+
   /** CLI（如对话里 `multara project create`）只写库，需主动拉回需求和工作区。 */
   async function refreshProjects() {
     if (!data.value) return;
@@ -1782,15 +1796,24 @@ export const useAppStore = defineStore("app", () => {
 
   const mergeStarts = new Set<string>();
 
+  function mergeTargetsBusy(workspaceId: string, target: string) {
+    return (data.value?.mergeSessions ?? []).some((item) => {
+      if (item.sourceWorkspaceId !== workspaceId) return false;
+      const full = item.targetRemote ? `${item.targetRemote}/${item.targetBranch}` : item.targetBranch;
+      return target === full || target === item.targetBranch;
+    });
+  }
+
   async function mergeIntoBranch(workspaceId: string, target: string, push: boolean, skipVerify = false) {
     if (!data.value) throw new Error(t("app.dataNotLoaded"));
-    if (mergeStarts.has(workspaceId) || sourceHasActiveMerge(data.value.mergeSessions, workspaceId)) {
+    if (mergeStarts.has(`${workspaceId}\n${target}`) || mergeTargetsBusy(workspaceId, target)) {
       throw new Error(t("scm.merge.alreadyMerging"));
     }
     const workspace = data.value.workspaces.find((item) => item.id === workspaceId);
     if (!workspace) throw new Error(t("app.workspaceMissing"));
     const chat = mergeChatTarget(workspace.projectId);
-    mergeStarts.add(workspaceId);
+    const mergeKey = `${workspaceId}\n${target}`;
+    mergeStarts.add(mergeKey);
     try {
       const result = await backend.gitMergeIntoBranch({
         workspaceId,
@@ -1809,7 +1832,7 @@ export const useAppStore = defineStore("app", () => {
       }
       return result;
     } finally {
-      mergeStarts.delete(workspaceId);
+      mergeStarts.delete(mergeKey);
     }
   }
 

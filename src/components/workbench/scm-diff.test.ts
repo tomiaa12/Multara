@@ -90,7 +90,6 @@ describe("scmCommitDiffTabName", () => {
 describe("isBinaryWorktree", () => {
   test("treats media previews and data URLs as binary", () => {
     expect(isBinaryWorktree({ content: "hi", media: "image" })).toBe(true);
-    expect(isBinaryWorktree({ content: "hi", media: "pdf" })).toBe(true);
     expect(isBinaryWorktree({ content: "data:image/png;base64,aaa" })).toBe(true);
     expect(isBinaryWorktree({ content: "data:application/pdf;base64,aaa" })).toBe(true);
     expect(isBinaryWorktree({ content: "hello\n" })).toBe(false);

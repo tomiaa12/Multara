@@ -16,7 +16,6 @@ use crate::{
         expand_user_path, get_git_workspace, get_workspace, off_main, setting_value,
         validate_chat_target,
     },
-    database::AppState,
     git::output,
     git_merge::{self, MergePlan, MergeTarget},
     models::{ChatSession, Workspace},
@@ -262,10 +261,23 @@ pub fn delete_origin(db: &Connection, workspace_id: &str) {
     );
 }
 
-fn source_merge_in_progress(db: &Connection, source_workspace_id: &str) -> Result<bool, String> {
+fn target_merge_in_progress(
+    db: &Connection,
+    source_workspace_id: &str,
+    target_branch: &str,
+    target_remote: Option<&str>,
+) -> Result<bool, String> {
     db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM merge_sessions WHERE source_workspace_id=?1 AND status='resolving')",
-        [source_workspace_id],
+        "SELECT EXISTS(
+            SELECT 1 FROM merge_sessions
+            WHERE source_workspace_id=?1 AND status='resolving'
+              AND target_branch=?2 AND COALESCE(target_remote, '')=?3
+         )",
+        params![
+            source_workspace_id,
+            target_branch,
+            target_remote.unwrap_or("")
+        ],
         |row| row.get(0),
     )
     .map_err(|error| error.to_string())
@@ -399,20 +411,31 @@ pub async fn git_merge_into_branch(
     app: AppHandle,
 ) -> Result<MergeIntoResult, String> {
     let _span = crate::diag::span("git_merge_into_branch");
-    let app_for_paths = app.clone();
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
     off_main(app, move |state| {
+        let mut db = state.lock_db()?;
+        merge_into_branch_blocking(&mut db, &app_data, input)
+    })
+    .await
+}
+
+/// 和工作台「合并到其他分支」同一条路径。CLI 与界面共用。
+pub fn merge_into_branch_blocking(
+    db: &mut Connection,
+    app_data_dir: &std::path::Path,
+    input: MergeIntoInput,
+) -> Result<MergeIntoResult, String> {
         validate_chat_target(&input.chat_target_type, &input.chat_target_id)?;
         let (workspace, git, isolation_base) = {
-            let db = state.lock_db()?;
-            let workspace = get_git_workspace(&db, &input.workspace_id)?;
+            let workspace = get_git_workspace(db, &input.workspace_id)?;
             if workspace.session_id.is_some() {
                 return Err(tr!("这是合并用的临时工作区，请在原来的工作区里发起合并"));
             }
-            if source_merge_in_progress(&db, &workspace.id)? {
-                return Err(tr!("这个工作区已有进行中的合并，请先完成或放弃"));
-            }
-            let git = setting_value(&db, "gitExecutable", "git");
-            let isolation_base = expand_user_path(&setting_value(&db, "isolationRoot", ""));
+            let git = setting_value(db, "gitExecutable", "git");
+            let isolation_base = expand_user_path(&setting_value(db, "isolationRoot", ""));
             (workspace, git, isolation_base)
         };
         let root = workspace.work_path.clone();
@@ -420,6 +443,14 @@ pub async fn git_merge_into_branch(
         let source_label = git_merge::head_label(&git, &root);
         if source_label == target.branch {
             return Err(tr!("不能把分支合并到它自己"));
+        }
+        if target_merge_in_progress(
+            db,
+            &workspace.id,
+            &target.branch,
+            target.remote.as_deref(),
+        )? {
+            return Err(tr!("这个工作区已有进行中的合并，请先完成或放弃"));
         }
         let message = merge_message(&source_label, &target);
         let mut result = MergeIntoResult {
@@ -456,8 +487,8 @@ pub async fn git_merge_into_branch(
                 }
                 MergePlan::Conflict(_) => {
                     return start_conflict_session(
-                        state,
-                        &app_for_paths,
+                        db,
+                        app_data_dir,
                         &input,
                         &workspace,
                         &git,
@@ -504,8 +535,6 @@ pub async fn git_merge_into_branch(
             "推送被拒绝：{branch} 有新提交，请先拉取最新再完成合并。",
             branch = target.display()
         ))
-    })
-    .await
 }
 
 struct ConflictStart<'a> {
@@ -518,8 +547,8 @@ struct ConflictStart<'a> {
 
 #[allow(clippy::too_many_arguments)]
 fn start_conflict_session(
-    state: &AppState,
-    app: &AppHandle,
+    db: &mut Connection,
+    app_data_dir: &std::path::Path,
     input: &MergeIntoInput,
     workspace: &Workspace,
     git: &str,
@@ -530,8 +559,7 @@ fn start_conflict_session(
     let merge_id = Uuid::new_v4().to_string();
     let workspace_id = Uuid::new_v4().to_string();
     let dir = isolation_base
-        .map(Ok)
-        .unwrap_or_else(|| app.path().app_data_dir().map_err(|error| error.to_string()))?
+        .unwrap_or_else(|| app_data_dir.to_path_buf())
         .join("workspaces")
         .join(&workspace.project_id)
         .join(format!("merge-{}", &merge_id[..8]));
@@ -600,7 +628,6 @@ fn start_conflict_session(
         created_at: now.clone(),
     };
     let saved = (|| -> Result<(), String> {
-        let mut db = state.lock_db()?;
         let exists: bool = db
             .query_row(
                 if session.target_type == "agent" {
@@ -618,7 +645,12 @@ fn start_conflict_session(
         let transaction = db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|error| error.to_string())?;
-        if source_merge_in_progress(&transaction, &workspace.id)? {
+        if target_merge_in_progress(
+            &transaction,
+            &workspace.id,
+            &start.target.branch,
+            start.target.remote.as_deref(),
+        )? {
             return Err(tr!("这个工作区已有进行中的合并，请先完成或放弃"));
         }
         transaction
@@ -783,7 +815,8 @@ pub async fn git_finish_merge_session(
             merge.push,
             skip_verify,
         )?;
-        close_merge(state, &merge, &workspace, &git, "completed")?;
+        let mut db = state.lock_db()?;
+        close_merge(&mut db, &merge, &workspace, &git, "completed")?;
         Ok(MergeFinishResult {
             commit: commit.chars().take(7).collect(),
             source_label: merge.source_label.clone(),
@@ -808,7 +841,8 @@ pub async fn git_abort_merge_session(merge_id: String, app: AppHandle) -> Result
             (merge, workspace, setting_value(&db, "gitExecutable", "git"))
         };
         let _ = crate::git::run_strings(&git, &workspace.work_path, &["merge", "--abort"]);
-        close_merge(state, &merge, &workspace, &git, "aborted")
+        let mut db = state.lock_db()?;
+        close_merge(&mut db, &merge, &workspace, &git, "aborted")
     })
     .await
 }
@@ -833,21 +867,38 @@ pub async fn git_leave_merge_session(merge_id: String, app: AppHandle) -> Result
         if !dirty.trim().is_empty() {
             return Err(tr!("工作区还有未提交的改动，提交干净后再回到原来的工作区"));
         }
-        close_merge(state, &merge, &workspace, &git, "left")
+        let mut db = state.lock_db()?;
+        close_merge(&mut db, &merge, &workspace, &git, "left")
     })
     .await
 }
 
+/// 合并已提交且工作区干净时，删掉临时目录并回到来源工作区。CLI 与界面共用。
+pub fn leave_merge_blocking(db: &mut Connection, merge_id: &str) -> Result<(), String> {
+    let merge = load_merge(db, merge_id)?;
+    ensure_session_idle(db, &merge.session_id)?;
+    let workspace = get_workspace(db, &merge.workspace_id)?;
+    let git = setting_value(db, "gitExecutable", "git");
+    if git_merge::rev(&git, &workspace.work_path, "MERGE_HEAD").is_some() {
+        return Err(tr!("合并还没提交，先在源码管理里提交，再回到原来的工作区"));
+    }
+    let dirty = crate::git::output(&git, &workspace.work_path, &["status", "--porcelain"])
+        .unwrap_or_default();
+    if !dirty.trim().is_empty() {
+        return Err(tr!("工作区还有未提交的改动，提交干净后再回到原来的工作区"));
+    }
+    close_merge(db, &merge, &workspace, &git, "left")
+}
+
 /// 删除临时 Worktree 和它在数据库里的工作区记录；聊天会话保留，作为这次合并的记录。
 fn close_merge(
-    state: &AppState,
+    db: &mut Connection,
     merge: &MergeSession,
     workspace: &Workspace,
     git: &str,
     status: &str,
 ) -> Result<(), String> {
     git_merge::remove_worktree(git, &workspace.source_path, &workspace.work_path);
-    let mut db = state.lock_db()?;
     let transaction = db.transaction().map_err(|error| error.to_string())?;
     for sql in [
         "DELETE FROM session_workspaces WHERE workspace_id=?1 OR source_workspace_id=?1",
@@ -871,7 +922,7 @@ fn close_merge(
 
 #[cfg(test)]
 mod tests {
-    use super::source_merge_in_progress;
+    use super::target_merge_in_progress;
 
     fn open() -> rusqlite::Connection {
         let db = rusqlite::Connection::open_in_memory().unwrap();
@@ -891,13 +942,14 @@ mod tests {
     }
 
     #[test]
-    fn only_a_resolving_merge_blocks_the_same_source() {
+    fn only_the_same_target_blocks_another_merge() {
         let db = open();
-        assert!(!source_merge_in_progress(&db, "client").unwrap());
+        assert!(!target_merge_in_progress(&db, "client", "sit", None).unwrap());
         insert(&db, "open", "client", "resolving");
         insert(&db, "done", "client", "aborted");
         insert(&db, "other", "web", "resolving");
-        assert!(source_merge_in_progress(&db, "client").unwrap());
-        assert!(!source_merge_in_progress(&db, "missing").unwrap());
+        assert!(target_merge_in_progress(&db, "client", "sit", None).unwrap());
+        assert!(!target_merge_in_progress(&db, "client", "release", None).unwrap());
+        assert!(!target_merge_in_progress(&db, "missing", "sit", None).unwrap());
     }
 }

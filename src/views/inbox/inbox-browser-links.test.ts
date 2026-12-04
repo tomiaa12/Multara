@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { ChatMessage, TimelineItem } from "../../domain/types";
-import { inboxBrowserLinks, normalizeBrowserUrl, sameBrowserUrl } from "./inbox-browser-links";
+import { fileNameFromFileUrl, fileUrlFromPath, inboxBrowserLinks, normalizeBrowserUrl, sameBrowserUrl } from "./inbox-browser-links";
 
 function item(partial: Partial<TimelineItem>): TimelineItem {
   return {
@@ -59,6 +59,14 @@ describe("inbox browser links", () => {
   it("adds https when the address has no scheme", () => {
     expect(normalizeBrowserUrl(" example.com/a ")).toBe("https://example.com/a");
     expect(normalizeBrowserUrl("http://example.com")).toBe("http://example.com");
+    expect(normalizeBrowserUrl("file:///tmp/a.pdf")).toBe("file:///tmp/a.pdf");
     expect(normalizeBrowserUrl("  ")).toBe("");
+  });
+
+  it("builds a file url for a local pdf", () => {
+    expect(fileUrlFromPath("/Users/a/Login_Password_Letter.pdf")).toBe("file:///Users/a/Login_Password_Letter.pdf");
+    expect(fileUrlFromPath("/Users/a/my file.pdf")).toBe("file:///Users/a/my%20file.pdf");
+    expect(fileNameFromFileUrl("file:///Users/a/my%20file.pdf")).toBe("my file.pdf");
+    expect(fileNameFromFileUrl("https://example.com")).toBe("");
   });
 });

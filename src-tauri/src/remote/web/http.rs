@@ -253,7 +253,8 @@ pub fn content_security_policy(host: &str, script_sources: &[String]) -> String 
     format!(
         "default-src 'self'; script-src {scripts}; worker-src 'self' blob:; \
          connect-src 'self' ws://{host} wss://{host}; img-src 'self' https: data: blob:; \
-         style-src 'self' 'unsafe-inline'; form-action 'none'; base-uri 'self'; object-src 'none'; \
+         media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; \
+         form-action 'none'; base-uri 'self'; object-src 'none'; \
          frame-ancestors 'none'"
     )
 }

@@ -108,6 +108,7 @@ import {
 import QuickOpen from "./workbench/QuickOpen.vue";
 import type { QuickOpenFile } from "./workbench/quick-open";
 import { isPreviewMedia, loadScmDiff, scmDiffId, scmOpensAsFile } from "./workbench/scm-diff";
+import { fileNameFromFileUrl, fileUrlFromPath } from "../views/inbox/inbox-browser-links";
 import { localHistoryEntry, recordLocalHistory, renameLocalHistoryPath } from "./workbench/local-history";
 import { scmGroups, type ScmOpenChangesPayload, type ScmOpenTarget } from "./workbench/scm-groups";
 import { bindEditorZoom } from "./workbench/monaco-zoom";
@@ -2024,8 +2025,12 @@ function browserTabLabel(url: string) {
   }
 }
 
+function browserFileName(tab: EditorTab) {
+  return tab.browser ? fileNameFromFileUrl(tab.browser.url) : "";
+}
+
 function editorTabName(tab: EditorTab) {
-  if (tab.browser) return browserTabLabel(tab.browser.url);
+  if (tab.browser) return browserFileName(tab) || browserTabLabel(tab.browser.url);
   if (tab.canvas) return tab.canvas.title;
   return tab.gitDiff?.tabName || fileNameOf(tab.path);
 }
@@ -4296,6 +4301,14 @@ function onSidebarTabsWheel(event: WheelEvent) {
   updateSidebarTabOverflow();
 }
 
+function openPdfInBrowser(workspaceId: string, path: string) {
+  const workspace = workspaceById(workspaceId);
+  const absolute = workspace
+    ? joinWorkPath(workspace.workPath || workspace.sourcePath, path)
+    : path;
+  openBrowserTab(fileUrlFromPath(absolute));
+}
+
 async function openEditorFile(
   workspaceId: string,
   path: string,
@@ -4311,6 +4324,10 @@ async function openEditorFile(
     activate?: boolean;
   },
 ) {
+  if (/\.pdf$/i.test(path)) {
+    openPdfInBrowser(workspaceId, path);
+    return;
+  }
   const reveal = options?.start
     ? { start: options.start, end: options.end, column: options.column, endColumn: options.endColumn }
     : null;
@@ -6226,6 +6243,17 @@ watch(dirty, (isDirty) => {
   if (tab) tab.pinned = true;
 });
 
+watch(
+  () => (store.data?.mergeSessions ?? [])
+    .filter((item) => item.projectId === projectId.value)
+    .map((item) => item.id)
+    .join(","),
+  (ids, previous) => {
+    const before = new Set((previous ?? "").split(",").filter(Boolean));
+    if (ids.split(",").some((id) => id && !before.has(id))) leftTab.value = "git";
+  },
+);
+
 function showMerge(sessionId: string) {
   const merge = store.data?.mergeSessions?.find((item) => item.sessionId === sessionId);
   if (merge) void store.openMergeSession(merge.id);
@@ -6546,7 +6574,9 @@ defineExpose({
                 @auxclick="onOpenEditorAux($event, tab)"
                 @contextmenu="openOpenEditorsMenu(tab, $event)"
               >
-                <Codicon v-if="tab.gitDiff?.commitFiles?.length" name="diff-multiple" :size="15" />
+                <FileTypeIcon v-if="browserFileName(tab)" :name="browserFileName(tab)" />
+                <Codicon v-else-if="tab.browser" name="globe" :size="15" />
+                <Codicon v-else-if="tab.gitDiff?.commitFiles?.length" name="diff-multiple" :size="15" />
                 <FileTypeIcon v-else :name="fileNameOf(tab.path)" />
                 <span class="ui-pane-item-label" :class="{ 'is-preview-name': !tab.pinned }">{{ editorTabName(tab) }}</span>
                 <span class="ui-pane-item-trail">
@@ -6992,7 +7022,8 @@ defineExpose({
             @close="closeEditorTab(tab, $event)"
             @contextmenu="openTabMenu(tab, $event)"
           >
-            <Codicon v-if="tab.browser" name="globe" :size="15" />
+            <FileTypeIcon v-if="browserFileName(tab)" :name="browserFileName(tab)" />
+            <Codicon v-else-if="tab.browser" name="globe" :size="15" />
             <Codicon v-else-if="tab.canvas" name="dashboard" :size="15" />
             <Codicon v-else-if="tab.gitDiff?.commitFiles?.length" name="diff-multiple" :size="15" />
             <FileTypeIcon v-else :name="fileNameOf(tab.path)" />

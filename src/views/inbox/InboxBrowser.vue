@@ -251,7 +251,7 @@ async function syncNative(forceUrl: boolean) {
 }
 
 function onNativeNavigated(url: string) {
-  if (!url || !/^https?:\/\//i.test(url)) return;
+  if (!url || !/^(https?|file):\/\//i.test(url)) return;
   draft.value = url;
   if (stack.value[index.value] !== url) {
     // 页内跳转：对齐地址栏，并写入栈以便 iframe 回退路径一致

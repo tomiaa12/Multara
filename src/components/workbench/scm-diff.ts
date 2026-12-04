@@ -39,8 +39,8 @@ export type ScmWorktreeText = {
 
 const SHORT_HASH_LEN = 7;
 
-export function isPreviewMedia(media: string | undefined): media is "image" | "audio" | "video" | "pdf" {
-  return media === "image" || media === "audio" || media === "video" || media === "pdf";
+export function isPreviewMedia(media: string | undefined): media is "image" | "audio" | "video" {
+  return media === "image" || media === "audio" || media === "video";
 }
 
 /** 工作区侧是否应按二进制处理（含媒体预览 data URL）。 */

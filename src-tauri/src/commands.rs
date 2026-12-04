@@ -6657,6 +6657,14 @@ pub fn list_projects_and_workspaces(
 }
 
 #[tauri::command]
+pub fn list_active_merge_sessions(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::merge_flow::MergeSession>, String> {
+    let db = state.lock_db()?;
+    crate::merge_flow::list_active(&db)
+}
+
+#[tauri::command]
 pub fn list_agents_and_squads(
     state: State<'_, AppState>,
 ) -> Result<(Vec<Agent>, Vec<Squad>), String> {

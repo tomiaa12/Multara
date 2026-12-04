@@ -55,7 +55,7 @@ export interface FileContent {
   language: string;
   size: number;
   readOnly: boolean;
-  media?: "" | "image" | "audio" | "video" | "pdf";
+  media?: "" | "image" | "audio" | "video";
 }
 
 export interface GitFileStatus {

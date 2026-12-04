@@ -27,7 +27,7 @@ multara — Multara 内置 CLI
   mcp          list
   squad        list|get|create|update|member
   project      list|get|create|update
-  workspace    list|add
+  workspace    list|add|merge|merge-leave
   automation   list|get|create|update
   channel      list|get|enable|disable
   feishu       send --to <句柄> --text <正文>
@@ -540,6 +540,8 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
             ops::json(&rows)
         }
         ("workspace", "add") => add_workspace_cli(db, &parsed),
+        ("workspace", "merge") => merge_workspace_cli(db, &parsed),
+        ("workspace", "merge-leave") => leave_merge_cli(db, &parsed),
         ("automation", "list") => ops::json(&ops::automation::list(db)?),
         ("automation", "get") => {
             let id = id.ok_or_else(|| tr!("缺少自动化 id"))?;
@@ -661,6 +663,8 @@ fn ensure_write_allowed(
         ("project", "create"),
         ("project", "update"),
         ("workspace", "add"),
+        ("workspace", "merge"),
+        ("workspace", "merge-leave"),
         ("automation", "create"),
         ("automation", "update"),
         ("channel", "enable"),
@@ -736,7 +740,7 @@ fn ensure_workflow_node_scope(
         ) | ("agent", "create" | "update")
             | ("squad", "create" | "update" | "member")
             | ("project", "create" | "update")
-            | ("workspace", "add")
+            | ("workspace", "add" | "merge" | "merge-leave")
             | ("automation", "create" | "update")
             | ("channel", "enable" | "disable")
             | ("session", "resume")
@@ -784,6 +788,123 @@ fn node_allows_tasks(db: &Connection, session_id: &str) -> Result<bool, String> 
             .map(|config| config.allow_task_commands)
             .unwrap_or(false),
     )
+}
+
+fn merge_workspace_cli(db: &mut Connection, parsed: &ParsedArgs) -> Result<String, String> {
+    let target = parsed
+        .flag(&["into", "target"])
+        .ok_or_else(|| tr!("缺少 --into"))?
+        .to_string();
+    let workspace_id = match parsed.flag(&["workspace", "workspace-id"]) {
+        Some(id) => id.to_string(),
+        None => default_merge_workspace(db)?,
+    };
+    let session_id = env::var("MULTARA_SESSION_ID")
+        .map_err(|_| tr!("只能在当前聊天里发起合并"))?;
+    let (chat_target_type, chat_target_id): (String, String) = db
+        .query_row(
+            "SELECT target_type, target_id FROM chat_sessions WHERE id=?1",
+            [session_id.trim()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|_| tr!("当前聊天不存在"))?;
+    let result = crate::merge_flow::merge_into_branch_blocking(
+        db,
+        &app_data_dir()?,
+        crate::merge_flow::MergeIntoInput {
+            workspace_id,
+            target,
+            push: parsed.flags.contains_key("push"),
+            chat_target_type,
+            chat_target_id,
+            skip_verify: parsed.flags.contains_key("skip-verify"),
+        },
+    )?;
+    ops::json(&result)
+}
+
+fn leave_merge_cli(db: &mut Connection, parsed: &ParsedArgs) -> Result<String, String> {
+    let ids = match parsed.flag(&["id", "merge"]) {
+        Some(id) => vec![id.to_string()],
+        None => resolving_merges_for_session(db)?,
+    };
+    if ids.is_empty() {
+        return Err(tr!("没有进行中的合并"));
+    }
+    let mut left = Vec::new();
+    let mut pending = Vec::new();
+    for id in ids {
+        match crate::merge_flow::leave_merge_blocking(db, &id) {
+            Ok(()) => left.push(id),
+            Err(error) => pending.push(serde_json::json!({ "id": id, "error": error })),
+        }
+    }
+    if left.is_empty() {
+        let message = pending
+            .iter()
+            .filter_map(|item| item.get("error").and_then(|value| value.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        return Err(if message.is_empty() {
+            tr!("没有进行中的合并")
+        } else {
+            message
+        });
+    }
+    ops::json(&serde_json::json!({ "left": left, "pending": pending }))
+}
+
+fn resolving_merges_for_session(db: &Connection) -> Result<Vec<String>, String> {
+    let session_id =
+        env::var("MULTARA_SESSION_ID").map_err(|_| tr!("只能在当前聊天里回到原来的工作区"))?;
+    let project_ids = crate::session::linked_project_ids(db, session_id.trim())?;
+    let mut ids = Vec::new();
+    for project_id in project_ids {
+        let mut statement = db
+            .prepare(
+                "SELECT id FROM merge_sessions
+                 WHERE project_id=?1 AND status='resolving'
+                 ORDER BY created_at",
+            )
+            .map_err(|error| error.to_string())?;
+        let rows = statement
+            .query_map([project_id], |row| row.get::<_, String>(0))
+            .map_err(|error| error.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())?;
+        ids.extend(rows);
+    }
+    Ok(ids)
+}
+
+fn default_merge_workspace(db: &Connection) -> Result<String, String> {
+    let session_id = env::var("MULTARA_SESSION_ID")
+        .map_err(|_| tr!("只能在当前聊天里发起合并"))?;
+    let project_ids = crate::session::linked_project_ids(db, session_id.trim())?;
+    let mut ids = Vec::new();
+    for project_id in project_ids {
+        let mut statement = db
+            .prepare(
+                "SELECT id FROM workspaces
+                 WHERE project_id=?1 AND session_id IS NULL
+                 ORDER BY created_at",
+            )
+            .map_err(|error| error.to_string())?;
+        let rows = statement
+            .query_map([project_id], |row| row.get::<_, String>(0))
+            .map_err(|error| error.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())?;
+        ids.extend(rows);
+    }
+    match ids.len() {
+        1 => Ok(ids.remove(0)),
+        0 => Err(tr!("当前需求没有可合并的工作区")),
+        _ => Err(tr!(
+            "当前需求有多个工作区，请指定 --workspace。可选：{ids}",
+            ids = ids.join(", ")
+        )),
+    }
 }
 
 fn add_workspace_cli(db: &Connection, parsed: &ParsedArgs) -> Result<String, String> {

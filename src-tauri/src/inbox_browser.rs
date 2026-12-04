@@ -318,6 +318,15 @@ struct NavigatedPayload {
 
 fn validate_http_url(raw: &str) -> Result<Url, String> {
     let url = raw.trim();
+    // 本地 PDF 用 file 地址交给系统预览，不把文件内容转成 data URL。
+    if url.starts_with("file://") {
+        let parsed = Url::parse(url).map_err(|error| tr!("无效链接：{error}", error = error))?;
+        let path = parsed.path();
+        if !path.to_ascii_lowercase().ends_with(".pdf") || path.split('/').any(|part| part == "..") {
+            return Err(tr!("只能打开 PDF 文件"));
+        }
+        return Ok(parsed);
+    }
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err(tr!("只能打开 http(s) 链接"));
     }
@@ -718,6 +727,8 @@ mod tests {
     #[test]
     fn rejects_non_http_and_unsafe_chars() {
         assert!(validate_http_url("ftp://example.com").is_err());
+        assert!(validate_http_url("file:///etc/passwd").is_err());
+        assert!(validate_http_url("file:///tmp/a.PDF").is_ok());
         assert!(validate_http_url("https://example.com/a b").is_err());
         assert!(validate_http_url("https://example.com/`").is_err());
     }

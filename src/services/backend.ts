@@ -159,6 +159,11 @@ export async function listProjectsAndWorkspaces(): Promise<{
   return { projects, workspaces };
 }
 
+export async function listActiveMergeSessions(): Promise<NonNullable<BootstrapData["mergeSessions"]>> {
+  if (!hasBackend()) return [];
+  return invoke<NonNullable<BootstrapData["mergeSessions"]>>("list_active_merge_sessions");
+}
+
 export async function listAgentsAndSquads(): Promise<{
   agents: BootstrapData["agents"];
   squads: BootstrapData["squads"];

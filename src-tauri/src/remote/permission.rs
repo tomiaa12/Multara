@@ -423,7 +423,7 @@ pub fn ensure_cli_scope(
                     | ("feishu", _)
                     | ("agent", "create" | "update" | "delete")
                     | ("squad", "create" | "update" | "member" | "delete")
-                    | ("workspace", "add" | "detach")
+                    | ("workspace", "add" | "detach" | "merge" | "merge-leave")
                     | ("skill", "create" | "import" | "delete")
                     | ("mcp", _)
             ) && !(read_only && resource != "channel" && resource != "feishu");

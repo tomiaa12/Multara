@@ -28,6 +28,7 @@ pub enum Post {
     None,
     Bootstrap,
     ProjectsAndWorkspaces,
+    MergeSessions,
     AgentsAndSquads,
     BySession,
     Nested,
@@ -270,6 +271,7 @@ pub fn authorize(
     let result = match cmd {
         "bootstrap" => plan(Perm::ProjectRead, Post::Bootstrap),
         "list_projects_and_workspaces" => plan(Perm::ProjectRead, Post::ProjectsAndWorkspaces),
+        "list_active_merge_sessions" => plan(Perm::ProjectRead, Post::MergeSessions),
         "list_agents_and_squads" => plan(Perm::TaskRead, Post::AgentsAndSquads),
         "export_catalog" => {
             let kind = required(args, "kind")?;
@@ -709,6 +711,19 @@ pub fn post_process(
         Post::None => value,
         Post::Bootstrap => filter()?.bootstrap(value),
         Post::ProjectsAndWorkspaces => filter()?.projects_and_workspaces(value),
+        Post::MergeSessions => match value {
+            Value::Array(items) => Value::Array(
+                items
+                    .into_iter()
+                    .filter(|item| {
+                        item.get("projectId")
+                            .and_then(|id| id.as_str())
+                            .is_some_and(|id| scope::project_in_scope(&ctx.group, id))
+                    })
+                    .collect(),
+            ),
+            other => other,
+        },
         Post::AgentsAndSquads => filter()?.agents_and_squads(value),
         Post::Catalog => scope::filter_catalog(&ctx.group, value),
         Post::BySession => filter()?.session_list(value, "sessionId"),

@@ -123,6 +123,16 @@ describe("merge targets", () => {
       workspaceId: "merge-client",
       sourceWorkspaceId: "client",
     }], "req").map((item) => item.id)).toEqual(["merge-client", "web"]);
+    const both = gitWorkspacesForProject([
+      ...workspaces,
+      { id: "merge-release", projectId: "req", sessionId: "merge-release-session" },
+    ], [
+      { projectId: "req", workspaceId: "merge-client", sourceWorkspaceId: "client" },
+      { projectId: "req", workspaceId: "merge-release", sourceWorkspaceId: "client" },
+    ], "req").map((item) => item.id);
+    expect(both).toHaveLength(3);
+    expect(both).toEqual(expect.arrayContaining(["merge-client", "merge-release", "web"]));
+    expect(both).not.toContain("client");
   });
 
   test("an open conflict merge blocks another merge from the same workspace", () => {
