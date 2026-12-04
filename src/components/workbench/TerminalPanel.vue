@@ -605,7 +605,7 @@ async function mount(session: TerminalTab) {
       if (fixes.length) {
         const decoration = term.registerDecoration({ marker: command.promptMarker, width: 2 });
         decoration?.onRender((el) => {
-          el.className = "terminal-quick-fix";
+          el.classList.add("terminal-quick-fix");
           el.title = t("terminal.quickFix");
           el.onclick = (event) => {
             event.stopPropagation();
@@ -703,7 +703,7 @@ function decorateCommand(term: Terminal, marker: IMarker | undefined, exitCode: 
     },
   });
   decoration?.onRender((el) => {
-    el.className = `terminal-command-decoration ${exitCode ? "error" : "success"}`;
+    el.classList.add("terminal-command-decoration", exitCode ? "error" : "success");
     el.title = exitCode ? t("terminal.exitCode", { code: exitCode }) : t("terminal.success");
   });
 }
@@ -1258,8 +1258,7 @@ function updateSticky(id: string) {
     sticky.value = "";
     return;
   }
-  const command = host.integration.commandAtLine(host.term.buffer.active.viewportY);
-  sticky.value = command?.command ?? "";
+  sticky.value = host.integration.stickyLabelAt(host.term.buffer.active.viewportY);
 }
 
 function splitMark(id: string) {

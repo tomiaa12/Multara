@@ -330,6 +330,8 @@ export interface TabsProps { tabs: { label: string; body: string }[] }
 export interface CodeProps { language: string; code: string }
 export interface DiffProps { path: string; lines: { kind: "add" | "del" | "ctx"; text: string }[] }
 export interface LinksProps { items: { title: string; url: string; description: string }[] }
+export type LinkKind = "project" | "task";
+export interface LinkProps { items: { kind: LinkKind; id: string; label: string }[] }
 export interface ColumnsProps { columns: { title: string; body: string }[] }
 export interface CarouselProps { items: { title: string; image: string; meta: string; body: string }[] }
 export interface MapProps { points: { name: string; lat: number; lng: number; detail: string }[] }
@@ -468,6 +470,33 @@ export function validateDiff(raw: unknown): ValidateResult<DiffProps> {
   if (!lines.length) return { ok: false, error: "diff.lines is empty" };
   const capped = cap(lines, 200);
   return { ok: true, props: { path: str(raw.path, 300), lines: capped.items }, ...(capped.truncated ? { truncated: capped.truncated } : {}) };
+}
+
+const LINK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function linkKind(value: unknown): LinkKind | null {
+  const text = str(value, 20).toLowerCase();
+  if (text === "project" || text === "requirement") return "project";
+  if (text === "task") return "task";
+  return null;
+}
+
+function linkItem(item: unknown): LinkProps["items"] {
+  if (!isRecord(item)) return [];
+  const kind = linkKind(item.kind);
+  const id = str(item.id, 80).toLowerCase();
+  if (!kind || !LINK_ID.test(id)) return [];
+  return [{ kind, id, label: str(item.label, 200) || id }];
+}
+
+/** 应用内蓝色链接：一条需求或任务。只有一条时可以不包 items。 */
+export function validateLink(raw: unknown): ValidateResult<LinkProps> {
+  if (!isRecord(raw)) return { ok: false, error: "props must be an object" };
+  const source = list(raw.items).length ? list(raw.items) : [raw];
+  const items = source.flatMap(linkItem);
+  if (!items.length) return { ok: false, error: "link.items is empty" };
+  const capped = cap(items, 12);
+  return { ok: true, props: { items: capped.items }, ...(capped.truncated ? { truncated: capped.truncated } : {}) };
 }
 
 export function validateLinks(raw: unknown): ValidateResult<LinksProps> {

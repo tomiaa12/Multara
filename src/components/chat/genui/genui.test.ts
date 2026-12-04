@@ -7,6 +7,7 @@ import {
   validateCard,
   validateChart,
   validateForm,
+  validateLink,
   validateStats,
   validateTable,
 } from "./schema";
@@ -132,6 +133,21 @@ describe("schemas", () => {
     expect(result.ok && result.props.series).toEqual([{ key: "a", label: "a" }]);
     expect(result.ok && result.props.data[0].a).toBe(2);
     expect(validateChart({ chartType: "radar", xKey: "k", series: ["a"], data: [{}] }).ok).toBe(false);
+  });
+
+  it("accepts a requirement or task link and drops anything else", () => {
+    const id = "70a285c9-d3c0-4701-85f5-56ebf13500d1";
+    const one = validateLink({ kind: "requirement", id, label: "企业户" });
+    expect(one.ok && one.props.items).toEqual([{ kind: "project", id, label: "企业户" }]);
+    const many = validateLink({
+      items: [
+        { kind: "task", id, label: "修登录" },
+        { kind: "project", id: "../etc", label: "坏的" },
+        { kind: "file", id, label: "文件" },
+      ],
+    });
+    expect(many.ok && many.props.items).toEqual([{ kind: "task", id, label: "修登录" }]);
+    expect(validateLink({ kind: "project", id: "not-a-uuid", label: "x" }).ok).toBe(false);
   });
 
   it("validates forms, drops duplicate names and downgrades empty selects", () => {

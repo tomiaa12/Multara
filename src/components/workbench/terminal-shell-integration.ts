@@ -51,6 +51,12 @@ export interface InputRow {
   wrapped: boolean;
 }
 
+/** 提示符还在视口里（或已经不在缓冲里）时不显示粘性条，避免盖住第一行。 */
+export function stickyCommandLabel(promptLine: number, promptDisposed: boolean, command: string, viewportY: number) {
+  if (!command || promptDisposed || promptLine < 0 || promptLine >= viewportY) return "";
+  return command;
+}
+
 /** 把输入区域的若干行拼成命令文本：折行直接拼接，真换行保留换行。 */
 export function joinInputRows(rows: InputRow[], startX: number) {
   let text = "";
@@ -133,6 +139,13 @@ export class ShellIntegration implements IDisposable {
 
   liveCommands() {
     return this.commands.filter((item) => !item.promptMarker.isDisposed && item.promptMarker.line >= 0);
+  }
+
+  stickyLabelAt(viewportY: number) {
+    const command = this.commandAtLine(viewportY);
+    const prompt = command?.promptMarker;
+    if (!prompt) return "";
+    return stickyCommandLabel(prompt.line, prompt.isDisposed, command?.command ?? "", viewportY);
   }
 
   commandAtLine(row: number) {

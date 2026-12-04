@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { joinInputRows, parseOsc633, parseOsc7 } from "./terminal-shell-integration";
+import { joinInputRows, parseOsc633, parseOsc7, stickyCommandLabel } from "./terminal-shell-integration";
 
 describe("parseOsc633", () => {
   it("reads prompt and command boundaries", () => {
@@ -26,6 +26,19 @@ describe("parseOsc7", () => {
     expect(parseOsc7("file://mac/Users/me/My%20Code")).toBe("/Users/me/My Code");
     expect(parseOsc7("file://pc/C:/work")).toBe("C:/work");
     expect(parseOsc7("http://x/y")).toBeNull();
+  });
+});
+
+describe("stickyCommandLabel", () => {
+  it("stays hidden while the prompt is still on screen", () => {
+    expect(stickyCommandLabel(4, false, "echo 312", 4)).toBe("");
+    expect(stickyCommandLabel(4, false, "echo 312", 0)).toBe("");
+  });
+
+  it("shows the command only after its prompt scrolls above the viewport", () => {
+    expect(stickyCommandLabel(4, false, "echo 312", 8)).toBe("echo 312");
+    expect(stickyCommandLabel(-1, false, "echo 312", 8)).toBe("");
+    expect(stickyCommandLabel(4, true, "echo 312", 8)).toBe("");
   });
 });
 

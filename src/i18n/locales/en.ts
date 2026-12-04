@@ -2775,6 +2775,7 @@ Who is this for? Any constraints?
   "genui.type.tabs": "Tabs",
   "genui.type.code": "Code",
   "genui.type.diff": "Diff",
+  "genui.type.link": "Link",
   "genui.type.links": "Links",
   "genui.type.columns": "Columns",
   "genui.type.carousel": "Carousel",

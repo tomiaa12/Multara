@@ -14,6 +14,7 @@ import {
   validateForm,
   validateGallery,
   validateImage,
+  validateLink,
   validateLinks,
   validateMap,
   validateMedia,
@@ -159,6 +160,7 @@ registerView("diff", validateDiff, (props) => {
   const body = diff.lines.map((line) => `${line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "} ${line.text}`).join("\n");
   return diff.path ? `${diff.path}\n${body}` : body;
 });
+registerView("link", validateLink, (props) => (props as { items: { label: string }[] }).items.map((item) => item.label).join("\n"));
 registerView("links", validateLinks, (props) => (props as { items: { title: string; url: string }[] }).items.map((item) => `${item.title} ${item.url}`).join("\n"));
 registerView("columns", validateColumns, (props) => (props as { columns: { title: string; body: string }[] }).columns.map((item) => `${item.title}\n${item.body}`).join("\n"));
 registerView("carousel", validateCarousel, (props) => linesOf((props as { items: { title: string }[] }).items));

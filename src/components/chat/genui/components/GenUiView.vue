@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import DOMPurify from "dompurify";
 
 defineOptions({ inheritAttrs: false });
@@ -40,6 +41,12 @@ watch(() => props.data.source, () => {
 const tab = ref(0);
 function selectTab(index: number) {
   tab.value = index;
+}
+
+const router = useRouter();
+function openLink(item: { kind: string; id: string }) {
+  const path = item.kind === "task" ? `/tasks/${item.id}` : `/projects/${item.id}`;
+  void router.push(path);
 }
 
 function mapLink(point: { lat: number; lng: number }) {
@@ -98,6 +105,11 @@ function mapLink(point: { lat: number; lng: number }) {
     <p v-if="data.path" class="genui-diff-path">{{ data.path }}</p>
     <pre class="vs-scroll"><code><span v-for="(line, index) in data.lines" :key="index" :class="line.kind">{{ line.text || " " }}</span></code></pre>
   </div>
+  <ul v-else-if="view === 'link'" class="genui-ref">
+    <li v-for="(item, index) in data.items" :key="index">
+      <button type="button" class="genui-ref-link" @click="openLink(item)">{{ item.label }}</button>
+    </li>
+  </ul>
   <ul v-else-if="view === 'links'" class="genui-links">
     <li v-for="(item, index) in data.items" :key="index">
       <a :href="item.url" target="_blank" rel="noopener noreferrer">{{ item.title }}</a>

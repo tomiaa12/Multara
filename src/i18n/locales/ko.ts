@@ -2656,6 +2656,7 @@ const catalog: MessageCatalog = {
   "genui.type.tabs": "탭",
   "genui.type.code": "코드",
   "genui.type.diff": "차이",
+  "genui.type.link": "이동",
   "genui.type.links": "링크",
   "genui.type.columns": "단",
   "genui.type.carousel": "캐러셀",

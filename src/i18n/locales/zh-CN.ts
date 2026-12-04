@@ -2775,6 +2775,7 @@ const catalog: MessageCatalog = {
   "genui.type.tabs": "分页",
   "genui.type.code": "代码",
   "genui.type.diff": "差异",
+  "genui.type.link": "跳转",
   "genui.type.links": "链接",
   "genui.type.columns": "分栏",
   "genui.type.carousel": "轮播",

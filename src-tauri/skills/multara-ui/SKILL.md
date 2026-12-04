@@ -120,6 +120,7 @@ description: 在聊天回复里用 multara-ui 代码块展示卡片、统计、�
 - `tabs`：`{"tabs":[{"label":"概况","body":"..."}]}`，最多 8 个。
 - `code`：`{"language":"sql","code":"..."}`。
 - `diff`：`{"path":"a.ts","lines":[{"kind":"del","text":"old"},{"kind":"add","text":"new"}]}`，`kind` 为 `add` / `del` / `ctx`。
+- `link`：蓝色文字链接，点了在应用里打开另一个需求或任务。`{"items":[{"kind":"project","id":"<需求 uuid>","label":"企业户 CA"}]}`。`kind` 为 `project`（需求）或 `task`（任务）。只有一条时可以不包 `items`：`{"kind":"task","id":"<任务 uuid>","label":"修登录"}`。id 用查询命令拿到的 uuid。不要写 `mention://project` 或 `mention://task`，那种链接点不开。外部网址仍用 `links`。
 - `links`：`{"items":[{"title":"...","url":"https://...","description":""}]}`。
 - `columns`：`{"columns":[{"title":"...","body":"..."},{"title":"...","body":"..."}]}`，2 到 3 栏。
 - `carousel`：`{"items":[{"title":"...","image":"https://...","meta":"","body":""}]}`，最多 8 张。
