@@ -187,6 +187,17 @@ describe("listOsDroppedEntries", () => {
     expect(entries.map((entry) => entry.file?.type)).toEqual(["image/png"]);
   });
 
+  test("leaves pasted text that starts with a slash in the clipboard text", () => {
+    const text = "/operation/v1/api/v1/OptionNewActivityInfo?i\n中台权限点补充";
+    const data = {
+      files: [],
+      items: [],
+      getData: (type: string) => (type === "text/plain" ? text : ""),
+      types: ["text/plain"],
+    } as unknown as DataTransfer;
+    expect(listOsDroppedEntries(data)).toEqual([]);
+  });
+
   test("does not add a second copy of the same image from extra clipboard items", () => {
     const png = new File(["png"], "image.png", { type: "image/png" });
     const copy = new File(["png"], "image.png", { type: "image/png" });

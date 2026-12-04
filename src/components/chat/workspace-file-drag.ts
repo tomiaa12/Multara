@@ -239,10 +239,10 @@ export function decodeDroppedFileUrl(value: string) {
 }
 
 function pathsFromUriList(data: DataTransfer) {
+  // 只认 text/uri-list。纯文本里以 / 开头的接口路径不是文件，不能当成拖入的附件。
   const raw = data.getData("text/uri-list") || "";
-  const plain = data.getData("text/plain") || "";
-  const lines = (raw || (decodeDroppedFileUrl(plain) ? plain : "")).split(/\r?\n/);
-  return lines.map(decodeDroppedFileUrl).filter(Boolean);
+  if (!raw) return [];
+  return raw.split(/\r?\n/).map(decodeDroppedFileUrl).filter(Boolean);
 }
 
 export function resolvePathInWorkspaces(
