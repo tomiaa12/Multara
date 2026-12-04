@@ -381,6 +381,88 @@ describe("buildHomeProject workers", () => {
     });
     expect(buildHomeProject(project, data, {}).unreadCount).toBe(8);
   });
+
+  it("子任务和派回主对话的任务不计入需求未读", () => {
+    const data = baseData({
+      sessions: [
+        {
+          id: "s1",
+          projectId: "p1",
+          title: "对话",
+          targetType: "agent",
+          targetId: "miku",
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-02T00:00:00Z",
+        },
+      ],
+      tasks: [
+        {
+          id: "child",
+          sessionId: "child-session",
+          title: "子任务",
+          description: "",
+          agentId: "miku",
+          status: "done",
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-02T00:00:00Z",
+          parentTaskId: "parent",
+        },
+        {
+          id: "delegated",
+          sessionId: "delegated-session",
+          title: "派出去的",
+          description: "",
+          agentId: "miku",
+          status: "done",
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-02T00:00:00Z",
+          originSessionId: "s1",
+        },
+      ],
+      inbox: [
+        {
+          id: "main",
+          sessionId: "s1",
+          projectId: "p1",
+          taskId: null,
+          title: "",
+          preview: "",
+          status: "completed",
+          read: false,
+          readMessageId: null,
+          unreadCount: 1,
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+        {
+          id: "child",
+          sessionId: "child-session",
+          projectId: "p1",
+          taskId: "child",
+          title: "",
+          preview: "",
+          status: "completed",
+          read: false,
+          readMessageId: null,
+          unreadCount: 4,
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+        {
+          id: "delegated",
+          sessionId: "delegated-session",
+          projectId: "p1",
+          taskId: "delegated",
+          title: "",
+          preview: "",
+          status: "completed",
+          read: false,
+          readMessageId: null,
+          unreadCount: 3,
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+      ],
+    });
+    expect(buildHomeProject(project, data, {}).unreadCount).toBe(1);
+  });
 });
 
 describe("orderHomeProjects", () => {

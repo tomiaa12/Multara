@@ -9,7 +9,7 @@ import ChatPanel from "../components/ChatPanel.vue";
 import WorkflowRunView from "./workflows/WorkflowRunView.vue";
 import { isWorkflowRunSession, workflowRunIdFromSession } from "../domain/workflow";
 import SegmentedTabs from "../components/ui/SegmentedTabs.vue";
-import { canClearInboxUnread, firstUnreadMessageId, unreadBadgeLabel, unreadTotal } from "../domain/inbox";
+import { canClearInboxUnread, firstUnreadMessageId, unreadBadgeLabel, unreadTotal, withoutDelegatedUnread } from "../domain/inbox";
 import type { EditorSelectionContext, FeishuContact, InboxItem } from "../domain/types";
 import { useInboxUnsavedEditors, type InboxEditableFile } from "./inbox/use-inbox-editor";
 import { t } from "../i18n";
@@ -74,7 +74,9 @@ const stageTerminal = ref(false);
 const pickedWorkspaceId = ref("");
 const stageWidth = computed(() => (stageContent.value ? stagePanelWidth.value : 0));
 
-const items = computed(() => sortedInboxItems(store.data?.inbox ?? []));
+const items = computed(() =>
+  sortedInboxItems(withoutDelegatedUnread(store.data?.inbox ?? [], store.data?.tasks ?? [])),
+);
 type InboxSource = "all" | "unread" | "waiting" | "project" | "task" | "workflow" | "chat" | "channel";
 const SOURCE_TABS = computed(() => [
   { id: "all" as const, label: t("inbox.filter.all") },

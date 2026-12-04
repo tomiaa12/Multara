@@ -16273,6 +16273,7 @@ body.is-resizing-col * {
   justify-content: flex-end;
   height: 35px;
   padding: 0 var(--spacing-2);
+  border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }
 .bottom-panel-actions { display: flex; align-items: center; flex: 0 0 auto; gap: var(--spacing-0-5); min-width: 0; }

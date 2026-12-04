@@ -99,15 +99,54 @@ export function unreadTotal(items: Array<{ unreadCount?: number }>): number {
   return items.reduce((sum, item) => sum + (item.unreadCount ?? 0), 0);
 }
 
+/** 列表和角标上，派回主对话的任务会话不算未读。 */
+export function withoutDelegatedUnread<T extends InboxItem>(
+  items: readonly T[],
+  tasks: readonly { id: string; sessionId: string; parentTaskId?: string | null; originSessionId?: string | null }[],
+): T[] {
+  const quietSessions = new Set(
+    tasks.filter(repliesIntoParentConversation).map((task) => task.sessionId),
+  );
+  const quietTasks = new Set(
+    tasks.filter(repliesIntoParentConversation).map((task) => task.id),
+  );
+  if (!quietSessions.size && !quietTasks.size) return [...items];
+  return items.map((item) => {
+    const quiet = quietSessions.has(item.sessionId) || quietTasks.has(item.taskId ?? "");
+    if (!quiet || (item.read && item.unreadCount === 0)) return item;
+    return { ...item, read: true, unreadCount: 0 };
+  });
+}
+
+/** 子任务，或从主对话派出去、结果会说回主对话的任务。未读记在主对话上，不单独再计。 */
+export function repliesIntoParentConversation(task: {
+  sessionId: string;
+  parentTaskId?: string | null;
+  originSessionId?: string | null;
+}): boolean {
+  if (task.parentTaskId) return true;
+  const origin = task.originSessionId?.trim();
+  return Boolean(origin && origin !== task.sessionId);
+}
+
 /** 挂在这个需求上的未读收件箱条目：会话属于该需求，或条目自己写了需求 id。 */
 export function projectUnreadInboxItems(
   projectId: string,
   sessionIds: ReadonlySet<string>,
   inbox: readonly InboxItem[],
+  tasks: readonly { id: string; sessionId: string; parentTaskId?: string | null; originSessionId?: string | null }[] = [],
 ): InboxItem[] {
+  const quietSessions = new Set(
+    tasks.filter(repliesIntoParentConversation).map((task) => task.sessionId),
+  );
+  const quietTasks = new Set(
+    tasks.filter(repliesIntoParentConversation).map((task) => task.id),
+  );
   return inbox.filter((item) =>
     !item.archivedAt
     && item.unreadCount > 0
+    && !quietSessions.has(item.sessionId)
+    && !quietTasks.has(item.taskId ?? "")
     && !isWorkflowNodeSession(item.sessionId)
     && (sessionIds.has(item.sessionId) || item.projectId === projectId),
   );

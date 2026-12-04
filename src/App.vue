@@ -70,7 +70,7 @@ import { editorZoomLabel } from "./components/workbench/monaco-zoom";
 import { isWorkbenchPath } from "./router";
 import { requirementHomeMode } from "./views/dashboard/requirement-home-mode";
 import { t } from "./i18n";
-import { unreadBadgeLabel, unreadTotal } from "./domain/inbox";
+import { unreadBadgeLabel, unreadTotal, withoutDelegatedUnread } from "./domain/inbox";
 import SideNav, { type SideNavItem } from "./components/SideNav.vue";
 import TerminalActivity from "./components/workbench/TerminalActivity.vue";
 import RunningStatus from "./components/RunningStatus.vue";
@@ -475,7 +475,9 @@ const primary = computed(() => [
     REMOTE_PAGES.some((page) => item.to === `/${page}` && remote.pageVisible(page)),
 ));
 
-const inboxUnread = computed(() => unreadTotal(store.data?.inbox ?? []));
+const inboxUnread = computed(() =>
+  unreadTotal(withoutDelegatedUnread(store.data?.inbox ?? [], store.data?.tasks ?? [])),
+);
 
 function isNavActive(item: { to: string; match?: string }) {
   const base = item.match ?? item.to;

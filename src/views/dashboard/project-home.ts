@@ -211,8 +211,9 @@ export function projectUnreadCount(
   projectId: string,
   sessionIds: ReadonlySet<string>,
   inbox: BootstrapData["inbox"],
+  tasks: BootstrapData["tasks"] = [],
 ): number {
-  return projectUnreadInboxItems(projectId, sessionIds, inbox)
+  return projectUnreadInboxItems(projectId, sessionIds, inbox, tasks)
     .reduce((sum, item) => sum + item.unreadCount, 0);
 }
 
@@ -358,7 +359,7 @@ export function buildHomeProject(
     activityLabel,
     workers,
     sessionIds: sessions.map((item) => item.id),
-    unreadCount: projectUnreadCount(project.id, projectSessionIds, data.inbox),
+    unreadCount: projectUnreadCount(project.id, projectSessionIds, data.inbox, data.tasks),
     gitCount,
     folderCount,
     searchText,

@@ -4,14 +4,47 @@ use uuid::Uuid;
 
 use crate::models::{InboxInput, InboxItem};
 
+/// 这条收件箱挂在「会把结果说回主对话」的任务上：子任务，或从需求/任务对话里派出去的任务。
+/// 未读只记主对话，不把这条会话再算一遍。
+const DELEGATED_TASK: &str = "
+EXISTS (
+  SELECT 1 FROM tasks t
+  WHERE (t.id = i.task_id OR t.session_id = i.session_id)
+    AND (
+      (t.parent_task_id IS NOT NULL AND TRIM(t.parent_task_id) != '')
+      OR (
+        t.origin_session_id IS NOT NULL
+        AND TRIM(t.origin_session_id) != ''
+        AND t.origin_session_id != t.session_id
+      )
+    )
+)";
+
 const SELECT_ITEM: &str = "
-SELECT i.id, i.session_id, i.project_id, i.task_id, i.title, i.preview, i.status, i.read,
+SELECT i.id, i.session_id, i.project_id, i.task_id, i.title, i.preview, i.status,
+       CASE WHEN i.read != 0 OR __DELEGATED__ THEN 1 ELSE i.read END,
        i.created_at, i.read_message_id,
-       CASE WHEN i.read != 0 THEN 0 ELSE (
-         SELECT COUNT(*) FROM messages m
-         WHERE m.session_id = i.session_id
-           AND m.role != 'user'
-           AND (anchor.id IS NULL OR (m.created_at, m.id) > (anchor.created_at, anchor.id))
+       CASE WHEN i.read != 0 OR __DELEGATED__ THEN 0 ELSE (
+         SELECT COUNT(*) FROM messages u
+         WHERE u.session_id = i.session_id
+           AND u.role = 'user'
+           AND EXISTS (
+             SELECT 1 FROM messages a
+             WHERE a.session_id = u.session_id
+               AND a.role != 'user'
+               AND COALESCE(a.message_kind, 'message') != 'assignment'
+               AND a.id NOT LIKE 'bridge:%'
+               AND COALESCE(a.audience_type, 'user') != 'agent'
+               AND (a.created_at, a.id) > (u.created_at, u.id)
+               AND (anchor.id IS NULL OR (a.created_at, a.id) > (anchor.created_at, anchor.id))
+               AND NOT EXISTS (
+                 SELECT 1 FROM messages mid
+                 WHERE mid.session_id = u.session_id
+                   AND mid.role = 'user'
+                   AND (mid.created_at, mid.id) > (u.created_at, u.id)
+                   AND (mid.created_at, mid.id) < (a.created_at, a.id)
+               )
+           )
        ) END,
        i.archived_at,
        (
@@ -110,10 +143,15 @@ fn question_text(content: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+fn select_item() -> String {
+    SELECT_ITEM.replace("__DELEGATED__", DELEGATED_TASK)
+}
+
 pub fn list(db: &Connection) -> Result<Vec<InboxItem>, String> {
     let mut statement = db
         .prepare(&format!(
-            "{SELECT_ITEM} WHERE i.archived_at IS NULL ORDER BY i.created_at DESC"
+            "{} WHERE i.archived_at IS NULL ORDER BY i.created_at DESC",
+            select_item()
         ))
         .map_err(|error| error.to_string())?;
     let items = statement
@@ -221,7 +259,7 @@ pub fn upsert(db: &Connection, input: InboxInput) -> Result<InboxItem, String> {
         ],
     )
     .map_err(|error| error.to_string())?;
-    db.query_row(&format!("{SELECT_ITEM} WHERE i.id=?1"), [&id], map_item)
+    db.query_row(&format!("{} WHERE i.id=?1", select_item()), [&id], map_item)
         .map_err(|error| error.to_string())
 }
 
@@ -363,6 +401,73 @@ mod tests {
         assert_eq!(again.unread_count, 1);
         assert_eq!(again.prompt.as_deref(), Some("第二问"));
         assert!(again.channel_label.is_none());
+    }
+
+    #[test]
+    fn one_question_is_one_unread_even_with_extra_replies() {
+        let db = setup();
+        db.execute(
+            "INSERT INTO messages (id, session_id, role, content, message_kind, audience_type, created_at)
+             VALUES
+               ('m4', 'session-1', 'assistant', '补充一句', 'message', 'user', 't2a'),
+               ('m5', 'session-1', 'assistant', '派了子任务', 'assignment', 'agent', 't2b'),
+               ('bridge:child', 'session-1', 'assistant', '子任务回来说好了', 'message', 'agent', 't2c')",
+            [],
+        )
+        .unwrap();
+        let created = upsert(
+            &db,
+            InboxInput {
+                session_id: "session-1".to_string(),
+                project_id: None,
+                task_id: None,
+                title: "对话".to_string(),
+                preview: "补充一句".to_string(),
+                status: "completed".to_string(),
+            },
+        )
+        .unwrap();
+        assert_eq!(created.unread_count, 1);
+    }
+
+    #[test]
+    fn delegated_task_sessions_are_not_unread() {
+        let db = setup();
+        db.execute(
+            "INSERT INTO chat_sessions
+             (id, title, target_type, target_id, created_at, updated_at)
+             VALUES ('child-session', '子任务', 'agent', 'miku', 't0', 't0')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO messages (id, session_id, role, content, created_at)
+             VALUES ('c1', 'child-session', 'user', '去做', 't1'),
+                    ('c2', 'child-session', 'assistant', '做好了', 't2')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO tasks
+             (id, session_id, title, description, agent_id, status, created_at, updated_at, parent_task_id)
+             VALUES ('child', 'child-session', '子任务', '', 'miku', 'done', 't0', 't0', 'parent')",
+            [],
+        )
+        .unwrap();
+        let created = upsert(
+            &db,
+            InboxInput {
+                session_id: "child-session".to_string(),
+                project_id: Some("project-1".to_string()),
+                task_id: Some("child".to_string()),
+                title: "子任务".to_string(),
+                preview: "做好了".to_string(),
+                status: "completed".to_string(),
+            },
+        )
+        .unwrap();
+        assert!(created.read);
+        assert_eq!(created.unread_count, 0);
     }
 
     #[test]
