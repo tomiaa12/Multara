@@ -3,10 +3,10 @@ import { siteCopy } from "./copy"
 
 export const DOC_SECTIONS = [
   { id: "guide", link: "/guide/" },
-  { id: "workspace", link: "/workspace/" },
-  { id: "agents", link: "/agents/" },
-  { id: "integrations", link: "/integrations/" },
-  { id: "devices", link: "/devices/" },
+  { id: "workspace", link: "/guide/workspace/" },
+  { id: "agents", link: "/guide/agents/" },
+  { id: "integrations", link: "/guide/integrations/" },
+  { id: "devices", link: "/guide/devices/" },
 ] as const
 
 export type DocSectionId = (typeof DOC_SECTIONS)[number]["id"]
@@ -109,18 +109,22 @@ export function docsNavItems(id: DocsLocale) {
   }))
 }
 
+function sectionHref(id: DocsLocale, section: DocSectionId) {
+  return `${docsLocalePrefix(id)}${DOC_SECTIONS.find((item) => item.id === section)!.link}`
+}
+
 export function docsSidebar(id: DocsLocale) {
   const prefix = docsLocalePrefix(id)
   return [
-    { text: SECTION_TEXT[id].guide, link: `${prefix}/guide/` },
+    { text: SECTION_TEXT[id].guide, link: sectionHref(id, "guide") },
     { text: RUNTIME_TEXT[id], link: `${prefix}/guide/runtimes/` },
     { text: "Skills & MCP", link: `${prefix}/guide/skills/` },
-    { text: SECTION_TEXT[id].agents, link: `${prefix}/guide/agents/` },
+    { text: SECTION_TEXT[id].agents, link: sectionHref(id, "agents") },
     { text: SQUAD_TEXT[id], link: `${prefix}/guide/squads/` },
     { text: TASK_TEXT[id], link: `${prefix}/guide/tasks/` },
-    { text: SECTION_TEXT[id].workspace, link: `${prefix}/guide/workspace/` },
-    { text: SECTION_TEXT[id].integrations, link: `${prefix}/guide/integrations/` },
-    { text: SECTION_TEXT[id].devices, link: `${prefix}/guide/devices/` },
+    { text: SECTION_TEXT[id].workspace, link: sectionHref(id, "workspace") },
+    { text: SECTION_TEXT[id].integrations, link: sectionHref(id, "integrations") },
+    { text: SECTION_TEXT[id].devices, link: sectionHref(id, "devices") },
   ]
 }
 
