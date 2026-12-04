@@ -79,7 +79,9 @@ export function isWorkbenchPath(path: string) {
 }
 
 router.beforeEach(async (to, from) => {
-  if (to.path === "/preview" && !import.meta.env.DEV) return "/projects";
+  if ((to.path === "/preview" || to.path === "/workflows" || to.path.startsWith("/workflows/")) && !import.meta.env.DEV) {
+    return "/projects";
+  }
   if (to.path === from.path) return true;
   if (
     !isWorkbenchPath(from.path)

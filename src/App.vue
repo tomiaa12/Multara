@@ -461,7 +461,9 @@ const primary = computed(() => [
     icon: ListTodo,
     action: remote.locked("taskCreate") ? undefined : { tip: t("tasks.createShortcut"), run: () => store.openTaskCreate() },
   },
-  { to: "/workflows", label: t("nav.workflows"), icon: GitBranch },
+  ...(import.meta.env.DEV
+    ? [{ to: "/workflows", label: t("nav.workflows"), icon: GitBranch }]
+    : []),
   { to: "/automation", label: t("nav.automation"), icon: Workflow },
   { to: "/agents", label: t("nav.agents"), icon: Bot },
   { to: "/squads", label: t("nav.squads"), icon: Users },
