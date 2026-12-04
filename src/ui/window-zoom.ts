@@ -28,10 +28,18 @@ function relayout() {
   });
 }
 
+function applyCssZoom(factor: number) {
+  document.documentElement.style.setProperty("zoom", factor === 1 ? "" : String(factor));
+}
+
 export async function applyWindowZoom(level: number) {
   const next = clampWindowZoom(level);
-  if (!inTauri()) return next;
-  await getCurrentWebview().setZoom(windowZoomFactor(next));
+  const factor = windowZoomFactor(next);
+  if (inTauri()) {
+    await getCurrentWebview().setZoom(factor);
+  } else {
+    applyCssZoom(factor);
+  }
   writeStorage(STORAGE_KEY, String(next));
   relayout();
   return next;
@@ -54,9 +62,8 @@ function onZoomKey(event: KeyboardEvent) {
   void applyWindowZoom(step === "reset" ? 0 : current + step);
 }
 
-/** 尽早调用：先恢复上次档位，再接住整窗快捷键。 */
+/** 尽早调用：先恢复上次档位，再接住整窗快捷键。桌面用网页视图缩放，浏览器里用页面缩放。 */
 export function installWindowZoom() {
-  if (!inTauri()) return;
   void applyWindowZoom(readStoredLevel());
   window.addEventListener("keydown", onZoomKey, true);
 }
