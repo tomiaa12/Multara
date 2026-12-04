@@ -14,6 +14,7 @@ import { buildTreeGitIndex, type TreeGitIndex } from "./tree-git-index";
 import { gitStatusClass, gitStatusTitle } from "./tree-git-status";
 import { renameSelection, wellFormedFileName } from "./explorer/explorer-names";
 import { explorerKey } from "./explorer-keys";
+import { typeNavigate } from "./explorer/explorer-selection";
 import { treeGuideLeft, treeRowPad } from "./tree-layout";
 import { fileNameOf } from "./workspace-mode";
 import type { FileEntry } from "../../domain/types";
@@ -52,6 +53,7 @@ const renameEdit = ref<{
 } | null>(null);
 const renameInput = ref<HTMLInputElement | null>(null);
 const gitIndex = ref<TreeGitIndex | null>(null);
+const treeEl = ref<HTMLElement | null>(null);
 
 function gitLetter(path: string, isDirectory: boolean) {
   const index = gitIndex.value;
@@ -158,6 +160,7 @@ async function toggle(path: string) {
   }
   expanded.value = next;
   writeExpanded();
+  focusRow(path);
 }
 
 function parentPathOf(path: string) {
@@ -239,9 +242,58 @@ async function startRename(entry: { path: string; isDirectory: boolean; depth: n
   input.setSelectionRange(start, end);
 }
 
+let typeBuffer = "";
+let typeTimer = 0;
+
+function visibleRows(list: ExplorerRowNode[]) {
+  const rows: ExplorerRowNode["entry"][] = [];
+  const walk = (items: ExplorerRowNode[]) => {
+    for (const node of items) {
+      rows.push(node.entry);
+      if (node.expanded) walk(node.children);
+    }
+  };
+  walk(list);
+  return rows;
+}
+
+function focusRow(path: string) {
+  focusedPath.value = path;
+  void nextTick(() => {
+    const row = treeEl.value?.querySelector(`[data-tree-path="${CSS.escape(path)}"]`);
+    if (row instanceof HTMLElement) {
+      row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: "nearest" });
+    }
+  });
+}
+
+function onTypeAhead(char: string) {
+  const fresh = typeBuffer.length === 0;
+  window.clearTimeout(typeTimer);
+  typeBuffer += char.toLowerCase();
+  typeTimer = window.setTimeout(() => {
+    typeBuffer = "";
+  }, 800);
+  const rows = visibleRows(nodes.value);
+  const names = new Map(rows.map((entry) => [
+    entry.path,
+    entry.compact ? entry.compact.names.join("/") : entry.name,
+  ]));
+  const current = focusedPath.value || props.selectedPath || "";
+  const path = typeNavigate(rows.map((entry) => entry.path), names, current || null, typeBuffer, fresh);
+  if (path) focusRow(path);
+}
+
 function onRowKeydown(entry: { path: string; isDirectory: boolean; depth: number }, event: KeyboardEvent) {
   if (event.isComposing || renameEdit.value) return;
   if (event.target instanceof HTMLElement && event.target.closest(".tree-inline-input")) return;
+  if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    event.preventDefault();
+    event.stopPropagation();
+    onTypeAhead(event.key);
+    return;
+  }
   const result = explorerKey(event, { isMac: isApplePlatform() });
   if (!result) return;
   if (result.action === "rename") {
@@ -274,7 +326,7 @@ watch(() => props.workspace?.id ?? props.stateKey, () => {
 </script>
 
 <template>
-  <div class="workspace-file-tree file-tree" :class="embedded ? 'is-embedded' : 'vs-scroll'">
+  <div ref="treeEl" class="workspace-file-tree file-tree" :class="embedded ? 'is-embedded' : 'vs-scroll'">
     <p v-if="loading && !nodes.length" class="tree-empty">{{ t("scm.loadingStatus") }}</p>
     <p v-else-if="failed" class="tree-empty">{{ t("inbox.tool.emptyTree") }}</p>
     <p v-else-if="!nodes.length" class="tree-empty">{{ t("inbox.tool.emptyTree") }}</p>
@@ -284,6 +336,7 @@ watch(() => props.workspace?.id ?? props.stateKey, () => {
           class="tree-entry"
           role="button"
           tabindex="0"
+          :data-tree-path="entry.path"
           :class="[gitStatusClass(gitLetter(entry.path, entry.isDirectory)), { 'is-sticky': sticky, selected: rowSelected(entry.path) }]"
           :style="{ paddingLeft: `${treeRowPad(entry.depth)}px`, '--tree-depth': entry.depth }"
           @click="onRowClick(entry, $event)"

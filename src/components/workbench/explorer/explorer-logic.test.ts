@@ -231,7 +231,10 @@ describe("selection model", () => {
     ]);
     const keys = ["w:a", "w:b", "w:c"];
     expect(typeNavigate(keys, names, "w:a", "be")).toBe("w:b");
-    expect(typeNavigate(keys, names, "w:a", "aa")).toBe("w:c");
+    expect(typeNavigate(keys, names, "w:a", "aa")).toBeNull();
+    expect(typeNavigate(keys, names, "w:a", "a")).toBe("w:a");
+    expect(typeNavigate(keys, names, "w:a", "a", true)).toBe("w:c");
+    expect(typeNavigate(keys, names, null, "a", true)).toBe("w:a");
     expect(typeNavigate(keys, names, null, "z")).toBeNull();
   });
 });

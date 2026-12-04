@@ -100,22 +100,26 @@ export function distinctParents<T extends { workspaceId: string; path: string }>
   );
 }
 
-/** 按“键入即定位”：从焦点后面开始找第一个以前缀开头的名字，循环查找。 */
+/**
+ * 键入即定位，对齐 VS Code 的 TypeNavigationController。
+ * 停顿后的第一个字母从当前项的下一项开始，所以连按同一个字母会往下跳。
+ * 800 毫秒内接着打的字母并进前缀，并从当前项起找，避免 “re” 从 “readme” 上滑走。
+ */
 export function typeNavigate(
   order: readonly string[],
   names: ReadonlyMap<string, string>,
   current: string | null,
   prefix: string,
+  fromNext = false,
 ): string | null {
   if (!prefix || !order.length) return null;
   const lower = prefix.toLowerCase();
   const start = current ? order.indexOf(current) : -1;
-  const sameChar = lower.length > 1 && [...lower].every((char) => char === lower[0]);
-  const step = sameChar ? 1 : 0;
+  const step = fromNext ? 1 : 0;
   for (let offset = step; offset < order.length + step; offset += 1) {
     const key = order[(start + offset + order.length) % order.length];
     const name = names.get(key)?.toLowerCase() ?? "";
-    if (sameChar ? name.startsWith(lower[0]) : name.startsWith(lower)) return key;
+    if (name.startsWith(lower)) return key;
   }
   return null;
 }

@@ -329,22 +329,43 @@ const searchOpenEditorPaths = computed(() =>
 const markdownModes = ref<Record<string, "preview" | "source">>({});
 const isMacOS = isApplePlatform();
 const explorerKeys = explorerShortcutLabels(isMacOS);
-const editorShortcutHints = computed(() => {
+const editorShortcutGroups = computed(() => {
   const mod = isMacOS ? "⌘" : "Ctrl";
+  const item = (label: string, keys: string[][]) => ({ label: t(label), keys });
   return [
-    { label: t("workbench.shortcut.send"), keys: [[ "Enter" ]] },
-    { label: t("workbench.shortcut.newline"), keys: [[ "Shift", "Enter" ]] },
-    { label: t("workbench.shortcut.newSession"), keys: [[ mod, "T" ]] },
-    { label: t("workbench.shortcut.save"), keys: [[ mod, "S" ]] },
-    { label: t("workbench.shortcut.attach"), keys: [[ mod, "I" ]] },
-    { label: t("workbench.shortcut.closeTab"), keys: [[ mod, "W" ]] },
-    { label: t("workbench.shortcut.closeSaved"), keys: [[ mod, "K" ], [ "U" ]] },
-    { label: t("workbench.shortcut.closeAll"), keys: [[ mod, "K" ], [ "W" ]] },
-    { label: t("workbench.shortcut.search"), keys: [[ mod, "Shift", "F" ]] },
-    { label: t("workbench.shortcut.newTerminal"), keys: [[ mod, "`" ]] },
-    { label: t("workbench.shortcut.zoomIn"), keys: [[ mod, "=" ]] },
-    { label: t("workbench.shortcut.zoomOut"), keys: [[ mod, "-" ]] },
-    { label: t("workbench.shortcut.zoomReset"), keys: [[ mod, "0" ]] },
+    {
+      title: t("workbench.shortcut.group.chat"),
+      items: [
+        item("workbench.shortcut.send", [["Enter"]]),
+        item("workbench.shortcut.newline", [["Shift", "Enter"]]),
+        item("workbench.shortcut.attach", [[mod, "I"]]),
+      ],
+    },
+    {
+      title: t("workbench.shortcut.group.session"),
+      items: [
+        item("workbench.shortcut.newSession", [[mod, "T"]]),
+      ],
+    },
+    {
+      title: t("workbench.shortcut.group.editor"),
+      items: [
+        item("workbench.shortcut.save", [[mod, "S"]]),
+        item("workbench.shortcut.closeTab", [[mod, "W"]]),
+        item("workbench.shortcut.closeSaved", [[mod, "K"], ["U"]]),
+        item("workbench.shortcut.closeAll", [[mod, "K"], ["W"]]),
+      ],
+    },
+    {
+      title: t("workbench.shortcut.group.view"),
+      items: [
+        item("workbench.shortcut.search", [[mod, "Shift", "F"]]),
+        item("workbench.shortcut.newTerminal", [[mod, "`"]]),
+        item("workbench.shortcut.zoomIn", [[mod, "="]]),
+        item("workbench.shortcut.zoomOut", [[mod, "-"]]),
+        item("workbench.shortcut.zoomReset", [[mod, "0"]]),
+      ],
+    },
   ];
 });
 const activeEditorKey = ref("");
@@ -1370,7 +1391,7 @@ const visibleExplorerItems = computed<ExplorerItem[]>(() => {
         key: treeKey(node.entry.workspaceId, node.entry.path),
         workspaceId: node.entry.workspaceId,
         path: node.entry.path,
-        name: node.entry.compact ? node.entry.compact.names.at(-1)! : node.entry.name,
+        name: node.entry.compact ? node.entry.compact.names.join("/") : node.entry.name,
         isDirectory: node.entry.isDirectory,
         readonly: node.entry.readonly,
       });
@@ -1900,23 +1921,29 @@ async function autoExpandCompressedChildren(workspaceId: string, path: string) {
 async function toggleDirectory(workspaceId: string, entry: FileEntry) {
   const key = treeKey(workspaceId, entry.path);
   const expanded = new Set(expandedDirectories.value);
-  if (expanded.has(key)) {
-    expanded.delete(key);
-    expandedDirectories.value = expanded;
-    revealCollapsedFolder(entry.path);
-    return;
-  }
-  if (!directoryChildren.value[key] && !props.preview) {
-    try {
-      await loadTreeDirectory(workspaceId, entry.path);
-    } catch (cause) {
-      error.value = cause instanceof Error ? cause.message : String(cause);
+  try {
+    if (expanded.has(key)) {
+      expanded.delete(key);
+      expandedDirectories.value = expanded;
+      revealCollapsedFolder(entry.path);
       return;
     }
+    if (!directoryChildren.value[key] && !props.preview) {
+      try {
+        await loadTreeDirectory(workspaceId, entry.path);
+      } catch (cause) {
+        error.value = cause instanceof Error ? cause.message : String(cause);
+        return;
+      }
+    }
+    expanded.add(key);
+    expandedDirectories.value = expanded;
+    await autoExpandCompressedChildren(workspaceId, entry.path);
+  } finally {
+    // 展开会把这一行挪进新的父节点，原来的焦点元素被拆掉，按键就到不了树。
+    await nextTick();
+    focusSelectedTreeRow();
   }
-  expanded.add(key);
-  expandedDirectories.value = expanded;
-  await autoExpandCompressedChildren(workspaceId, entry.path);
 }
 
 async function toggleExpandable(workspaceId: string, entry: ExplorerRow, recursive: boolean) {
@@ -7270,16 +7297,21 @@ defineExpose({
         </template>
       </div>
       <div v-else-if="!activeCanvas && !activeBrowser" class="editor-welcome">
-        <ul class="editor-shortcut-hints">
-          <li v-for="item in editorShortcutHints" :key="item.label">
-            <span>{{ item.label }}</span>
-            <span class="editor-shortcut-keys">
-              <span v-for="(group, groupIndex) in item.keys" :key="groupIndex" class="editor-shortcut-chord">
-                <kbd v-for="key in group" :key="key">{{ key }}</kbd>
-              </span>
-            </span>
-          </li>
-        </ul>
+        <div class="editor-shortcut-groups">
+          <section v-for="group in editorShortcutGroups" :key="group.title" class="editor-shortcut-card">
+            <h2>{{ group.title }}</h2>
+            <ul class="editor-shortcut-hints">
+              <li v-for="item in group.items" :key="item.label">
+                <span>{{ item.label }}</span>
+                <span class="editor-shortcut-keys">
+                  <span v-for="(chord, chordIndex) in item.keys" :key="chordIndex" class="editor-shortcut-chord">
+                    <kbd v-for="key in chord" :key="key">{{ key }}</kbd>
+                  </span>
+                </span>
+              </li>
+            </ul>
+          </section>
+        </div>
       </div>
       <TerminalPanel
         v-show="terminalOpen"

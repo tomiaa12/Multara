@@ -298,13 +298,14 @@ export function useExplorer(host: ExplorerHost) {
   let typeTimer = 0;
 
   function typeAhead(char: string) {
+    const fresh = typeBuffer.length === 0;
     window.clearTimeout(typeTimer);
-    typeBuffer += char;
+    typeBuffer += char.toLowerCase();
     typeTimer = window.setTimeout(() => {
       typeBuffer = "";
     }, 800);
     const names = new Map(visibleItems.value.map((item) => [item.key, item.name]));
-    const key = typeNavigate(order.value, names, selection.value.focus, typeBuffer);
+    const key = typeNavigate(order.value, names, selection.value.focus, typeBuffer, fresh);
     return key ? focusKey(key) : null;
   }
 

@@ -7389,6 +7389,12 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
 .file-tree .tree-entry.is-excluded {
   font-style: italic;
 }
+.file-tree .tree-entry:focus,
+.file-tree .tree-entry:focus-visible,
+.file-tree .tree-workspace-head:focus,
+.file-tree .tree-workspace-head:focus-visible {
+  outline: none;
+}
 .file-tree .tree-entry.focused:not(.selected),
 .file-tree .tree-workspace-head.focused:not(.selected) {
   outline: 1px solid var(--color-focus);
@@ -8501,13 +8507,35 @@ body.is-dragging-workspace-file * {
   padding: var(--spacing-6);
   background: var(--color-surface-raised);
 }
+.editor-shortcut-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--spacing-3);
+  width: min(100%, 640px);
+}
+.editor-shortcut-card {
+  display: grid;
+  align-content: start;
+  gap: var(--spacing-2);
+  min-width: 0;
+  padding: var(--spacing-3) var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.editor-shortcut-card h2 {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
 .editor-shortcut-hints {
   display: grid;
-  gap: var(--spacing-3);
+  gap: var(--spacing-2);
   margin: 0;
   padding: 0;
   list-style: none;
-  min-width: 280px;
+  min-width: 0;
   color: var(--color-text-tertiary);
   font-size: var(--font-size-md);
 }
