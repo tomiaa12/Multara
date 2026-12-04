@@ -4,6 +4,7 @@ import type { Task, TaskStatus } from "../domain/types";
 import AgentLiveStatus from "../components/AgentLiveStatus.vue";
 import { t } from "../i18n";
 import { TASK_COLUMNS, relativeTime } from "./task-board";
+import TaskParentChip from "./TaskParentChip.vue";
 
 const props = defineProps<{
   tasks: Task[];
@@ -17,6 +18,7 @@ const emit = defineEmits<{
   open: [task: Task];
   menu: [event: MouseEvent, task: Task];
   setStatus: [ids: string[], status: TaskStatus];
+  openParent: [taskId: string];
 }>();
 
 const selected = ref<string[]>([]);
@@ -73,7 +75,10 @@ function onStatusChange(id: string, event: Event) {
               <input type="checkbox" :checked="selected.includes(task.id)" :aria-label="task.title" @change="toggle(task.id)" />
             </td>
             <td>
-              <span class="task-code">{{ codes.get(task.id) }}</span>
+              <span class="task-card-idline">
+                <span class="task-code">{{ codes.get(task.id) }}</span>
+                <TaskParentChip :task="task" :tasks="tasks" @open="emit('openParent', $event)" />
+              </span>
               {{ task.title }}
             </td>
             <td @click.stop>

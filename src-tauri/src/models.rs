@@ -412,6 +412,9 @@ pub struct Task {
     /// 派活来源会话。子任务还在跑时，来源会话也要算作运行中。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin_session_id: Option<String>,
+    /// 创建这条任务的智能体。没有则是用户在界面里建的。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin_agent_id: Option<String>,
     #[serde(default)]
     pub labels: Vec<String>,
     pub default_mode: RunMode,

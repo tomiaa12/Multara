@@ -23,7 +23,7 @@ pub struct CreateTaskInput<'a> {
 const TASK_COLUMNS: &str = "t.id, t.session_id, t.title, t.description, t.agent_id, t.status,
                     t.created_at, t.updated_at, t.parent_task_id, t.labels_json, t.default_mode,
                     t.result_run_id, t.result_kind, t.result_reason, t.changed_file_count,
-                    t.changed_files_json, t.review, t.origin_session_id";
+                    t.changed_files_json, t.review, t.origin_session_id, t.origin_agent_id";
 
 fn parse_labels(raw: String) -> Vec<String> {
     serde_json::from_str::<Vec<String>>(&raw)
@@ -64,6 +64,7 @@ fn map_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
         ),
         review: row.get(16)?,
         origin_session_id: row.get(17)?,
+        origin_agent_id: row.get(18)?,
     })
 }
 
@@ -127,31 +128,25 @@ pub fn create(db: &mut Connection, input: CreateTaskInput<'_>) -> Result<Created
     let now = Utc::now().to_rfc3339();
     let task_id = Uuid::new_v4().to_string();
     let session_id = Uuid::new_v4().to_string();
-    // 没有父任务、但来自某个会话（收件箱 chat / 需求工作台）时，记下来源：派活卡片写回该会话，
-    // 子任务收口后再唤醒那里的负责人，行为跟 @ 派活一致。
-    let origin = match (
-        input.parent_task_id,
-        input.origin_agent_id,
-        input.source_session_id,
-    ) {
-        (None, Some(agent_id), Some(source_session_id))
-            if !agent_id.is_empty()
-                && !source_session_id.is_empty()
-                && source_session_id != session_id.as_str()
-                && !source_session_id.starts_with("automation-run:")
-                && !crate::workflow::is_workflow_session(source_session_id) =>
-        {
-            let exists: bool = db
+    // 需求工作台、任务会话、右下角聊天里建的任务都记下源会话和创建人。
+    // 有父任务时同样留下创建人，收口唤醒仍只在没有父任务时写回来源会话。
+    let origin_session = input.source_session_id.filter(|source_session_id| {
+        !source_session_id.is_empty()
+            && *source_session_id != session_id.as_str()
+            && !source_session_id.starts_with("automation-run:")
+            && !crate::workflow::is_workflow_session(source_session_id)
+            && db
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM chat_sessions WHERE id=?1)",
                     [source_session_id],
                     |row| row.get(0),
                 )
-                .unwrap_or(false);
-            exists.then_some((source_session_id, agent_id))
-        }
-        _ => None,
-    };
+                .unwrap_or(false)
+    });
+    let origin_agent = input
+        .origin_agent_id
+        .filter(|agent_id| !agent_id.is_empty());
+    let origin = origin_session.zip(origin_agent);
     let transaction = db.transaction().map_err(|error| error.to_string())?;
     transaction
         .execute(
@@ -185,8 +180,8 @@ pub fn create(db: &mut Connection, input: CreateTaskInput<'_>) -> Result<Created
                 now,
                 input.parent_task_id,
                 input.requested_mode.as_str(),
-                origin.map(|(session, _)| session),
-                origin.map(|(_, agent)| agent)
+                origin_session,
+                origin_agent
             ],
         )
         .map_err(|error| error.to_string())?;
@@ -259,7 +254,8 @@ pub fn create(db: &mut Connection, input: CreateTaskInput<'_>) -> Result<Created
             changed_file_count: 0,
             changed_files: Vec::new(),
             review: None,
-            origin_session_id: input.source_session_id.map(str::to_string),
+            origin_session_id: origin_session.map(str::to_string),
+            origin_agent_id: origin_agent.map(str::to_string),
         },
         queued,
     })

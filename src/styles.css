@@ -10306,6 +10306,26 @@ body.is-dragging-task * {
   color: var(--color-text-tertiary);
   font: var(--font-size-xs) var(--font-family-mono);
 }
+.task-card-idline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+.task-subtask-chip {
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-subtle);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  padding: 0 6px;
+  cursor: pointer;
+}
+.task-subtask-chip:hover {
+  color: var(--color-text-strong);
+}
 .task-column-list h3,
 .task-card-drag-ghost h3 {
   margin: 0;
@@ -10988,6 +11008,18 @@ body.is-dragging-task .task-board {
   min-width: 0;
   color: var(--color-text-strong);
   font-size: var(--font-size-md);
+}
+.task-parent-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--color-text-strong);
+  font-size: var(--font-size-md);
+  text-align: left;
+  cursor: pointer;
+}
+.task-parent-link:hover {
+  color: var(--color-primary);
 }
 .task-prop-person,
 .task-prop-status {

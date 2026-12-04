@@ -6,6 +6,7 @@ import AgentLiveStatus from "../components/AgentLiveStatus.vue";
 import SegmentedTabs from "../components/ui/SegmentedTabs.vue";
 import { t } from "../i18n";
 import { relativeTime } from "./task-board";
+import TaskParentChip from "./TaskParentChip.vue";
 
 /** 紧凑级别任务页：按状态分组的单列列表，顶部状态标签切换；改状态走卡片菜单，不依赖拖拽 */
 const props = defineProps<{
@@ -17,6 +18,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   open: [task: Task];
   menu: [event: MouseEvent, task: Task];
+  openParent: [taskId: string];
 }>();
 
 const activeStatus = ref<string>(props.groups[0]?.id ?? "");
@@ -54,7 +56,10 @@ function resultTone(task: Task) {
         @contextmenu.prevent="emit('menu', $event, task)"
       >
         <div class="task-status-row-main">
-          <span class="task-code">{{ codes.get(task.id) }}</span>
+          <p class="task-card-idline">
+            <span class="task-code">{{ codes.get(task.id) }}</span>
+            <TaskParentChip :task="task" :tasks="groups.flatMap((group) => group.tasks)" @open="emit('openParent', $event)" />
+          </p>
           <h3>{{ task.title }}</h3>
           <p class="task-card-meta">
             <AgentLiveStatus :session-ids="[task.sessionId]" :fallback="[agentItem(task.agentId)]" show-name :size="16" />

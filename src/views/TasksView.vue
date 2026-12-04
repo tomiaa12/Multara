@@ -24,6 +24,7 @@ import { LONG_PRESS_DELAY_MS } from "../ui/long-press";
 import { SHELL_APPBAR_ACTIONS_ID } from "../components/shell/shell";
 import { useAppBarActions } from "./use-appbar-actions";
 import TaskGanttView from "./TaskGanttView.vue";
+import TaskParentChip from "./TaskParentChip.vue";
 import TaskStatusList from "./TaskStatusList.vue";
 import TaskSwimlaneView from "./TaskSwimlaneView.vue";
 import TaskTableView from "./TaskTableView.vue";
@@ -367,6 +368,12 @@ function openCreate(status: TaskStatus = "todo", lockStatus = false) {
   store.openTaskCreate(status, { lockStatus });
 }
 
+function openTaskById(taskId: string) {
+  const task = tasks.value.find((item) => item.id === taskId);
+  if (task) openTask(task);
+  else void router.push(`/tasks/${taskId}`);
+}
+
 function openTask(task: Task) {
   if (skipClick) return;
   if (task.status === "backlog") {
@@ -651,6 +658,7 @@ function onColumnMenu(id: string) {
       :agent-item="taskAgentItem"
       @open="openTask"
       @menu="openCardMenu"
+      @open-parent="openTaskById"
     />
     <TaskTableView
       v-else-if="view === 'table'"
@@ -662,6 +670,7 @@ function onColumnMenu(id: string) {
       @open="openTask"
       @menu="openCardMenu"
       @set-status="setTasksStatus"
+      @open-parent="openTaskById"
     />
     <TaskGanttView
       v-else-if="view === 'gantt'"
@@ -726,7 +735,10 @@ function onColumnMenu(id: string) {
             @click="openTask(task)"
             @contextmenu.prevent="openCardMenu($event, task)"
           >
-            <span class="task-code">{{ taskCodes.get(task.id) }}</span>
+            <p class="task-card-idline">
+              <span class="task-code">{{ taskCodes.get(task.id) }}</span>
+              <TaskParentChip :task="task" :tasks="tasks" @open="openTaskById" />
+            </p>
             <h3>{{ task.title }}</h3>
             <p v-if="resultLabel(task)" class="task-card-meta">
               <span class="ds-badge" :data-tone="task.resultKind === 'failed' ? 'error' : task.resultKind === 'success' ? 'success' : undefined">{{ resultLabel(task) }}</span>

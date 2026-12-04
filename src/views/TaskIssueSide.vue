@@ -42,6 +42,14 @@ const metaTick = ref(0);
 const task = computed(() => store.data?.tasks.find((item) => item.id === props.taskId));
 const session = computed(() => store.data?.sessions.find((item) => item.id === task.value?.sessionId));
 const agent = computed(() => store.data?.agents.find((item) => item.id === task.value?.agentId));
+const creator = computed(() => {
+  const id = task.value?.originAgentId;
+  if (!id) return null;
+  return store.data?.agents.find((item) => item.id === id) ?? null;
+});
+const parentTask = computed(() =>
+  store.data?.tasks.find((item) => item.id === task.value?.parentTaskId) ?? null,
+);
 const projectIds = computed(() => {
   if (session.value?.projectIds?.length) return session.value.projectIds;
   return session.value?.projectId ? [session.value.projectId] : [];
@@ -255,9 +263,16 @@ function openLatestRunLog() {
     </section>
     <section>
       <h2>{{ t('tasks.meta') }}</h2>
+      <div v-if="task.parentTaskId" class="task-prop-row">
+        <span>{{ t('tasks.parentTask') }}</span>
+        <button type="button" class="task-parent-link" @click="router.push(`/tasks/${task.parentTaskId}`)">
+          {{ parentTask?.title || task.parentTaskId }}
+        </button>
+      </div>
       <div class="task-prop-row">
         <span>{{ t('tasks.creator') }}</span>
-        <span class="task-prop-person"><i class="task-creator-mark" aria-hidden="true"><User :size="10" /></i>{{ t('tasks.creatorMe') }}</span>
+        <span v-if="creator" class="task-prop-person">{{ creator.name }} · {{ t('tasks.creatorAgent') }}</span>
+        <span v-else class="task-prop-person"><i class="task-creator-mark" aria-hidden="true"><User :size="10" /></i>{{ t('tasks.creatorMe') }} · {{ t('tasks.creatorUser') }}</span>
       </div>
       <div class="task-prop-row">
         <span>{{ t('tasks.createdAt') }}</span>

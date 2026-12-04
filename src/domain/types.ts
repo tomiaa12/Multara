@@ -287,6 +287,8 @@ export interface Task {
   parentTaskId?: string | null;
   /** 派活来源会话。子任务的运行也算在这个会话上。 */
   originSessionId?: string | null;
+  /** 创建这条任务的智能体。没有则是用户建的。 */
+  originAgentId?: string | null;
   labels?: string[];
   defaultMode?: RunMode;
   resultRunId?: string | null;

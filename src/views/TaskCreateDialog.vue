@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import { Maximize2, Minimize2, Plus, X } from "@lucide/vue";
 import type { EditorSelectionContext, MessageAttachmentInput, TaskStatus } from "../domain/types";
 import { isMiku } from "../domain/types";
@@ -51,6 +52,7 @@ const emit = defineEmits<{
 }>();
 
 const store = useAppStore();
+const route = useRoute();
 const busy = ref(false);
 const error = ref("");
 const expanded = ref(false);
@@ -329,6 +331,28 @@ async function pickFilesOrFolders() {
   }
 }
 
+/** 需求工作台、任务会话、右下角聊天里新建时，挂上来源会话；当前就在某条任务里则记成它的子任务。 */
+function taskCreateLink() {
+  const sessionId = store.activeSessionId?.trim() ?? "";
+  const tasks = store.data?.tasks ?? [];
+  const routeTaskId = typeof route.params.taskId === "string" ? route.params.taskId : "";
+  if (routeTaskId) {
+    const current = tasks.find((item) => item.id === routeTaskId);
+    return {
+      parentTaskId: routeTaskId,
+      sourceSessionId: current?.sessionId || sessionId || null,
+    };
+  }
+  if (!sessionId || sessionId === "welcome") return { parentTaskId: null, sourceSessionId: null };
+  const owning = tasks.find((item) => item.sessionId === sessionId);
+  if (owning) return { parentTaskId: owning.id, sourceSessionId: sessionId };
+  const session = store.data?.sessions.find((item) => item.id === sessionId);
+  if (!session || session.id.startsWith("automation-run:")) {
+    return { parentTaskId: null, sourceSessionId: null };
+  }
+  return { parentTaskId: null, sourceSessionId: sessionId };
+}
+
 async function create() {
   if (!canCreate.value) return;
   busy.value = true;
@@ -353,6 +377,7 @@ async function create() {
     }
     // 有粘贴附件时先建为 backlog，再 send 带附件开跑，避免 todo 创建时无附件先排队。
     const createStatus = attachments.length && form.status === "todo" ? "backlog" : form.status;
+    const link = taskCreateLink();
     const task = await store.createTask({
       title,
       description,
@@ -360,6 +385,8 @@ async function create() {
       projectId: form.projectIds[0] ?? null,
       projectIds: [...form.projectIds],
       status: createStatus,
+      sourceSessionId: link.sourceSessionId,
+      parentTaskId: link.parentTaskId,
       requestedMode: "auto",
     });
     if (task) {
