@@ -39,22 +39,22 @@ export type ScmWorktreeText = {
 
 const SHORT_HASH_LEN = 7;
 
-function isMediaKind(media: string | undefined) {
-  return media === "image" || media === "audio" || media === "video";
+export function isPreviewMedia(media: string | undefined): media is "image" | "audio" | "video" | "pdf" {
+  return media === "image" || media === "audio" || media === "video" || media === "pdf";
 }
 
 /** 工作区侧是否应按二进制处理（含媒体预览 data URL）。 */
 export function isBinaryWorktree(file: Pick<ScmWorktreeText, "content" | "binary" | "media">) {
   if (file.binary) return true;
-  if (isMediaKind(file.media?.trim())) return true;
-  if (/^data:(?:image|audio|video)\//i.test(file.content)) return true;
+  if (isPreviewMedia(file.media?.trim())) return true;
+  if (/^data:(?:image|audio|video|application\/pdf)\b/i.test(file.content)) return true;
   if (file.content.includes("\0")) return true;
   return false;
 }
 
 /** 扩展名已能判断是媒体时，不必再 readWorkspaceFile（大图 data URL 会卡死）。 */
 const MEDIA_PATH_RE =
-  /\.(?:png|jpe?g|jpe|gif|webp|bmp|ico|avif|svg|mp3|wav|ogg|m4a|aac|flac|mp4|webm|mov|m4v)$/i;
+  /\.(?:png|jpe?g|jpe|gif|webp|bmp|ico|avif|svg|mp3|wav|ogg|m4a|aac|flac|mp4|webm|mov|m4v|pdf)$/i;
 
 export function isMediaPath(path: string) {
   return MEDIA_PATH_RE.test(path);

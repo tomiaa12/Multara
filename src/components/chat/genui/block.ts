@@ -180,13 +180,56 @@ export function splitGenUi(text: string): SplitGenUi {
   return { segments, streaming };
 }
 
+/**
+ * 长表常被写成一行，结尾的 `}` / `]` 会被吃掉。只在字符串已经闭合、括号仅仅少在末尾时补上。
+ * 中途引号没闭合或括号对不上时不猜。
+ */
+export function repairTruncatedJson(raw: string): string | null {
+  const closers: string[] = [];
+  let inString = false;
+  let escape = false;
+  for (const char of raw) {
+    if (inString) {
+      if (escape) {
+        escape = false;
+        continue;
+      }
+      if (char === "\\") {
+        escape = true;
+        continue;
+      }
+      if (char === "\"") inString = false;
+      continue;
+    }
+    if (char === "\"") {
+      inString = true;
+      continue;
+    }
+    if (char === "{") closers.push("}");
+    else if (char === "[") closers.push("]");
+    else if (char === "}" || char === "]") {
+      if (closers.at(-1) !== char) return null;
+      closers.pop();
+    }
+  }
+  if (inString || escape || !closers.length) return null;
+  return raw + closers.reverse().join("");
+}
+
 /** 解析一个围栏里的 JSON：单个界面或 {"blocks":[...]} */
 export function parseSpecs(raw: string): { specs: GenUiSpec[] | null; error?: string } {
+  const text = raw.trim();
   let value: unknown;
   try {
-    value = JSON.parse(raw.trim());
+    value = JSON.parse(text);
   } catch (cause) {
-    return { specs: null, error: cause instanceof Error ? cause.message : String(cause) };
+    const repaired = repairTruncatedJson(text);
+    if (!repaired) return { specs: null, error: cause instanceof Error ? cause.message : String(cause) };
+    try {
+      value = JSON.parse(repaired);
+    } catch (again) {
+      return { specs: null, error: again instanceof Error ? again.message : String(again) };
+    }
   }
   const list = isRecord(value) && Array.isArray(value.blocks)
     ? value.blocks

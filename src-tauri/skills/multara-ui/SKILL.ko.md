@@ -21,11 +21,15 @@ description: 채팅 답변에서 multara-ui 코드 블록으로 카드, 통계, 
 
 ````
 ```multara-ui
-{"type":"stats","title":"이번 주 요약","props":{"items":[{"label":"주문","value":128,"delta":12}]}}
+{
+  "type": "stats",
+  "title": "이번 주 요약",
+  "props": { "items": [{ "label": "주문", "value": 128, "delta": 12 }] }
+}
 ```
 ````
 
-- 내용은 올바른 JSON이어야 합니다. 주석이나 끝 쉼표는 안 됩니다.
+- JSON은 여러 줄로 들여 써도 됩니다. 한 줄로 압축하지 마세요.
 - 최상위 필드: `type`(필수), `title`, `version`(기본 1), `props`.
 - 한 블록에 여러 UI: `{"blocks":[{...},{...}]}`.
 - 형식이 틀려도 오류는 나지 않고 코드로만 표시됩니다.

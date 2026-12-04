@@ -21,11 +21,15 @@ description: 在聊天回复里用 multara-ui 代码块展示卡片、统计、�
 
 ````
 ```multara-ui
-{"type":"stats","title":"本周概况","props":{"items":[{"label":"订单","value":128,"delta":12}]}}
+{
+  "type": "stats",
+  "title": "本周概况",
+  "props": { "items": [{ "label": "订单", "value": 128, "delta": 12 }] }
+}
 ```
 ````
 
-- 内容必须是合法 JSON：不加注释、不加尾逗号。
+- JSON 可以换行缩进，不必挤成一行。
 - 顶层字段：`type`（必填）、`title`、`version`（缺省 1）、`props`。
 - 一个块里放多个界面：`{"blocks":[{...},{...}]}`。
 - 格式错了不会报错，只会显示成代码块。

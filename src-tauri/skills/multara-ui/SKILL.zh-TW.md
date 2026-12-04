@@ -21,11 +21,15 @@ description: 在聊天回覆裡用 multara-ui 程式碼區塊展示卡片、統�
 
 ````
 ```multara-ui
-{"type":"stats","title":"本週概況","props":{"items":[{"label":"訂單","value":128,"delta":12}]}}
+{
+  "type": "stats",
+  "title": "本週概況",
+  "props": { "items": [{ "label": "訂單", "value": 128, "delta": 12 }] }
+}
 ```
 ````
 
-- 內容必須是合法 JSON：不加註解、不加尾逗號。
+- JSON 可以換行縮排，不必擠成一行。
 - 頂層欄位：`type`（必填）、`title`、`version`（預設 1）、`props`。
 - 一個區塊裡放多個介面：`{"blocks":[{...},{...}]}`。
 - 格式錯了不會報錯，只會顯示成程式碼區塊。

@@ -291,7 +291,7 @@ struct MediaKind {
     mime: &'static str,
 }
 
-/// 媒体预览：图片、音频、视频。
+/// 媒体预览：网页视图能直接打开的图片、音频、视频，以及 PDF。
 fn media_preview(path: &Path) -> Option<MediaKind> {
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match extension.as_str() {
@@ -339,13 +339,33 @@ fn media_preview(path: &Path) -> Option<MediaKind> {
             kind: "audio",
             mime: "audio/ogg",
         },
-        "mp4" => MediaKind {
+        "m4a" => MediaKind {
+            kind: "audio",
+            mime: "audio/mp4",
+        },
+        "aac" => MediaKind {
+            kind: "audio",
+            mime: "audio/aac",
+        },
+        "flac" => MediaKind {
+            kind: "audio",
+            mime: "audio/flac",
+        },
+        "mp4" | "m4v" => MediaKind {
             kind: "video",
             mime: "video/mp4",
         },
         "webm" => MediaKind {
             kind: "video",
             mime: "video/webm",
+        },
+        "mov" => MediaKind {
+            kind: "video",
+            mime: "video/quicktime",
+        },
+        "pdf" => MediaKind {
+            kind: "pdf",
+            mime: "application/pdf",
         },
         _ => return None,
     })
@@ -1070,6 +1090,26 @@ mod tests {
         assert_eq!(file.media, "image");
         assert!(file.read_only);
         assert!(file.content.starts_with("data:image/png;base64,"));
+    }
+
+    #[test]
+    fn previews_browser_media_and_pdf() {
+        let temp = tempfile::tempdir().unwrap();
+        let cases = [
+            ("clip.m4a", "audio", "data:audio/mp4;base64,"),
+            ("clip.aac", "audio", "data:audio/aac;base64,"),
+            ("clip.flac", "audio", "data:audio/flac;base64,"),
+            ("clip.mov", "video", "data:video/quicktime;base64,"),
+            ("clip.m4v", "video", "data:video/mp4;base64,"),
+            ("spec.pdf", "pdf", "data:application/pdf;base64,"),
+        ];
+        for (name, kind, prefix) in cases {
+            fs::write(temp.path().join(name), [0_u8, 1, 2, 3]).unwrap();
+            let file = read("workspace", temp.path().to_str().unwrap(), name).unwrap();
+            assert_eq!(file.media, kind);
+            assert!(file.read_only);
+            assert!(file.content.starts_with(prefix), "{name}");
+        }
     }
 
     #[test]

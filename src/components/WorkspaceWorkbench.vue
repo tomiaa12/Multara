@@ -107,7 +107,7 @@ import {
 } from "./workbench/workspace-file-location";
 import QuickOpen from "./workbench/QuickOpen.vue";
 import type { QuickOpenFile } from "./workbench/quick-open";
-import { loadScmDiff, scmDiffId, scmOpensAsFile } from "./workbench/scm-diff";
+import { isPreviewMedia, loadScmDiff, scmDiffId, scmOpensAsFile } from "./workbench/scm-diff";
 import { localHistoryEntry, recordLocalHistory, renameLocalHistoryPath } from "./workbench/local-history";
 import { scmGroups, type ScmOpenChangesPayload, type ScmOpenTarget } from "./workbench/scm-groups";
 import { bindEditorZoom } from "./workbench/monaco-zoom";
@@ -2740,7 +2740,7 @@ const activeGitDiff = computed(() => {
 const activeMedia = computed(() => {
   if (activeGitDiff.value) return "";
   const media = activeFile.value?.media;
-  if (media === "image" || media === "audio" || media === "video") return media;
+  if (isPreviewMedia(media)) return media;
   return "";
 });
 
@@ -7061,7 +7061,6 @@ defineExpose({
         v-if="error"
         class="editor-notice"
         tone="error"
-        sticky
         :message="error"
         @close="dismissEditorError"
       />

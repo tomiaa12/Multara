@@ -21,11 +21,15 @@ Look at data / fill in fields  → multara-ui block (card / stats / table / char
 
 ````
 ```multara-ui
-{"type":"stats","title":"This week","props":{"items":[{"label":"Orders","value":128,"delta":12}]}}
+{
+  "type": "stats",
+  "title": "This week",
+  "props": { "items": [{ "label": "Orders", "value": 128, "delta": 12 }] }
+}
 ```
 ````
 
-- The content must be valid JSON: no comments, no trailing commas.
+- JSON may be indented across multiple lines. Do not compress a block onto one line.
 - Top-level fields: `type` (required), `title`, `version` (defaults to 1), `props`.
 - Several UIs in one block: `{"blocks":[{...},{...}]}`.
 - Malformed blocks do not raise errors; they are shown as code.

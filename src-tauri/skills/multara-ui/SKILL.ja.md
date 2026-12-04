@@ -21,11 +21,15 @@ description: チャットの返答で multara-ui コードブロックを使い�
 
 ````
 ```multara-ui
-{"type":"stats","title":"今週の概要","props":{"items":[{"label":"注文","value":128,"delta":12}]}}
+{
+  "type": "stats",
+  "title": "今週の概要",
+  "props": { "items": [{ "label": "注文", "value": 128, "delta": 12 }] }
+}
 ```
 ````
 
-- 中身は正しい JSON にしてください。コメントや末尾のカンマは不可です。
+- JSON は改行してインデントしてよい。1 行に詰め込まない。
 - トップレベル：`type`（必須）、`title`、`version`（省略時 1）、`props`。
 - 1 ブロックに複数の UI：`{"blocks":[{...},{...}]}`。
 - 形式が誤っていてもエラーにはならず、コードとして表示されるだけです。

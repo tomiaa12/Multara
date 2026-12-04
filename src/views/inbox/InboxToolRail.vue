@@ -25,6 +25,7 @@ import UiButton from "../../components/ui/UiButton.vue";
 import UiTooltip from "../../components/ui/UiTooltip.vue";
 import EditorTabButton from "../../components/workbench/EditorTabButton.vue";
 import EditorWithDiff from "../../components/workbench/EditorWithDiff.vue";
+import MediaPreview from "../../components/workbench/MediaPreview.vue";
 import MarkdownPreview from "../../components/workbench/MarkdownPreview.vue";
 import MarkdownSourceSwitch from "../../components/workbench/MarkdownSourceSwitch.vue";
 import { isMarkdownFile } from "../../components/workbench/markdown-source";
@@ -33,7 +34,7 @@ import TerminalPanel from "../../components/workbench/TerminalPanel.vue";
 import { terminalSelectionContext } from "../../components/workbench/terminal-selection";
 import WorkspaceFileTree from "../../components/workbench/WorkspaceFileTree.vue";
 import { fileNameOf, workspaceMode, workspaceModeHint, workspaceModeLabel, workspaceSubtitle } from "../../components/workbench/workspace-mode";
-import { loadScmDiff, scmDiffId, scmOpensAsFile } from "../../components/workbench/scm-diff";
+import { isPreviewMedia, loadScmDiff, scmDiffId, scmOpensAsFile } from "../../components/workbench/scm-diff";
 import type { ScmOpenChangesPayload, ScmOpenTarget } from "../../components/workbench/scm-groups";
 import { isAbsoluteFsPath, matchLongestWorkspaceRoot, normalizeFsPath } from "../../components/workbench/workspace-file-location";
 import { isCanvasEnabled } from "../../components/chat/genui/block";
@@ -142,8 +143,13 @@ const filePreview = ref<{
   content: string;
   original: string;
   readOnly: boolean;
+  media?: FileContent["media"];
   diff: GitSideDiff | null;
 } | null>(null);
+const filePreviewMedia = computed(() => {
+  const media = filePreview.value?.media;
+  return isPreviewMedia(media) ? media : "";
+});
 const fileLine = ref(0);
 const fileHistoryEpoch = 0;
 const lineHistoryView = ref<{ setExpanded: (value: boolean) => void } | null>(null);
@@ -197,7 +203,9 @@ const activeTerminalId = computed(() => {
   return sessions.value[0]?.id ?? "";
 });
 const theme = computed(() => monacoThemeName(currentDocumentTheme()));
-const indent = computed(() => detectIndent(activeEditor.value?.content || filePreview.value?.content || ""));
+const indent = computed(() => detectIndent(
+  isPreviewMedia(filePreview.value?.media) ? "" : (activeEditor.value?.content || filePreview.value?.content || ""),
+));
 
 const shownMarkdown = computed(() => {
   const tab = activeEditor.value;
@@ -864,6 +872,7 @@ async function previewInFiles(workspaceId: string, path: string) {
     content: file.content,
     original: file.content,
     readOnly: Boolean(file.readOnly),
+    media: file.media,
     diff: null,
   };
 }
@@ -911,7 +920,7 @@ async function showGitFile(workspaceId: string, path: string) {
   } catch {
     file = { workspaceId, path, content: "", language: "plaintext", size: 0, readOnly: true };
   }
-  const media = file.media === "image" || file.media === "audio" || file.media === "video";
+  const media = isPreviewMedia(file.media);
   // 媒体文件不要塞进 Monaco，否则 data URL 当文本会卡死。
   if (media) {
     gitPreview.value = {
@@ -1733,8 +1742,14 @@ onBeforeUnmount(() => {
               :model-value="markdownMode"
               @update:model-value="setMarkdownMode"
             />
+            <MediaPreview
+              v-if="filePreviewMedia"
+              :kind="filePreviewMedia"
+              :src="filePreview.content"
+              :name="filePreview.path"
+            />
             <GitDiffEditor
-              v-if="filePreview.diff"
+              v-else-if="filePreview.diff"
               :diff-id="filePreview.diff.id"
               :original="filePreview.diff.original"
               :modified="filePreview.diff.modified"

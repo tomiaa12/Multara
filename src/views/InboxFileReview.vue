@@ -3,6 +3,8 @@ import { computed, onActivated, onDeactivated, ref, watch } from "vue";
 import { vMotion } from "../ui/motion";
 import { X } from "@lucide/vue";
 import EditorWithDiff from "../components/workbench/EditorWithDiff.vue";
+import MediaPreview from "../components/workbench/MediaPreview.vue";
+import { isPreviewMedia } from "../components/workbench/scm-diff";
 import MarkdownPreview from "../components/workbench/MarkdownPreview.vue";
 import MarkdownSourceSwitch from "../components/workbench/MarkdownSourceSwitch.vue";
 import { isMarkdownFile } from "../components/workbench/markdown-source";
@@ -49,7 +51,11 @@ const pendingChunks = ref(0);
 const busy = ref(false);
 
 const title = computed(() => fileName(props.filePath) || props.filePath);
-const indent = computed(() => detectIndent(file.value?.content ?? ""));
+const previewKind = computed(() => {
+  const media = file.value?.media;
+  return isPreviewMedia(media) ? media : "";
+});
+const indent = computed(() => detectIndent(previewKind.value ? "" : (file.value?.content ?? "")));
 const stickyScroll = computed(() => store.data?.settings.stickyScroll !== "false");
 const wordWrap = computed(() => store.data?.settings.wordWrap === "true");
 const theme = monacoThemeName(currentDocumentTheme());
@@ -142,7 +148,13 @@ defineExpose({ layout, confirmUnsaved: fileEditor.confirmFiles, dirtyFiles: file
         </div>
       </header>
       <div class="editor-main">
-        <MarkdownSourceSwitch v-if="markdownFile" v-model="markdownMode" />
+        <MediaPreview
+          v-if="previewKind"
+          :kind="previewKind"
+          :src="file.content"
+          :name="file.path"
+        />
+        <MarkdownSourceSwitch v-else-if="markdownFile" v-model="markdownMode" />
         <div v-motion="'dropdown'" v-if="pendingChunks && markdownMode !== 'preview'" class="chat-editor-overlay-widget">
           <UiButton
             class="diff-file-action diff-file-action-keep"
@@ -161,11 +173,12 @@ defineExpose({ layout, confirmUnsaved: fileEditor.confirmFiles, dirtyFiles: file
           >{{ t('diff.revert') }}</UiButton>
         </div>
         <MarkdownPreview
-          v-if="markdownFile && markdownMode === 'preview' && file"
+          v-if="!previewKind && markdownFile && markdownMode === 'preview' && file"
           :content="file.content"
           :path="file.path"
         />
         <EditorWithDiff
+          v-if="!previewKind"
           v-show="!markdownFile || markdownMode !== 'preview'"
           ref="editor"
           :file-path="file.path"

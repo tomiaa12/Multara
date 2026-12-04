@@ -78,6 +78,14 @@ describe("splitGenUi", () => {
     const segment = splitGenUi(fence('{"type":')).segments[0];
     expect(segment.kind === "ui" && segment.specs).toBeNull();
   });
+
+  it("renders a table whose closing braces were dropped", () => {
+    const raw = '{"type":"table","title":"环境","props":{"columns":[{"key":"env","label":"环境"}],"rows":[{"env":"生产"}]}}';
+    const broken = raw.slice(0, -1);
+    const segment = splitGenUi(fence(broken)).segments[0];
+    expect(segment.kind === "ui" && segment.specs?.[0]?.type).toBe("table");
+    expect(segment.kind === "ui" && segment.specs?.[0]?.title).toBe("环境");
+  });
 });
 
 describe("parseSpecs", () => {
