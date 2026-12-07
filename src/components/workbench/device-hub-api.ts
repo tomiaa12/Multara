@@ -25,9 +25,9 @@ export interface DeviceForeground {
 
 const AX_LIMIT = 500;
 
-async function hubBase() {
-  const local = await deviceHubBase();
-  if (isWebClient()) return `${location.origin}/__multara/device-hub`;
+async function hubBase(host?: string) {
+  const local = await deviceHubBase(host || null);
+  if (isWebClient() && !host) return `${location.origin}/__multara/device-hub`;
   return local.replace(/\/$/, "");
 }
 
@@ -99,8 +99,8 @@ function flattenAndroid(payload: unknown): DeviceAxElement[] {
   });
 }
 
-async function hubUrl(platform: "ios" | "android", path: string, query?: Record<string, string>) {
-  const base = await hubBase();
+async function hubUrl(platform: "ios" | "android", path: string, query?: Record<string, string>, host?: string) {
+  const base = await hubBase(host);
   const vendor = platform === "ios" ? "serve-sim" : "serve-emu";
   const search = query ? `?${new URLSearchParams(query)}` : "";
   return `${base}/vendor/${vendor}${path}${search}`;
@@ -115,18 +115,18 @@ function extractPng(bytes: Uint8Array) {
   return bytes;
 }
 
-export async function captureHubScreenshot(platform: "ios" | "android", hubId: string) {
-  const url = await hubUrl(platform, "/api/screenshot", { device: hubId });
+export async function captureHubScreenshot(platform: "ios" | "android", hubId: string, host?: string) {
+  const url = await hubUrl(platform, "/api/screenshot", { device: hubId }, host);
   const response = await fetch(url, { method: "POST" });
   if (!response.ok) throw new Error(String(response.status));
   const png = extractPng(new Uint8Array(await response.arrayBuffer()));
   return new Blob([png], { type: "image/png" });
 }
 
-export async function fetchDeviceAxTree(platform: "ios" | "android", hubId: string, signal?: AbortSignal) {
+export async function fetchDeviceAxTree(platform: "ios" | "android", hubId: string, signal?: AbortSignal, host?: string) {
   const url = platform === "ios"
-    ? await hubUrl(platform, `/helper/${encodeURIComponent(hubId)}/ax`)
-    : await hubUrl(platform, "/api/accessibility", { device: hubId });
+    ? await hubUrl(platform, `/helper/${encodeURIComponent(hubId)}/ax`, undefined, host)
+    : await hubUrl(platform, "/api/accessibility", { device: hubId }, host);
   const response = await fetch(url, { cache: "no-store", signal });
   if (!response.ok) throw new Error(String(response.status));
   const payload: unknown = await response.json();
@@ -160,8 +160,9 @@ function toEntry(raw: unknown): DeviceEventLogEntry | null {
 export async function subscribeDeviceEventLog(
   hubId: string,
   onEvents: (entries: DeviceEventLogEntry[], reset: boolean) => void,
+  host?: string,
 ) {
-  const url = await hubUrl("ios", "/api/event-log/events", { device: hubId, limit: "100" });
+  const url = await hubUrl("ios", "/api/event-log/events", { device: hubId, limit: "100" }, host);
   return openEvents(url, (data) => {
     if (!isRecord(data)) return;
     if (Array.isArray(data.events)) {
@@ -173,8 +174,8 @@ export async function subscribeDeviceEventLog(
   });
 }
 
-export async function subscribeDeviceForeground(hubId: string, onChange: (app: DeviceForeground | null) => void) {
-  const url = await hubUrl("ios", "/appstate", { device: hubId });
+export async function subscribeDeviceForeground(hubId: string, onChange: (app: DeviceForeground | null) => void, host?: string) {
+  const url = await hubUrl("ios", "/appstate", { device: hubId }, host);
   return openEvents(url, (data) => {
     if (!isRecord(data)) return;
     if (data.bundleId === null || data.bundleId === "") {

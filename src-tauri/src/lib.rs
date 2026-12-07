@@ -474,6 +474,7 @@ pub fn run() {
             device::device_ui,
             device::device_action,
             device_hub::device_hub_base,
+            device_hub::device_hub_forget,
             device_hub::device_hub_http,
             terminal_profiles,
             terminal_free_port,

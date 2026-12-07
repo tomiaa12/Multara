@@ -2,6 +2,7 @@
 //! iOS 走 serve-sim，Android 走 serve-emu（scrcpy + ffmpeg），浏览器再走 WebRTC。
 //! 本机代理加上 hub 的令牌，页面只访问 127.0.0.1。
 
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -44,13 +45,23 @@ fn state() -> &'static Mutex<HubState> {
 }
 
 #[tauri::command]
-pub async fn device_hub_base() -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let running = ensure_hub()?;
+pub async fn device_hub_base(host: Option<String>) -> Result<String, String> {
+    let host = host.filter(|value| !value.is_empty());
+    tauri::async_runtime::spawn_blocking(move || {
+        let running = match host {
+            Some(alias) => ensure_remote_hub(&alias)?,
+            None => ensure_hub()?,
+        };
         Ok(format!("http://{running}"))
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn device_hub_forget(host: String) -> Result<(), String> {
+    forget_remote_hub(&host);
+    Ok(())
 }
 
 #[derive(serde::Serialize)]
@@ -134,6 +145,114 @@ pub fn write_proxy<W: Write>(
         (running.hub, running.token.clone())
     };
     forward(client, &upstream, &token, method, path_and_query, content_type, body)
+}
+
+fn remote_hubs() -> &'static Mutex<HashMap<String, RunningHub>> {
+    static REMOTE: OnceLock<Mutex<HashMap<String, RunningHub>>> = OnceLock::new();
+    REMOTE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn forget_remote_hub(alias: &str) {
+    let Some(mut running) = remote_hubs()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .remove(alias)
+    else {
+        return;
+    };
+    let _ = running.child.kill();
+}
+
+fn ensure_remote_hub(alias: &str) -> Result<SocketAddr, String> {
+    let target = crate::device::ssh_target(alias)?;
+    let mut guard = remote_hubs().lock().map_err(|error| error.to_string())?;
+    if let Some(running) = guard.get_mut(alias) {
+        if running.child.try_wait().ok().flatten().is_none() {
+            return Ok(running.proxy);
+        }
+    }
+    guard.remove(alias);
+    let running = start_remote_hub(&target)?;
+    let proxy = running.proxy;
+    guard.insert(alias.to_string(), running);
+    Ok(proxy)
+}
+
+fn start_remote_hub(target: &str) -> Result<RunningHub, String> {
+    let forward_listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
+    let port = forward_listener.local_addr().map_err(|error| error.to_string())?.port();
+    drop(forward_listener);
+    let script = format!(
+        r#"set -e
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+command -v node >/dev/null 2>&1 || {{ echo device.noNode >&2; exit 1; }}
+command -v npm >/dev/null 2>&1 || {{ echo device.noNode >&2; exit 1; }}
+PREFIX="$HOME/.multara/device-hub/{HUB_VERSION}"
+ENTRY="$PREFIX/node_modules/expo-device-hub/dist/server/cli.mjs"
+if [ ! -f "$ENTRY" ]; then
+  mkdir -p "$PREFIX"
+  npm install --prefix "$PREFIX" --no-fund --no-audit "{HUB_PACKAGE}@{HUB_VERSION}"
+fi
+mkdir -p "$HOME/.multara/device-hub-state"
+export EXPO_DEVICE_HUB_STATE_DIR="$HOME/.multara/device-hub-state"
+exec node "$ENTRY" --port {port} --host 127.0.0.1 --require-token --hide-sidebar --hide-boot-device
+"#
+    );
+    let mut child = Command::new("ssh")
+        .args([
+            "-T",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=12",
+            "-o",
+            "ExitOnForwardFailure=yes",
+            "-L",
+            &format!("127.0.0.1:{port}:127.0.0.1:{port}"),
+            target,
+            "bash",
+            "-lc",
+            &script,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let (tx, rx) = mpsc::channel();
+    let log = std::sync::Arc::new(Mutex::new(String::new()));
+    if let Some(stdout) = stdout {
+        watch_output(stdout, tx.clone(), log.clone());
+    }
+    if let Some(stderr) = stderr {
+        watch_output(stderr, tx, log.clone());
+    }
+    let started = Instant::now();
+    let token = loop {
+        if started.elapsed() > Duration::from_secs(180) {
+            let _ = child.kill();
+            return Err(format!("device.hubStart\n{}", tail(&log.lock().unwrap_or_else(|e| e.into_inner()))));
+        }
+        if child.try_wait().ok().flatten().is_some() {
+            return Err(format!("device.hubStart\n{}", tail(&log.lock().unwrap_or_else(|e| e.into_inner()))));
+        }
+        match rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(token) => break token,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(format!("device.hubStart\n{}", tail(&log.lock().unwrap_or_else(|e| e.into_inner()))));
+            }
+        }
+    };
+    let hub = SocketAddr::from(([127, 0, 0, 1], port));
+    wait_ready(hub, &token, &mut child, &log)?;
+    let proxy_listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
+    let proxy = proxy_listener.local_addr().map_err(|error| error.to_string())?;
+    let token_for_proxy = token.clone();
+    std::thread::spawn(move || serve_proxy(proxy_listener, hub, token_for_proxy));
+    Ok(RunningHub { child, token, hub, proxy })
 }
 
 fn ensure_hub() -> Result<SocketAddr, String> {

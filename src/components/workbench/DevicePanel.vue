@@ -9,6 +9,7 @@ import {
   devicePower,
   deviceUi,
   listDeviceHosts,
+  deviceHubForget,
   listHostDevices,
   removeDeviceHost,
   writeUserFile,
@@ -18,6 +19,7 @@ import {
 import { inTauri } from "../../services/runtime-env";
 import UiButton from "../ui/UiButton.vue";
 import UiInput from "../ui/UiInput.vue";
+import UiModal from "../ui/UiModal.vue";
 import { captureHubScreenshot, fetchDeviceAxTree, type DeviceAxElement } from "./device-hub-api";
 import { hubStreamAvailable, sendDeviceButton, sendDeviceTouch, sendServeSim, startHubStream, stopHubStream, transportId } from "./device-hub-stream";
 import { mountDevicePhone, type DevicePhoneView } from "./device-phone";
@@ -47,6 +49,8 @@ const emit = defineEmits<{
 }>();
 
 const hosts = ref<DeviceSshHost[]>([]);
+const hostDialog = ref(false);
+const hostName = ref("");
 const hostTarget = ref("");
 const devices = ref<HostDevice[]>([]);
 const notes = ref<string[]>([]);
@@ -129,11 +133,19 @@ function noteGroup(note: string): "ios" | "android" | null {
   return null;
 }
 
+function openHostDialog() {
+  hostName.value = "";
+  hostTarget.value = "";
+  hostDialog.value = true;
+}
+
 async function addHost() {
   const target = hostTarget.value.trim();
   if (!target) return;
   try {
-    await addDeviceHost(target);
+    await addDeviceHost(target, hostName.value.trim());
+    hostDialog.value = false;
+    hostName.value = "";
     hostTarget.value = "";
     status.value = "";
     await refresh();
@@ -144,6 +156,7 @@ async function addHost() {
 
 async function deleteHost(alias: string) {
   await removeDeviceHost(alias);
+  await deviceHubForget(alias).catch(() => undefined);
   await refresh();
 }
 
@@ -324,7 +337,7 @@ async function saveShot() {
   const hubId = device ? transportId(device) : null;
   if (!device || !hubId) return;
   try {
-    const blob = await captureHubScreenshot(device.platform, hubId);
+    const blob = await captureHubScreenshot(device.platform, hubId, device.host);
     const name = `${device.name.replace(/[^\w.-]+/g, "-")}.png`;
     if (!inTauri()) {
       const url = URL.createObjectURL(blob);
@@ -631,7 +644,7 @@ async function pullAx() {
   const controller = new AbortController();
   axAbort = controller;
   try {
-    const elements = await fetchDeviceAxTree(device.platform, hubId, controller.signal);
+    const elements = await fetchDeviceAxTree(device.platform, hubId, controller.signal, device.host);
     if (axOverlay.value && axAbort === controller) axElements.value = elements;
   } catch {
     /* 一次失败留着上一帧的框，下次再换。 */
@@ -899,6 +912,39 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <div v-else class="device-catalog-body">
+      <section class="device-catalog-group device-sources">
+        <h3>
+          {{ t("device.sources") }}
+          <UiButton type="button" size="small" variant="outline" @click="openHostDialog">{{ t("device.addSource") }}</UiButton>
+        </h3>
+        <div class="device-host-row">
+          <strong>{{ t("device.thisMachine") }}</strong>
+        </div>
+        <div v-for="host in hosts" :key="host.alias" class="device-host-row">
+          <strong>{{ host.label || host.alias }}</strong>
+          <small>{{ host.target }}</small>
+          <button type="button" @click="deleteHost(host.alias)">{{ t("device.removeHost") }}</button>
+        </div>
+        <UiModal v-if="hostDialog" @close="hostDialog = false">
+          <form class="modal domain-modal" @submit.prevent="addHost">
+            <header class="modal-heading">
+              <h2>{{ t("device.addSshTitle") }}</h2>
+            </header>
+            <div class="modal-body">
+              <label>{{ t("device.sourceName") }}
+                <UiInput v-model="hostName" :placeholder="t('device.sourceNamePlaceholder')" :aria-label="t('device.sourceName')" />
+              </label>
+              <label>{{ t("device.sshTargetLabel") }}
+                <UiInput v-model="hostTarget" :placeholder="t('device.hostPlaceholder')" :aria-label="t('device.sshTargetLabel')" />
+              </label>
+            </div>
+            <footer class="modal-actions">
+              <UiButton type="button" @click="hostDialog = false">{{ t("common.cancel") }}</UiButton>
+              <UiButton type="submit" variant="primary" :disabled="!hostTarget.trim()">{{ t("device.addHost") }}</UiButton>
+            </footer>
+          </form>
+        </UiModal>
+      </section>
       <DeviceIcon v-if="!catalog.length" name="phone" :size="24" />
       <p v-if="!catalog.length" class="device-empty">{{ t("device.empty") }}</p>
       <section v-for="group in catalog" :key="group.id" class="device-catalog-group">
@@ -1095,6 +1141,7 @@ onBeforeUnmount(() => {
       :text-size="textSize"
       :orientation="facing"
       :hub-id="transportId(selected()!) ?? ''"
+      :hub-host="selected()!.host || ''"
       :overlay="axOverlay"
       @update:overlay="axOverlay = $event"
       @close="toolsOpen = false"

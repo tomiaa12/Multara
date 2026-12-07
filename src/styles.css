@@ -7991,6 +7991,9 @@ body.is-dragging-workspace-file * {
   font-size: var(--font-size-sm);
   font-weight: 500;
 }
+.device-sources h3 .ui-button {
+  margin-left: auto;
+}
 .device-catalog-row {
   display: flex;
   align-items: center;
@@ -8145,11 +8148,21 @@ body.is-dragging-workspace-file * {
   flex: none;
   padding: 0 72px 12px 16px;
 }
+.device-sources {
+  margin-bottom: 8px;
+}
 .device-host {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px;
+  padding: 8px 0 0;
+}
+.device-host-row button {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
 }
 .device-host .ui-input {
   min-width: 0;

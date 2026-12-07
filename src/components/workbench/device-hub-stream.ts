@@ -87,15 +87,24 @@ function webCodecs(): boolean {
   return typeof VideoDecoder !== "undefined" && typeof EncodedVideoChunk !== "undefined";
 }
 
+function deviceLocalId(id: string): string {
+  if (!id.startsWith("ssh:")) return id;
+  const slash = id.indexOf("/");
+  return slash >= 0 ? id.slice(slash + 1) : id;
+}
+
 export function transportId(device: HostDevice): string | null {
-  if (device.platform === "ios" && device.id.startsWith("ios:")) return device.id.slice(4);
-  if (device.detail.startsWith("emulator-")) return device.detail;
-  if (device.id.startsWith("android:")) return device.id.slice("android:".length);
+  const id = deviceLocalId(device.id);
+  if (device.platform === "ios" && id.startsWith("ios:")) return id.slice(4);
+  if (id.startsWith("android:")) return id.slice("android:".length);
+  if (id.startsWith("avd:")) {
+    const detail = device.detail.includes(" · ") ? device.detail.slice(device.detail.lastIndexOf(" · ") + 3) : device.detail;
+    return detail.startsWith("emulator-") ? detail : null;
+  }
   return null;
 }
 
 export function hubStreamAvailable(device: HostDevice): boolean {
-  if (device.host) return false;
   return transportId(device) !== null;
 }
 
@@ -135,9 +144,9 @@ export function stopHubStream() {
   active = null;
 }
 
-async function hubBase() {
-  const local = await deviceHubBase();
-  if (isWebClient()) return `${location.origin}/__multara/device-hub`;
+async function hubBase(host?: string) {
+  const local = await deviceHubBase(host || null);
+  if (isWebClient() && !host) return `${location.origin}/__multara/device-hub`;
   return local.replace(/\/$/, "");
 }
 
@@ -150,7 +159,7 @@ export async function startHubStream(
   if (!hubStreamAvailable(device) || device.state !== "booted") return false;
   const id = transportId(device);
   if (!id) return false;
-  const base = await hubBase();
+  const base = await hubBase(device.host);
   const session = createSession(device.platform, id, base, canvas, hooks);
   active = { id: device.id, stop: session.stop };
   session.start();

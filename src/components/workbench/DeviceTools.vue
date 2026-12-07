@@ -21,6 +21,7 @@ const props = defineProps<{
   textSize: "small" | "default" | "large" | "extra-large";
   orientation: string;
   hubId: string;
+  hubHost?: string;
   overlay: boolean;
 }>();
 
@@ -112,7 +113,7 @@ const orientationOptions = computed(() => orientations.map((item) => ({ value: i
 const cityOptions = computed(() => cities.map((city, index) => ({ value: String(index), label: t(`device.tools.city.${city.key}`) })));
 const permissionOptions = computed(() => permissions.value.map((item) => ({ value: item, label: t(`device.perm.${item}`) })));
 
-watch(() => [props.hubId, ios.value] as const, () => {
+watch(() => [props.hubId, props.hubHost, ios.value] as const, () => {
   stopForeground();
   foreground.value = null;
   if (!ios.value || !props.hubId) return;
@@ -120,7 +121,7 @@ watch(() => [props.hubId, ios.value] as const, () => {
   stopForeground = () => { closed = true; };
   void subscribeDeviceForeground(props.hubId, (app) => {
     if (!closed) foreground.value = app;
-  }).then((stop) => {
+  }, props.hubHost).then((stop) => {
     if (closed) stop();
     else stopForeground = stop;
   });
@@ -136,7 +137,7 @@ watch(logOpen, (open) => {
     if (closed) return;
     const merged = reset ? incoming : [...events.value, ...incoming];
     events.value = merged.length > 100 ? merged.slice(-100) : merged;
-  }).then((stop) => {
+  }, props.hubHost).then((stop) => {
     if (closed) stop();
     else stopLog = stop;
   });

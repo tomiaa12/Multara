@@ -1769,6 +1769,7 @@ export interface HostDevice {
 export interface DeviceSshHost {
   alias: string;
   target: string;
+  label?: string;
 }
 
 export async function listDeviceHosts(): Promise<DeviceSshHost[]> {
@@ -1776,8 +1777,8 @@ export async function listDeviceHosts(): Promise<DeviceSshHost[]> {
   return invoke("list_device_hosts");
 }
 
-export async function addDeviceHost(target: string): Promise<DeviceSshHost> {
-  return invoke("add_device_host", { target });
+export async function addDeviceHost(target: string, label?: string): Promise<DeviceSshHost> {
+  return invoke("add_device_host", { target, label: label || null });
 }
 
 export async function removeDeviceHost(alias: string): Promise<void> {
@@ -1801,8 +1802,12 @@ export async function writeUserFile(path: string, bytes: Uint8Array): Promise<vo
   await invoke("write_user_file", { path, bytesBase64: bytesToBase64(bytes) });
 }
 
-export async function deviceHubBase(): Promise<string> {
-  return invoke("device_hub_base");
+export async function deviceHubBase(host?: string | null): Promise<string> {
+  return invoke("device_hub_base", { host: host || null });
+}
+
+export async function deviceHubForget(host: string): Promise<void> {
+  await invoke("device_hub_forget", { host });
 }
 
 export async function deviceHubHttp(method: string, path: string, body?: string): Promise<{ status: number; body: string }> {

@@ -767,6 +767,8 @@ fn with_host<T>(host: Option<String>, body: impl FnOnce() -> T) -> T {
 pub struct SshHost {
     pub alias: String,
     pub target: String,
+    #[serde(default)]
+    pub label: String,
 }
 
 fn hosts_file() -> PathBuf {
@@ -784,6 +786,14 @@ fn hosts_file() -> PathBuf {
     dir.join("device-hosts.json")
 }
 
+pub fn ssh_target(alias: &str) -> Result<String, String> {
+    load_hosts()
+        .into_iter()
+        .find(|host| host.alias == alias)
+        .map(|host| host.target)
+        .ok_or_else(|| "device.sshMissing".into())
+}
+
 pub fn load_hosts() -> Vec<SshHost> {
     let Ok(text) = fs::read_to_string(hosts_file()) else {
         return Vec::new();
@@ -791,7 +801,7 @@ pub fn load_hosts() -> Vec<SshHost> {
     serde_json::from_str(&text).unwrap_or_default()
 }
 
-pub fn add_host(target: &str) -> Result<SshHost, String> {
+pub fn add_host(target: &str, label: &str) -> Result<SshHost, String> {
     let target = target.trim();
     if !safe_ssh_target(target) {
         return Err("device.sshTarget".into());
@@ -812,6 +822,7 @@ pub fn add_host(target: &str) -> Result<SshHost, String> {
     let host = SshHost {
         alias,
         target: target.to_string(),
+        label: label.trim().chars().take(64).collect(),
     };
     hosts.push(host.clone());
     save_hosts(&hosts)?;
@@ -1258,8 +1269,8 @@ pub fn list_device_hosts() -> Vec<SshHost> {
 }
 
 #[tauri::command]
-pub fn add_device_host(target: String) -> Result<SshHost, String> {
-    add_host(&target)
+pub fn add_device_host(target: String, label: Option<String>) -> Result<SshHost, String> {
+    add_host(&target, label.as_deref().unwrap_or(""))
 }
 
 #[tauri::command]
