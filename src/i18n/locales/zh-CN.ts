@@ -1256,6 +1256,8 @@ const catalog: MessageCatalog = {
   "workspace.configureBranch": "配置分支名生成规则",
   "workspace.useCurrentDir": "直接使用当前目录",
   "workspace.alreadyHint": "此项已添加，请删除该项",
+  "workspace.worktreeTaken": "与现有 worktree「{name}」同名，无法迁出",
+  "workspace.worktreeTakenCount": "其中 {count} 个与现有 worktree 同名，无法迁出",
   "workspace.generatingBranch": "正在让智能体生成分支名…",
   "workspace.filledBranch": "已填入 {name}",
   "workspace.mode.worktree": "Worktree",

@@ -390,7 +390,7 @@ async function saveProject() {
       error.value = t("workspace.needBranchName", { name: problem.name ?? "" });
       return;
     }
-    const requests = buildWorkspaceRequests(draftWorkspaces.value, []);
+    const requests = buildWorkspaceRequests(draftWorkspaces.value);
     const project = await store.createProject(projectName.value, "");
     if (!project) return;
     assignDraftTags(project.id);

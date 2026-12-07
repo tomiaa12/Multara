@@ -11,8 +11,8 @@ import {
 } from "../workbench/workspace-mode";
 import { matchPreferredBranch } from "../../views/dashboard/folder-cleanup";
 import {
+  checkoutBlocked,
   createPickerItem,
-  isAlreadyBoundPath,
   normalizeBindPath,
   type BoundWorkspace,
   type GitMode,
@@ -64,8 +64,8 @@ const gitModes: Array<{ id: GitMode; label: string }> = [
   { id: "current", label: t("workspace.gitMode.current") },
 ];
 
-function isAlreadyBound(path: string) {
-  return isAlreadyBoundPath(path, props.bound);
+function isCheckoutBlocked(item: PickerItem) {
+  return checkoutBlocked(item, props.bound, items.value);
 }
 
 function preferredBranchFor(path: string) {
@@ -92,6 +92,7 @@ async function addPaths(sourcePaths: string[]) {
       props.requirementName,
       props.knownBranches,
       props.branchPrefix,
+      props.bound,
     );
     const preferred = preferredBranchFor(candidate.path);
     const branch = matchPreferredBranch(candidate.branches, preferred);
@@ -248,19 +249,17 @@ defineExpose({ picking });
         v-for="(item, index) in items"
         :key="item.path"
         class="workspace-pick-item"
-        :class="{ 'is-added': isAlreadyBound(item.path) }"
+        :class="{ 'is-added': isCheckoutBlocked(item) }"
       >
         <div class="workspace-pick-top">
           <div class="workspace-pick-copy">
             <div class="workspace-pick-name">
               <strong>{{ item.name }}</strong>
               <span class="tag" :class="{ git: item.kind === 'git' }">{{ item.kind === "git" ? t("workspace.kind.git") : t("workspace.kind.folder") }}</span>
-              <span v-if="isAlreadyBound(item.path)" class="tag is-added">{{ t("workspace.alreadyAdded") }}</span>
             </div>
             <UiPathText :path="item.path" tag="small" />
           </div>
-          <p v-if="isAlreadyBound(item.path)" class="workspace-pick-hint is-added">{{ t("workspace.alreadyHint") }}</p>
-          <label v-else-if="item.kind === 'git'" class="workspace-pick-field is-mode">
+          <label v-if="item.kind === 'git'" class="workspace-pick-field is-mode">
             <UiSelect
               :model-value="item.gitMode"
               :options="gitModes.map((mode) => ({ value: mode.id, label: mode.label }))"
@@ -268,17 +267,18 @@ defineExpose({ picking });
             />
           </label>
           <p v-else class="workspace-pick-hint">{{ t("workspace.useCurrentDir") }}</p>
+          <p v-if="isCheckoutBlocked(item)" class="workspace-pick-hint is-added">{{ t("workspace.worktreeTaken", { name: item.checkoutName.trim() || item.name }) }}</p>
           <UiButton
             class="icon-button"
             type="button"
             size="icon"
-            :tip="isAlreadyBound(item.path) ? t('workspace.removeItem') : t('common.delete')"
+            :tip="t('common.delete')"
             @click="removeItem(item.path)"
           >
             <Trash2 :size="15" />
           </UiButton>
         </div>
-        <div v-if="!isAlreadyBound(item.path) && item.kind === 'git' && item.gitMode === 'worktree-new'" class="workspace-pick-opts">
+        <div v-if="item.kind === 'git' && item.gitMode === 'worktree-new'" class="workspace-pick-opts">
           <label class="workspace-pick-field">
             <span>{{ t("workspace.baseBranch") }}</span>
             <UiSelect
@@ -326,7 +326,7 @@ defineExpose({ picking });
             <option v-for="branch in knownBranches" :key="branch" :value="branch" />
           </datalist>
         </div>
-        <div v-else-if="!isAlreadyBound(item.path) && item.kind === 'git' && item.gitMode === 'worktree-existing'" class="workspace-pick-opts">
+        <div v-else-if="item.kind === 'git' && item.gitMode === 'worktree-existing'" class="workspace-pick-opts">
           <label class="workspace-pick-field">
             <span>{{ t("workspace.existingBranch") }}</span>
             <UiSelect

@@ -13,27 +13,49 @@ export type PickerItem = WorkspaceCandidate & {
   checkoutName: string;
 };
 
-export type BoundWorkspace = { path: string; git: boolean };
+export type BoundWorkspace = {
+  sourcePath: string;
+  workPath: string;
+  branch: string;
+  git: boolean;
+};
 
 export function normalizeBindPath(path: string) {
   return path.replace(/^\\\\\?\\/i, "").replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
-}
-
-export function isAlreadyBoundPath(path: string, bound: BoundWorkspace[]) {
-  const normalized = normalizeBindPath(path);
-  return bound.some((item) => {
-    if (normalized === item.path) return true;
-    return item.git && normalized.startsWith(`${item.path}/`);
-  });
 }
 
 export function boundWorkspacesOf(workspaces: Workspace[], projectId: string): BoundWorkspace[] {
   return workspaces
     .filter((workspace) => workspace.projectId === projectId)
     .map((workspace) => ({
-      path: normalizeBindPath(workspace.sourcePath),
+      sourcePath: normalizeBindPath(workspace.sourcePath),
+      workPath: normalizeBindPath(workspace.workPath),
+      branch: workspace.branch?.trim() ?? "",
       git: workspace.kind === "git",
     }));
+}
+
+function sameRepo(path: string, bound: BoundWorkspace) {
+  return normalizeBindPath(path) === bound.sourcePath;
+}
+
+/** 同一仓库里已经占着的检出分支。Git 不能把同一分支再迁进另一个 worktree。 */
+export function takenCheckoutNames(sourcePath: string, bound: BoundWorkspace[]) {
+  const names = new Set<string>();
+  for (const item of bound) {
+    if (!item.git || !item.branch || !sameRepo(sourcePath, item)) continue;
+    names.add(item.branch);
+  }
+  return names;
+}
+
+function unusedBranchName(base: string, blocked: Set<string>) {
+  if (!blocked.has(base)) return base;
+  for (let index = 2; index < 100; index += 1) {
+    const next = `${base}-${index}`;
+    if (!blocked.has(next)) return next;
+  }
+  return `${base}-${blocked.size + 2}`;
 }
 
 export function knownBranchesOf(workspaces: Workspace[], projectId: string) {
@@ -45,44 +67,64 @@ export function createPickerItem(
   requirementName: string,
   knownBranches: string[],
   branchPrefix: string,
+  bound: BoundWorkspace[] = [],
 ): PickerItem {
   const name = requirementName.trim() || candidate.name;
+  const blocked = takenCheckoutNames(candidate.path, bound);
+  for (const branch of candidate.branches) blocked.add(branch);
   return {
     ...candidate,
     gitMode: "worktree-new",
     baseRef: candidate.currentBranch ?? candidate.branches[0] ?? "HEAD",
     checkoutName:
       candidate.kind === "git"
-        ? defaultNewBranchName(name, knownBranches, branchPrefix)
+        ? unusedBranchName(defaultNewBranchName(name, knownBranches, branchPrefix), blocked)
         : "",
   };
+}
+
+/** 迁出会失败的情况：新分支已存在，或该分支已经在这个仓库的 worktree 里。 */
+export function checkoutBlocked(item: PickerItem, bound: BoundWorkspace[], siblings: PickerItem[] = []) {
+  const name = item.checkoutName.trim();
+  const path = normalizeBindPath(item.path);
+  if (item.kind !== "git" || item.gitMode === "current") {
+    if (bound.some((workspace) => workspace.workPath === path)) return true;
+    return siblings.some(
+      (other) =>
+        other !== item &&
+        (other.kind !== "git" || other.gitMode === "current") &&
+        normalizeBindPath(other.path) === path,
+    );
+  }
+  if (!name) return false;
+  if (item.gitMode === "worktree-new" && item.branches.includes(name)) return true;
+  if (takenCheckoutNames(item.path, bound).has(name)) return true;
+  return siblings.some(
+    (other) =>
+      other !== item &&
+      other.kind === "git" &&
+      other.gitMode !== "current" &&
+      normalizeBindPath(other.path) === path &&
+      other.checkoutName.trim() === name,
+  );
 }
 
 export function validatePicker(
   items: PickerItem[],
   bound: BoundWorkspace[],
-): { code: "already" | "branch" | "empty"; name?: string } | null {
-  const already = items.filter((item) => isAlreadyBoundPath(item.path, bound));
-  if (already.length) return { code: "already" };
+): { code: "checkout" | "branch" | "empty"; name?: string } | null {
+  const blocked = items.find((item) => checkoutBlocked(item, bound, items));
+  if (blocked) return { code: "checkout", name: blocked.checkoutName.trim() || blocked.name };
   const missingName = items.find(
-    (item) =>
-      !isAlreadyBoundPath(item.path, bound) &&
-      item.kind === "git" &&
-      item.gitMode === "worktree-new" &&
-      !item.checkoutName.trim(),
+    (item) => item.kind === "git" && item.gitMode === "worktree-new" && !item.checkoutName.trim(),
   );
   if (missingName) return { code: "branch", name: missingName.name };
-  if (!items.some((item) => !isAlreadyBoundPath(item.path, bound))) return { code: "empty" };
+  if (!items.length) return { code: "empty" };
   return null;
 }
 
-export function buildWorkspaceRequests(
-  items: PickerItem[],
-  bound: BoundWorkspace[],
-): WorkspaceAddRequest[] {
-  return items
-    .filter((item) => !isAlreadyBoundPath(item.path, bound))
-    .map((item) => ({
+export function buildWorkspaceRequests(items: PickerItem[]): WorkspaceAddRequest[] {
+  return items.map((item) => ({
       name: item.name,
       path: item.path,
       mode:

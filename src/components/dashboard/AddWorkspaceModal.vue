@@ -7,7 +7,7 @@ import WorkspacePickerFields from "./WorkspacePickerFields.vue";
 import {
   boundWorkspacesOf,
   buildWorkspaceRequests,
-  isAlreadyBoundPath,
+  checkoutBlocked,
   knownBranchesOf,
   validatePicker,
   type PickerItem,
@@ -42,13 +42,13 @@ const requirementName = computed(
   () => store.data?.projects.find((project) => project.id === props.projectId)?.name?.trim() ?? "",
 );
 const branchPrefix = computed(() => store.data?.settings.branchPrefix || "feat");
-const alreadyAddedCount = computed(
-  () => items.value.filter((item) => isAlreadyBoundPath(item.path, bound.value)).length,
+const blockedCount = computed(
+  () => items.value.filter((item) => checkoutBlocked(item, bound.value, items.value)).length,
 );
 const canSubmit = computed(
   () =>
     items.value.length > 0 &&
-    alreadyAddedCount.value === 0 &&
+    blockedCount.value === 0 &&
     !busy.value &&
     !picker.value?.picking,
 );
@@ -61,15 +61,15 @@ function openBranchSettings() {
 function submit() {
   if (!canSubmit.value) return;
   const problem = validatePicker(items.value, bound.value);
-  if (problem?.code === "already") {
-    error.value = t("workspace.removeAddedFirst");
+  if (problem?.code === "checkout") {
+    error.value = t("workspace.worktreeTaken", { name: problem.name ?? "" });
     return;
   }
   if (problem?.code === "branch") {
     error.value = t("workspace.needBranchName", { name: problem.name ?? "" });
     return;
   }
-  const requests = buildWorkspaceRequests(items.value, bound.value);
+  const requests = buildWorkspaceRequests(items.value);
   if (!requests.length) return;
   store.queueAddWorkspaces(props.projectId, requests);
   emit("added");
@@ -82,7 +82,7 @@ function submit() {
       <header class="modal-heading workspace-picker-head">
         <div>
           <h2>{{ t("workspace.addTitle") }}</h2>
-          <p v-if="alreadyAddedCount">{{ t("workspace.alreadyCount", { count: alreadyAddedCount }) }}</p>
+          <p v-if="blockedCount">{{ t("workspace.worktreeTakenCount", { count: blockedCount }) }}</p>
           <p v-else-if="items.length">{{ t("workspace.addedCount", { count: items.length }) }}</p>
           <p v-else>{{ t("workspace.addHint") }}</p>
         </div>

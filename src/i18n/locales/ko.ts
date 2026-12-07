@@ -1256,6 +1256,8 @@ const catalog: MessageCatalog = {
   "workspace.configureBranch": "브랜치 이름 규칙 설정",
   "workspace.useCurrentDir": "현재 디렉터리 사용",
   "workspace.alreadyHint": "이미 추가됨 — 이 항목을 삭제하세요",
+  "workspace.worktreeTaken": "기존 worktree 「{name}」과 이름이 같아 체크아웃할 수 없습니다",
+  "workspace.worktreeTakenCount": "{count}개는 기존 worktree와 이름이 같아 체크아웃할 수 없습니다",
   "workspace.generatingBranch": "에이전트에게 브랜치 이름을 생성 중…",
   "workspace.filledBranch": "{name} 입력됨",
   "workspace.mode.worktree": "Worktree",

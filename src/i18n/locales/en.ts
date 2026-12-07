@@ -1256,6 +1256,8 @@ Who is this for? Any constraints?
   "workspace.configureBranch": "Configure branch naming",
   "workspace.useCurrentDir": "Use the current directory",
   "workspace.alreadyHint": "Already added — remove this item",
+  "workspace.worktreeTaken": "Worktree “{name}” already exists, so this checkout cannot be created",
+  "workspace.worktreeTakenCount": "{count} match an existing worktree and cannot be checked out",
   "workspace.generatingBranch": "Asking the agent for a branch name…",
   "workspace.filledBranch": "Filled {name}",
   "workspace.mode.worktree": "Worktree",

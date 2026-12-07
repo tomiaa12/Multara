@@ -1256,6 +1256,8 @@ const catalog: MessageCatalog = {
   "workspace.configureBranch": "ブランチ名ルールを設定",
   "workspace.useCurrentDir": "現在のディレクトリを使用",
   "workspace.alreadyHint": "既に追加済み — この項目を削除",
+  "workspace.worktreeTaken": "既存の worktree「{name}」と同名のため、チェックアウトできません",
+  "workspace.worktreeTakenCount": "{count} 件は既存の worktree と同名のため、チェックアウトできません",
   "workspace.generatingBranch": "エージェントにブランチ名を生成させています…",
   "workspace.filledBranch": "{name} を入力しました",
   "workspace.mode.worktree": "Worktree",
