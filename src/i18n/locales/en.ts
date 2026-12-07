@@ -2184,7 +2184,6 @@ Who is this for? Any constraints?
   "device.sourceNamePlaceholder": "Mac mini",
   "device.sshTargetLabel": "SSH target",
   "device.sourceLocal": "Simulators, emulators, and USB devices on this computer",
-  "device.removeHost": "Remove",
   "device.retry": "Retry",
   "device.details": "Details",
   "device.boot": "Start",

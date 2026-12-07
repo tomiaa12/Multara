@@ -2171,7 +2171,6 @@ const catalog: MessageCatalog = {
   "device.sourceNamePlaceholder": "例如 Mac mini",
   "device.sshTargetLabel": "SSH 位址",
   "device.sourceLocal": "本機的 iOS 模擬器、Android 模擬器和 adb 實機",
-  "device.removeHost": "移除",
   "device.retry": "重試",
   "device.details": "詳情",
   "device.iosTouch": "iOS 畫面可以看。要點按，需要這台電腦安裝 idb。",

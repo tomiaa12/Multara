@@ -2184,7 +2184,6 @@ const catalog: MessageCatalog = {
   "device.sourceNamePlaceholder": "예: Mac mini",
   "device.sshTargetLabel": "SSH 주소",
   "device.sourceLocal": "이 컴퓨터의 시뮬레이터, 에뮬레이터, USB 실기기",
-  "device.removeHost": "제거",
   "device.retry": "다시 시도",
   "device.details": "세부 정보",
   "device.boot": "시작",

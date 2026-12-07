@@ -290,6 +290,7 @@ const boardColumns = computed(() => {
     return [...groups.entries()].map(([id, items]) => ({
       id,
       label: id === "none" ? t("common.unassigned") : (agentFor(id)?.name ?? id),
+      status: undefined,
       tasks: items,
     }));
   }
@@ -304,7 +305,7 @@ const boardColumns = computed(() => {
     if (!related.length) put("none", t("tasks.lane.noProject"), task);
     else for (const project of related) put(project.id, project.name, task);
   }
-  return [...groups.entries()].map(([id, bucket]) => ({ id, label: bucket.label, tasks: bucket.tasks }));
+  return [...groups.entries()].map(([id, bucket]) => ({ id, label: bucket.label, status: undefined, tasks: bucket.tasks }));
 });
 const swimlanes = computed(() => {
   const rows = visibleTasks.value;

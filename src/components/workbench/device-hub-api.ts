@@ -120,7 +120,7 @@ export async function captureHubScreenshot(platform: "ios" | "android", hubId: s
   const response = await fetch(url, { method: "POST" });
   if (!response.ok) throw new Error(String(response.status));
   const png = extractPng(new Uint8Array(await response.arrayBuffer()));
-  return new Blob([png], { type: "image/png" });
+  return new Blob([new Uint8Array(png)], { type: "image/png" });
 }
 
 export async function fetchDeviceAxTree(platform: "ios" | "android", hubId: string, signal?: AbortSignal, host?: string) {

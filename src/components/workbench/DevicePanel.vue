@@ -915,7 +915,7 @@ onBeforeUnmount(() => {
       <section class="device-catalog-group device-sources">
         <h3>
           {{ t("device.sources") }}
-          <UiButton type="button" size="small" variant="outline" @click="openHostDialog">{{ t("device.addSource") }}</UiButton>
+          <UiButton type="button" size="small" variant="ghost" @click="openHostDialog">{{ t("device.addSource") }}</UiButton>
         </h3>
         <div class="device-host-row">
           <strong>{{ t("device.thisMachine") }}</strong>
@@ -989,8 +989,8 @@ onBeforeUnmount(() => {
         </div>
       </section>
       <div class="device-catalog-actions">
-        <UiButton variant="outline" size="small" @click="refresh">{{ t("device.refreshDevices") }}</UiButton>
-        <UiButton v-if="stoppable.length" variant="outline" size="small" @click="stopAll">{{ t("device.stopAll") }}</UiButton>
+        <UiButton variant="ghost" size="small" @click="refresh">{{ t("device.refreshDevices") }}</UiButton>
+        <UiButton v-if="stoppable.length" variant="ghost" size="small" @click="stopAll">{{ t("device.stopAll") }}</UiButton>
       </div>
     </div>
   </div>

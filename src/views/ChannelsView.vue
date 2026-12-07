@@ -43,6 +43,9 @@ function toggleGroups(id: string) {
   groupsOpen.value = { ...groupsOpen.value, [id]: open };
   if (open) void loadGroups(id);
 }
+async function loadUsers(id: string) {
+  users[id] = await backend.listChannelAllowedUsers(id);
+}
 async function loadGroups(id: string) {
   groups[id] = await backend.listChannelGroups(id);
 }
