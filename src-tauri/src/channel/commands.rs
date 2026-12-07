@@ -785,7 +785,10 @@ pub fn list_channel_groups(
 ) -> Result<Vec<ChannelGroupView>, String> {
     let db = state.lock_db()?;
     store::import_groups_from_bindings(&db, &id)?;
-    Ok(store::list_groups(&db, &id)?.into_iter().map(group_view).collect())
+    Ok(store::list_groups(&db, &id)?
+        .into_iter()
+        .map(group_view)
+        .collect())
 }
 
 #[tauri::command]
@@ -832,7 +835,12 @@ pub fn set_channel_group_note(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
     let note = note.trim();
-    store::set_group_note(&*state.lock_db()?, &id, &chat_id, (!note.is_empty()).then_some(note))
+    store::set_group_note(
+        &*state.lock_db()?,
+        &id,
+        &chat_id,
+        (!note.is_empty()).then_some(note),
+    )
 }
 
 #[tauri::command]
@@ -843,11 +851,19 @@ pub fn set_channel_group_target(
     target_id: Option<String>,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
-    let target_type = target_type.as_deref().map(str::trim).filter(|value| !value.is_empty());
-    let target_id = target_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    let target_type = target_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let target_id = target_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
     let (kind, target) = match (target_type, target_id) {
         (None, None) => (None, None),
-        (Some(kind), Some(target)) if matches!(kind, "agent" | "squad") => (Some(kind), Some(target)),
+        (Some(kind), Some(target)) if matches!(kind, "agent" | "squad") => {
+            (Some(kind), Some(target))
+        }
         _ => return Err(tr!("还没有为你指定智能体或小队")),
     };
     store::set_group_target(&*state.lock_db()?, &id, &chat_id, kind, target)

@@ -372,7 +372,10 @@ fn remote_command(
                 .map(|item| item.name.clone())
                 .filter(|item| !item.is_empty())
                 .unwrap_or_else(host_name);
-            let avatar = face.as_ref().map(|item| item.avatar.clone()).unwrap_or_default();
+            let avatar = face
+                .as_ref()
+                .map(|item| item.avatar.clone())
+                .unwrap_or_default();
             let revision = face
                 .as_ref()
                 .map(|item| item.revision.clone())

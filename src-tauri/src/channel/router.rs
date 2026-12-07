@@ -72,9 +72,10 @@ fn handle_message(app: &AppHandle, installation: &Installation, mut message: Inb
         let name = if known.is_some() {
             None
         } else {
-            message.chat_name.clone().or_else(|| {
-                super::commands::lookup_group_name(app, installation, &message.chat_id)
-            })
+            message
+                .chat_name
+                .clone()
+                .or_else(|| super::commands::lookup_group_name(app, installation, &message.chat_id))
         };
         if let Ok(db) = app.state::<AppState>().lock_db() {
             let _ = store::touch_group(&db, &installation.id, &message.chat_id, name.as_deref());
@@ -693,24 +694,25 @@ fn ensure_binding(
     } else {
         None
     };
-    let (target_type, target_id) = if let Some(group) = group.as_ref().filter(|item| store::group_has_target(item)) {
-        (
-            group.target_type.as_deref().unwrap_or(""),
-            group.target_id.as_deref().unwrap_or("").trim(),
-        )
-    } else {
-        (
-            user.target_type
-                .as_deref()
-                .filter(|value| matches!(*value, "agent" | "squad"))
-                .ok_or_else(|| tr!("还没有为你指定智能体或小队"))?,
-            user.target_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .ok_or_else(|| tr!("还没有为你指定智能体或小队"))?,
-        )
-    };
+    let (target_type, target_id) =
+        if let Some(group) = group.as_ref().filter(|item| store::group_has_target(item)) {
+            (
+                group.target_type.as_deref().unwrap_or(""),
+                group.target_id.as_deref().unwrap_or("").trim(),
+            )
+        } else {
+            (
+                user.target_type
+                    .as_deref()
+                    .filter(|value| matches!(*value, "agent" | "squad"))
+                    .ok_or_else(|| tr!("还没有为你指定智能体或小队"))?,
+                user.target_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| tr!("还没有为你指定智能体或小队"))?,
+            )
+        };
     let target_name: String = db
         .query_row(
             if target_type == "squad" {

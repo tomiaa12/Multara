@@ -29,7 +29,8 @@ export function showToast(message: string, tone: ToastTone = "info", durationMs 
   const id = ++seq;
   items = [...items, { id, message, tone }];
   notify();
-  window.setTimeout(() => dismissToast(id), durationMs);
+  if (durationMs > 0) window.setTimeout(() => dismissToast(id), durationMs);
+  return id;
 }
 
 export function dismissToast(id: number) {

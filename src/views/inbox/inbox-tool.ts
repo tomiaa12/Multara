@@ -1,3 +1,5 @@
+import { devicePlatformOf } from "../../components/workbench/device-tab-icon";
+
 export const INBOX_TOOLS = ["changes", "files", "browser", "terminal"] as const;
 
 export type InboxToolId = (typeof INBOX_TOOLS)[number];
@@ -16,12 +18,15 @@ export const INBOX_FILES_MIN_WIDTH = 160;
 export const INBOX_FILES_WIDTH = 280;
 export const INBOX_RAIL_WIDTH = 44;
 
-export const INBOX_SURFACES = ["changes", "uncommitted", "browser", "search", "details", "canvas", "requirements"] as const;
+export const INBOX_SURFACES = ["changes", "uncommitted", "browser", "search", "details", "canvas", "requirements", "device"] as const;
 export type InboxSurfaceId = (typeof INBOX_SURFACES)[number];
 
 export type InboxSurfaceTab = {
   key: string;
   kind: InboxSurfaceId;
+  deviceId?: string;
+  deviceName?: string;
+  devicePlatform?: "ios" | "android";
 };
 
 let surfaceSeq = 0;
@@ -32,12 +37,12 @@ export function createInboxSurfaceTab(kind: InboxSurfaceId): InboxSurfaceTab {
 }
 
 export function isInboxSurfaceId(value: string | null): value is InboxSurfaceId {
-  return value === "changes" || value === "uncommitted" || value === "browser" || value === "search" || value === "details" || value === "canvas" || value === "requirements";
+  return value === "changes" || value === "uncommitted" || value === "browser" || value === "search" || value === "details" || value === "canvas" || value === "requirements" || value === "device";
 }
 
 /** 更改/未提交更改/属性/Canvas 只保留一个；浏览器和搜索可重复。 */
 function surfaceIsSingleton(kind: InboxSurfaceId) {
-  return kind === "changes" || kind === "uncommitted" || kind === "details" || kind === "canvas" || kind === "requirements";
+  return kind === "changes" || kind === "uncommitted" || kind === "details" || kind === "canvas" || kind === "requirements" || kind === "device";
 }
 
 export function isInboxToolId(value: string | null): value is InboxToolId {
@@ -84,13 +89,24 @@ export function readInboxFilesWidth(): number {
   return INBOX_FILES_WIDTH;
 }
 
-function parseSurfaceKind(item: unknown): InboxSurfaceId | null {
-  if (typeof item === "string" && isInboxSurfaceId(item)) return item;
-  if (item && typeof item === "object" && "kind" in item) {
-    const kind = (item as { kind?: unknown }).kind;
-    if (typeof kind === "string" && isInboxSurfaceId(kind)) return kind;
+function parseSurface(item: unknown): InboxSurfaceTab | null {
+  if (typeof item === "string" && isInboxSurfaceId(item)) return createInboxSurfaceTab(item);
+  if (!item || typeof item !== "object" || !("kind" in item)) return null;
+  const kind = (item as { kind?: unknown }).kind;
+  if (typeof kind !== "string" || !isInboxSurfaceId(kind)) return null;
+  const tab = createInboxSurfaceTab(kind);
+  const deviceId = (item as { deviceId?: unknown }).deviceId;
+  const deviceName = (item as { deviceName?: unknown }).deviceName;
+  if (kind === "device" && typeof deviceId === "string" && deviceId) {
+    tab.deviceId = deviceId;
+    tab.deviceName = typeof deviceName === "string" ? deviceName : deviceId;
+    const platform = (item as { devicePlatform?: unknown }).devicePlatform;
+    tab.devicePlatform = devicePlatformOf({
+      id: deviceId,
+      platform: platform === "ios" || platform === "android" ? platform : undefined,
+    });
   }
-  return null;
+  return tab;
 }
 
 export function readInboxSurfaces(): InboxSurfaceTab[] {
@@ -99,14 +115,28 @@ export function readInboxSurfaces(): InboxSurfaceTab[] {
     if (Array.isArray(raw)) {
       const tabs: InboxSurfaceTab[] = [];
       const seenSingleton = new Set<InboxSurfaceId>();
+      let seenDeviceList = false;
+      const seenDevices = new Set<string>();
       for (const item of raw) {
-        const kind = parseSurfaceKind(item);
-        if (!kind) continue;
-        if (surfaceIsSingleton(kind)) {
-          if (seenSingleton.has(kind)) continue;
-          seenSingleton.add(kind);
+        const tab = parseSurface(item);
+        if (!tab) continue;
+        if (tab.kind === "device") {
+          if (!tab.deviceId) {
+            if (seenDeviceList) continue;
+            seenDeviceList = true;
+          } else if (seenDevices.has(tab.deviceId)) {
+            continue;
+          } else {
+            seenDevices.add(tab.deviceId);
+          }
+          tabs.push(tab);
+          continue;
         }
-        tabs.push(createInboxSurfaceTab(kind));
+        if (surfaceIsSingleton(tab.kind)) {
+          if (seenSingleton.has(tab.kind)) continue;
+          seenSingleton.add(tab.kind);
+        }
+        tabs.push(tab);
       }
       return tabs;
     }

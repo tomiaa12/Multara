@@ -56,7 +56,9 @@ fn next_fork_title(
 ) -> Result<String, String> {
     let base = fork_base_title(title);
     let mut statement = db
-        .prepare("SELECT title FROM chat_sessions WHERE COALESCE(project_id, '') = COALESCE(?1, '')")
+        .prepare(
+            "SELECT title FROM chat_sessions WHERE COALESCE(project_id, '') = COALESCE(?1, '')",
+        )
         .map_err(|error| error.to_string())?;
     let titles = statement
         .query_map([project_id.unwrap_or("")], |row| row.get::<_, String>(0))

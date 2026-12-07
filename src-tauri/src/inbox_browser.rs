@@ -322,7 +322,8 @@ fn validate_http_url(raw: &str) -> Result<Url, String> {
     if url.starts_with("file://") {
         let parsed = Url::parse(url).map_err(|error| tr!("无效链接：{error}", error = error))?;
         let path = parsed.path();
-        if !path.to_ascii_lowercase().ends_with(".pdf") || path.split('/').any(|part| part == "..") {
+        if !path.to_ascii_lowercase().ends_with(".pdf") || path.split('/').any(|part| part == "..")
+        {
             return Err(tr!("只能打开 PDF 文件"));
         }
         return Ok(parsed);

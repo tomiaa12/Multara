@@ -828,6 +828,12 @@ multara squad get <id>
 multara project list
 multara project get <id>
 multara runtime list
+multara device list
+multara device boot <id>
+multara device tap <id> <x> <y>
+multara device text <id> <text>
+multara device home <id>
+Device ids come from `multara device list`. The open Device panel shows that device.
 {ui_commands}
 {cli_notes}
 

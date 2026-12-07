@@ -209,6 +209,41 @@ fn handle_connection(
             );
             break;
         }
+        if request.path == "/__multara/device-hub"
+            || request.path.starts_with("/__multara/device-hub/")
+        {
+            let local = peer.ip().is_loopback();
+            let paired = session::current(ctx, &request)
+                .ok()
+                .is_some_and(|current| matches!(current, session::Session::Paired(_)));
+            if !local && !paired {
+                let _ = http::write_response(
+                    reader.get_mut(),
+                    &Response::status(STATUS_FORBIDDEN),
+                    &host,
+                    false,
+                    false,
+                );
+                break;
+            }
+            let path = request
+                .target
+                .strip_prefix("/__multara/device-hub")
+                .filter(|path| !path.is_empty())
+                .unwrap_or("/");
+            let _ = reader.get_ref().tcp().set_read_timeout(None);
+            let _ = reader.get_ref().tcp().set_write_timeout(None);
+            let mut stream = reader.into_inner();
+            let _ = crate::device_hub::write_proxy(
+                &mut stream,
+                &request.method,
+                path,
+                request.header("content-type"),
+                &request.body,
+            );
+            stream.close();
+            return Ok(());
+        }
         if request.path == WS_PATH && request.method == "GET" {
             if !http::origin_allowed(request.header("origin"), &host, ctx.https) {
                 let _ = http::write_response(

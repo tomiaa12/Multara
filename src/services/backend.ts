@@ -1,5 +1,6 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { bytesToBase64 } from "./explorer-backend";
 import { connectDevBackend, hasBackend, inTauri, invoke } from "./dev-backend";
 import { isWebClient } from "./runtime-env";
 import { BYTES_PER_MB, MAX_FRAME_BYTES } from "./web-transport";
@@ -1753,6 +1754,97 @@ export async function terminalReadScreen(id: string): Promise<string> {
 export async function terminalOpen(cwd: string, profile?: string): Promise<OpenedTerminal> {
   if (!hasBackend()) throw new Error("浏览器预览不能启动终端");
   return invoke<OpenedTerminal>("terminal_open", { cwd, profile: profile || null });
+}
+
+export interface HostDevice {
+  id: string;
+  name: string;
+  platform: "ios" | "android";
+  kind: "simulator" | "emulator" | "phone";
+  state: "booted" | "off";
+  detail: string;
+  host?: string;
+}
+
+export interface DeviceSshHost {
+  alias: string;
+  target: string;
+}
+
+export async function listDeviceHosts(): Promise<DeviceSshHost[]> {
+  if (!hasBackend()) return [];
+  return invoke("list_device_hosts");
+}
+
+export async function addDeviceHost(target: string): Promise<DeviceSshHost> {
+  return invoke("add_device_host", { target });
+}
+
+export async function removeDeviceHost(alias: string): Promise<void> {
+  await invoke("remove_device_host", { alias });
+}
+
+export async function listHostDevices(): Promise<{ devices: HostDevice[]; notes: string[] }> {
+  if (!hasBackend()) return { devices: [], notes: [] };
+  return invoke("list_host_devices");
+}
+
+export async function devicePower(id: string, on: boolean): Promise<void> {
+  await invoke("device_power", { id, on });
+}
+
+export async function deviceScreenshot(id: string): Promise<{ pngBase64: string; width: number; height: number }> {
+  return invoke("device_screenshot", { id });
+}
+
+export async function writeUserFile(path: string, bytes: Uint8Array): Promise<void> {
+  await invoke("write_user_file", { path, bytesBase64: bytesToBase64(bytes) });
+}
+
+export async function deviceHubBase(): Promise<string> {
+  return invoke("device_hub_base");
+}
+
+export async function deviceHubHttp(method: string, path: string, body?: string): Promise<{ status: number; body: string }> {
+  return invoke("device_hub_http", { method, path, body: body ?? null });
+}
+
+export async function deviceUi(id: string, action: "appearance" | "text", value: string): Promise<void> {
+  await invoke("device_ui", { id, action, value });
+}
+
+export async function deviceAction(input: {
+  id: string;
+  action: string;
+  value?: string;
+  appId?: string;
+  permission?: string;
+  decision?: string;
+  latitude?: number;
+  longitude?: number;
+}): Promise<void> {
+  await invoke("device_action", {
+    id: input.id,
+    action: input.action,
+    value: input.value ?? null,
+    appId: input.appId ?? null,
+    permission: input.permission ?? null,
+    decision: input.decision ?? null,
+    latitude: input.latitude ?? null,
+    longitude: input.longitude ?? null,
+  });
+}
+
+export async function deviceInput(input: {
+  id: string;
+  action: string;
+  x?: number;
+  y?: number;
+  x2?: number;
+  y2?: number;
+  text?: string;
+}): Promise<void> {
+  await invoke("device_input", input);
 }
 
 export async function terminalProfiles(): Promise<TerminalProfile[]> {

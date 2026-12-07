@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import { createDragFrame } from "../../ui/drag-frame";
 import { vMotion } from "../../ui/motion";
 import type { EditorSelectionContext, FileContent, Workspace } from "../../domain/types";
@@ -56,6 +57,10 @@ import { readProjectTerminalOpen, writeProjectTerminalOpen } from "../../stores/
 import { resolveTerminalRevealTab } from "../../stores/terminal-reveal";
 import { inboxBrowserLinks } from "./inbox-browser-links";
 import { placeEditorTab } from "./editor-tabs";
+import DevicePanel from "../../components/workbench/DevicePanel.vue";
+import { deviceFloat, floatDevice, takeDockedDevice } from "../../stores/device-float";
+import DeviceIcon from "../../components/workbench/DeviceIcon.vue";
+import { devicePlatformOf, deviceTabIcon } from "../../components/workbench/device-tab-icon";
 import InboxBrowser from "./InboxBrowser.vue";
 import InboxCanvas from "./InboxCanvas.vue";
 import WorkflowOutcome from "../../components/workflow/WorkflowOutcome.vue";
@@ -396,6 +401,7 @@ const surfaceLabel: Record<InboxSurfaceId, string> = {
   changes: "workbench.git",
   uncommitted: "inbox.tool.uncommitted",
   browser: "inbox.tool.browser",
+  device: "workbench.deviceTab",
   search: "workbench.search",
   details: "tasks.propertiesPanel",
   canvas: "canvas.surface",
@@ -416,6 +422,7 @@ const visibleSurfaces = computed(() => surfaces.value.filter((item) => surfaceAl
 
 const ADD_TABS = [
   { id: "browser", label: "inbox.tool.browser", icon: "globe" },
+  { id: "device", label: "workbench.deviceTab", icon: "device-mobile" },
   { id: "search", label: "workbench.search", icon: "search" },
 ] as const;
 
@@ -455,7 +462,12 @@ function writeLayout() {
   localStorage.setItem(INBOX_FILES_WIDTH_KEY, String(filesWidth.value));
   if (props.kind !== "workflow" && props.kind !== "task") {
     localStorage.setItem(INBOX_FILES_OPEN_KEY, filesWanted.value ? "1" : "0");
-    localStorage.setItem(INBOX_SURFACES_KEY, JSON.stringify(surfaces.value.map((item) => item.kind)));
+    localStorage.setItem(INBOX_SURFACES_KEY, JSON.stringify(surfaces.value.map((item) => ({
+      kind: item.kind,
+      deviceId: item.deviceId,
+      deviceName: item.deviceName,
+      devicePlatform: item.devicePlatform,
+    }))));
     localStorage.setItem("multara.inbox.activeSurface", activeSurface.value?.kind ?? "");
   }
   if (railProjectId.value) {
@@ -497,7 +509,7 @@ function selectSurface(key: string) {
 /** fresh：始终新开；singleton：同 kind 只保留一个并切过去。 */
 function openSurface(kind: InboxSurfaceId, mode: "fresh" | "singleton") {
   if (mode === "singleton") {
-    const existing = surfaces.value.find((item) => item.kind === kind);
+    const existing = surfaces.value.find((item) => item.kind === kind && !item.deviceId);
     if (existing) {
       activeSurfaceKey.value = existing.key;
       writeLayout();
@@ -658,9 +670,44 @@ function openAddMenu(event: MouseEvent) {
   addMenu.value = { x: rect.left, y: rect.bottom };
 }
 
+function onDeviceFloat(device: { id: string; name: string; platform: "ios" | "android" }) {
+  const surface = surfaces.value.find((item) => item.kind === "device" && item.deviceId === device.id);
+  if (surface) closeSurface(surface.key);
+  void nextTick(() => floatDevice(device));
+}
+
+const route = useRoute();
+
+watch(() => deviceFloat.pendingDock, () => {
+  if (route.path !== "/inbox") return;
+  const device = takeDockedDevice();
+  if (!device) return;
+  openDeviceScreen(device);
+}, { flush: "post" });
+
+function openDeviceScreen(device: { id: string; name: string; platform?: "ios" | "android" }) {
+  const platform = devicePlatformOf(device);
+  const existing = surfaces.value.find((item) => item.kind === "device" && item.deviceId === device.id);
+  if (existing) {
+    existing.deviceName = device.name;
+    existing.devicePlatform = platform;
+    activeSurfaceKey.value = existing.key;
+    writeLayout();
+    return;
+  }
+  const tab = createInboxSurfaceTab("device");
+  tab.deviceId = device.id;
+  tab.deviceName = device.name;
+  tab.devicePlatform = platform;
+  surfaces.value = [...surfaces.value, tab];
+  activeSurfaceKey.value = tab.key;
+  writeLayout();
+}
+
 function onAddMenu(id: string) {
   addMenu.value = null;
   if (id === "browser" || id === "search") openSurface(id, "fresh");
+  if (id === "device") openSurface(id, "singleton");
 }
 
 async function closeSurface(key: string) {
@@ -1579,8 +1626,8 @@ onBeforeUnmount(() => {
           <EditorTabButton
             v-for="tab in visibleSurfaces"
             :key="tab.key"
-            :tip="t(surfaceLabel[tab.kind])"
-            :name="t(surfaceLabel[tab.kind])"
+            :tip="tab.deviceName || t(surfaceLabel[tab.kind])"
+            :name="tab.deviceName || t(surfaceLabel[tab.kind])"
             :active="activeSurfaceKey === tab.key"
             :close-tip="t('inbox.tool.close')"
             @select="selectSurface(tab.key)"
@@ -1588,6 +1635,7 @@ onBeforeUnmount(() => {
           >
             <Codicon v-if="tab.kind === 'details'" name="symbol-property" :size="16" />
             <Codicon v-else-if="tab.kind === 'browser'" name="globe" :size="16" />
+            <DeviceIcon v-else-if="tab.kind === 'device'" :name="deviceTabIcon(tab.deviceId ? { id: tab.deviceId, platform: tab.devicePlatform } : 'list')" :size="16" />
             <Codicon v-else-if="tab.kind === 'search'" name="search" :size="16" />
             <Codicon v-else-if="tab.kind === 'changes'" name="source-control" :size="16" />
             <Codicon v-else-if="tab.kind === 'uncommitted'" name="diff-multiple" :size="16" />
@@ -1640,8 +1688,17 @@ onBeforeUnmount(() => {
           v-show="activeSurfaceKey === tab.key"
           class="inbox-surface-pane"
         >
+          <DevicePanel
+            v-if="tab.kind === 'device'"
+            :mode="tab.deviceId ? 'screen' : 'list'"
+            :device-id="tab.deviceId || ''"
+            :active="activeSurfaceKey === tab.key"
+            @open-device="openDeviceScreen"
+            @close="closeSurface(tab.key)"
+            @float="onDeviceFloat"
+          />
           <InboxBrowser
-            v-if="tab.kind === 'browser'"
+            v-else-if="tab.kind === 'browser'"
             :links="links"
             :session-id="sessionId"
             :active="activeSurfaceKey === tab.key"
@@ -2034,6 +2091,15 @@ onBeforeUnmount(() => {
         @click="openSurface('browser', 'fresh')"
       >
         <Codicon name="globe" :size="16" />
+      </UiButton>
+      <UiButton
+        variant="ghost"
+        size="icon"
+        :tip="t('workbench.deviceTab')"
+        :aria-pressed="activeSurface?.kind === 'device'"
+        @click="openSurface('device', 'singleton')"
+      >
+        <DeviceIcon name="phone" :size="16" />
       </UiButton>
       <UiButton
         v-if="surfaceAllowed('canvas')"

@@ -35,6 +35,7 @@ multara — Multara 内置 CLI
   runtime      list
   session      history|reply|resume
   terminal     list|read|open|run|write|focus
+  device       list|boot|tap|text|home
   workflow     list|get|draft|create|rename|delete|enable|disable|publish|duplicate|node|edge|input|runs|run
   node         status|next|fail
 
@@ -81,6 +82,7 @@ pub fn should_run_as_cli(args: &[String]) -> bool {
             | "runtime"
             | "session"
             | "terminal"
+            | "device"
             | "surface"
             | "canvas"
             | "node"
@@ -150,6 +152,18 @@ pub fn run_args(
             Ok(())
         } else {
             Err(output.code)
+        };
+    }
+    if args.first().map(String::as_str) == Some("device") {
+        return match crate::device::cli(args) {
+            Ok(json) => {
+                let _ = writeln!(stdout, "{json}");
+                Ok(())
+            }
+            Err(error) => {
+                let _ = writeln!(stderr, "{error}");
+                Err(1)
+            }
         };
     }
     if args.first().map(String::as_str) == Some("terminal") {
@@ -799,8 +813,7 @@ fn merge_workspace_cli(db: &mut Connection, parsed: &ParsedArgs) -> Result<Strin
         Some(id) => id.to_string(),
         None => default_merge_workspace(db)?,
     };
-    let session_id = env::var("MULTARA_SESSION_ID")
-        .map_err(|_| tr!("只能在当前聊天里发起合并"))?;
+    let session_id = env::var("MULTARA_SESSION_ID").map_err(|_| tr!("只能在当前聊天里发起合并"))?;
     let (chat_target_type, chat_target_id): (String, String) = db
         .query_row(
             "SELECT target_type, target_id FROM chat_sessions WHERE id=?1",
@@ -878,8 +891,7 @@ fn resolving_merges_for_session(db: &Connection) -> Result<Vec<String>, String> 
 }
 
 fn default_merge_workspace(db: &Connection) -> Result<String, String> {
-    let session_id = env::var("MULTARA_SESSION_ID")
-        .map_err(|_| tr!("只能在当前聊天里发起合并"))?;
+    let session_id = env::var("MULTARA_SESSION_ID").map_err(|_| tr!("只能在当前聊天里发起合并"))?;
     let project_ids = crate::session::linked_project_ids(db, session_id.trim())?;
     let mut ids = Vec::new();
     for project_id in project_ids {

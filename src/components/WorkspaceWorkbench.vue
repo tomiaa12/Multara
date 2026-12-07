@@ -123,6 +123,10 @@ import EditorBreadcrumbs from "./workbench/EditorBreadcrumbs.vue";
 import EditorOutline from "./workbench/EditorOutline.vue";
 import ExplorerTimeline from "./workbench/ExplorerTimeline.vue";
 import SearchView from "./workbench/SearchView.vue";
+import DevicePanel from "./workbench/DevicePanel.vue";
+import { deviceFloat, floatDevice, takeDockedDevice } from "../stores/device-float";
+import DeviceIcon from "./workbench/DeviceIcon.vue";
+import { devicePlatformOf, deviceTabIcon, type DevicePlatform } from "./workbench/device-tab-icon";
 import TerminalPanel, { type TerminalTab } from "./workbench/TerminalPanel.vue";
 import { terminalSelectionContext } from "./workbench/terminal-selection";
 import WorkbenchViewTabs from "./workbench/WorkbenchViewTabs.vue";
@@ -305,16 +309,18 @@ type EditorTab = {
   canvas?: { sessionId: string; instanceId: string; title: string };
   /** 编辑器里的浏览器页，和文件标签并列 */
   browser?: { id: string; url: string };
+  /** 设备列表，或某一台已打开设备的画面 */
+  device?: "list" | { id: string; name: string; platform?: DevicePlatform };
 };
 const editorTabs = ref<EditorTab[]>([]);
 /** 不是磁盘文件的标签（diff、Canvas）：不读写编辑器内容、不保存、不重载 */
 function isVirtualTab(tab: EditorTab) {
-  return Boolean(tab.gitDiff || tab.canvas || tab.browser);
+  return Boolean(tab.gitDiff || tab.canvas || tab.browser || tab.device);
 }
 provide(
   composerOpenEditorsKey,
   computed(() =>
-    editorTabs.value.filter((tab) => !tab.canvas && !tab.browser).map((tab) => ({
+    editorTabs.value.filter((tab) => !tab.canvas && !tab.browser && !tab.device).map((tab) => ({
       workspaceId: tab.workspaceId,
       path: tab.path,
       isDirectory: false,
@@ -323,7 +329,7 @@ provide(
 );
 const searchOpenEditorPaths = computed(() =>
   editorTabs.value
-    .filter((tab) => !tab.canvas && !tab.browser && !tab.gitDiff)
+    .filter((tab) => !tab.canvas && !tab.browser && !tab.gitDiff && !tab.device)
     .map((tab) => ({ workspaceId: tab.workspaceId, path: tab.path })),
 );
 const markdownModes = ref<Record<string, "preview" | "source">>({});
@@ -968,7 +974,11 @@ const workbenchClass = computed(() => ({
 }));
 const sidebarActive = computed(() => isSingle.value && Boolean(sidebarTabForView(activeView.value)));
 const editorAreaActive = computed(
-  () => isSingle.value && (activeView.value === WORKBENCH_VIEW.editor || activeView.value === WORKBENCH_VIEW.terminal),
+  () => isSingle.value && (
+    activeView.value === WORKBENCH_VIEW.editor
+    || activeView.value === WORKBENCH_VIEW.terminal
+    || activeView.value === WORKBENCH_VIEW.device
+  ),
 );
 const chatActive = computed(() => isSingle.value && activeView.value === WORKBENCH_VIEW.chat);
 const sidebarEl = ref<HTMLElement | null>(null);
@@ -2057,12 +2067,16 @@ function browserFileName(tab: EditorTab) {
 }
 
 function editorTabName(tab: EditorTab) {
+  if (tab.device === "list") return t("workbench.deviceTab");
+  if (tab.device) return tab.device.name;
   if (tab.browser) return browserFileName(tab) || browserTabLabel(tab.browser.url);
   if (tab.canvas) return tab.canvas.title;
   return tab.gitDiff?.tabName || fileNameOf(tab.path);
 }
 
 function editorTabTitle(tab: EditorTab) {
+  if (tab.device === "list") return t("workbench.deviceTab");
+  if (tab.device) return tab.device.name;
   if (tab.browser) return tab.browser.url || t("workbench.browserTab");
   if (tab.canvas) return t("canvas.tabTitle", { title: tab.canvas.title });
   if (tab.gitDiff?.tabName) return tab.gitDiff.tabName;
@@ -3083,7 +3097,7 @@ function activateEditorTab(tab: EditorTab) {
   const key = tabKey(tab);
   activeEditorKey.value = key;
   // Canvas 标签没有文件：activeFile 置空，大纲、LSP、git 等跟着当前文件走的逻辑都不会拿假路径去请求
-  activeFile.value = tab.canvas || tab.browser ? null : tab.file;
+  activeFile.value = tab.canvas || tab.browser || tab.device ? null : tab.file;
   originalContent.value = tab.original;
   if (isVirtualTab(tab)) {
     externalChangePending.value = false;
@@ -3248,6 +3262,9 @@ function removeEditorTab(tab: EditorTab, options: { hideCanvas?: boolean } = {})
   if (tab.canvas && options.hideCanvas) {
     void canvas.setVisible(tab.canvas.sessionId, tab.canvas.instanceId, false).catch(() => undefined);
   }
+  if (tab.device && isSingle.value && activeView.value === WORKBENCH_VIEW.device) {
+    workbenchView.setView(WORKBENCH_VIEW.editor);
+  }
   const index = editorTabs.value.findIndex((item) => item === tab);
   editorTabs.value = editorTabs.value.filter((item) => item !== tab);
   if (activeEditorKey.value !== tabKey(tab)) return;
@@ -3273,6 +3290,14 @@ const activeCanvas = computed(
 );
 const activeBrowser = computed(
   () => editorTabs.value.find((tab) => tabKey(tab) === activeEditorKey.value)?.browser ?? null,
+);
+const activeDeviceTab = computed(() => {
+  const tab = editorTabs.value.find((item) => tabKey(item) === activeEditorKey.value);
+  return tab?.device ? tab : null;
+});
+const activeDevice = computed(
+  () => activeDeviceTab.value !== null
+    || (isSingle.value && activeView.value === WORKBENCH_VIEW.device),
 );
 const browserTabs = computed(() => editorTabs.value.flatMap((tab) => (tab.browser ? [tab.browser] : [])));
 const browserTabUrls = computed(() =>
@@ -3306,6 +3331,68 @@ function openBrowserTab(url = "") {
     workbenchBrowserRequest.value = `${Date.now()}\n${url}`;
   }
 }
+
+function makeDeviceTab(): EditorTab {
+  return {
+    workspaceId: "",
+    path: "device://list",
+    pinned: true,
+    file: { workspaceId: "", path: "device://list", content: "", language: "plaintext", size: 0, readOnly: true },
+    original: "",
+    detectedLanguage: "plaintext",
+    device: "list",
+  };
+}
+
+function openDeviceTab() {
+  addTabMenu.value = null;
+  const existing = editorTabs.value.find((tab) => tab.device === "list");
+  const tab = existing ?? makeDeviceTab();
+  if (!existing) editorTabs.value = [...editorTabs.value, tab];
+  activateEditorTab(tab);
+  if (isSingle.value) workbenchView.setView(WORKBENCH_VIEW.device);
+}
+
+function closeActiveDeviceTab() {
+  const tab = activeDeviceTab.value;
+  if (tab) closeEditorTab(tab);
+}
+
+function onDeviceFloat(device: { id: string; name: string; platform: "ios" | "android" }) {
+  closeActiveDeviceTab();
+  void nextTick(() => floatDevice(device));
+}
+
+watch(() => deviceFloat.pendingDock, () => {
+  const here = props.preview ? route.path === "/preview" : route.path === `/projects/${projectId.value}`;
+  if (!here) return;
+  const device = takeDockedDevice();
+  if (!device) return;
+  openDeviceScreen(device);
+}, { flush: "post" });
+
+function openDeviceScreen(device: { id: string; name: string; platform?: DevicePlatform }) {
+  const path = `device://${device.id}`;
+  const existing = editorTabs.value.find((tab) => tab.path === path);
+  const opened = { id: device.id, name: device.name, platform: devicePlatformOf(device) };
+  const tab = existing ?? {
+    workspaceId: "",
+    path,
+    pinned: true,
+    file: { workspaceId: "", path, content: "", language: "plaintext", size: 0, readOnly: true },
+    original: "",
+    detectedLanguage: "plaintext",
+    device: opened,
+  };
+  if (existing && typeof existing.device === "object") existing.device = opened;
+  if (!existing) editorTabs.value = [...editorTabs.value, tab];
+  activateEditorTab(tab);
+  if (isSingle.value) workbenchView.setView(WORKBENCH_VIEW.device);
+}
+
+watch(activeView, (view) => {
+  if (isSingle.value && view === WORKBENCH_VIEW.device) openDeviceTab();
+}, { immediate: true });
 
 function openAddTabMenu(event: MouseEvent) {
   const target = event.currentTarget;
@@ -3597,10 +3684,10 @@ const tabMenuItems = computed<ContextMenuItem[]>(() => {
     { id: "revert", label: t("workbench.revertFile"), disabled: !isEditorTabDirty(tab) },
     { id: "compare-saved", label: t("workbench.compareSaved"), disabled: !isEditorTabDirty(tab) },
     { id: "pin", label: t("workbench.pin"), disabled: tab.pinned },
-    { id: "reveal", label: t("workbench.revealInExplorer") },
+    { id: "reveal", label: t("workbench.revealInExplorer"), disabled: Boolean(tab.device) },
     { type: "sep" },
-    { id: "copy-path", label: t("workbench.copyPath"), key: "Shift+Alt+C" },
-    { id: "copy-relative", label: t("workbench.copyRel"), key: "Ctrl+K Ctrl+Shift+C" },
+    { id: "copy-path", label: t("workbench.copyPath"), key: "Shift+Alt+C", disabled: Boolean(tab.device) },
+    { id: "copy-relative", label: t("workbench.copyRel"), key: "Ctrl+K Ctrl+Shift+C", disabled: Boolean(tab.device) },
   ];
 });
 
@@ -6022,7 +6109,7 @@ async function handleSurfaceCtl(payload: SurfaceCtlPayload): Promise<SurfaceCtlR
       ok: true,
       value: {
         tabs: editorTabs.value.map((tab) => ({
-          kind: tab.browser ? "browser" : tab.canvas ? "canvas" : "file",
+          kind: tab.device ? "device" : tab.browser ? "browser" : tab.canvas ? "canvas" : "file",
           title: editorTabName(tab),
           path: tab.path,
         })),
@@ -6602,6 +6689,7 @@ defineExpose({
                 @contextmenu="openOpenEditorsMenu(tab, $event)"
               >
                 <FileTypeIcon v-if="browserFileName(tab)" :name="browserFileName(tab)" />
+            <DeviceIcon v-else-if="tab.device" :name="deviceTabIcon(tab.device)" :size="15" />
                 <Codicon v-else-if="tab.browser" name="globe" :size="15" />
                 <Codicon v-else-if="tab.gitDiff?.commitFiles?.length" name="diff-multiple" :size="15" />
                 <FileTypeIcon v-else :name="fileNameOf(tab.path)" />
@@ -7050,12 +7138,22 @@ defineExpose({
             @contextmenu="openTabMenu(tab, $event)"
           >
             <FileTypeIcon v-if="browserFileName(tab)" :name="browserFileName(tab)" />
+            <DeviceIcon v-else-if="tab.device" :name="deviceTabIcon(tab.device)" :size="15" />
             <Codicon v-else-if="tab.browser" name="globe" :size="15" />
             <Codicon v-else-if="tab.canvas" name="dashboard" :size="15" />
             <Codicon v-else-if="tab.gitDiff?.commitFiles?.length" name="diff-multiple" :size="15" />
             <FileTypeIcon v-else :name="fileNameOf(tab.path)" />
           </EditorTabButton>
         </div>
+        <UiButton
+          variant="ghost"
+          size="icon"
+          class="editor-add-tab"
+          :tip="t('workbench.deviceTab')"
+          @click="openDeviceTab"
+        >
+          <DeviceIcon name="phone" :size="16" />
+        </UiButton>
         <UiButton
           variant="ghost"
           size="icon"
@@ -7098,14 +7196,17 @@ defineExpose({
         v-if="addTabMenu"
         :x="addTabMenu.x"
         :y="addTabMenu.y"
-        :items="[{ id: 'browser', label: t('workbench.newBrowserTab'), icon: 'globe' }]"
-        @select="openBrowserTab()"
+        :items="[
+          { id: 'browser', label: t('workbench.newBrowserTab'), icon: 'globe' },
+          { id: 'device', label: t('workbench.newDeviceTab'), icon: 'device-mobile' },
+        ]"
+        @select="(id) => (id === 'device' ? openDeviceTab() : openBrowserTab())"
         @close="addTabMenu = null"
       />
       <InboxBrowser
         v-for="browser in browserTabs"
         :key="browser.id"
-        v-show="activeBrowser?.id === browser.id"
+        v-show="activeBrowser?.id === browser.id && !activeDevice"
         class="editor-browser"
         :links="[]"
         :session-id="store.activeSessionId || ''"
@@ -7114,6 +7215,17 @@ defineExpose({
         log-label="编码"
         :open-url="browserRequestTarget === browser.id ? workbenchBrowserRequest : ''"
         @navigate="onBrowserNavigated(browser.id, $event)"
+      />
+      <DevicePanel
+        v-show="activeDevice"
+        class="device-panel"
+        :mode="activeDeviceTab?.device && activeDeviceTab.device !== 'list' ? 'screen' : 'list'"
+        :device-id="typeof activeDeviceTab?.device === 'object' ? activeDeviceTab.device.id : ''"
+        :active="workbenchLive && activeDevice"
+        :preview="preview"
+        @open-device="openDeviceScreen"
+        @close="closeActiveDeviceTab"
+        @float="onDeviceFloat"
       />
       <UiNotice
         v-if="error"
@@ -7296,7 +7408,7 @@ defineExpose({
         />
         </template>
       </div>
-      <div v-else-if="!activeCanvas && !activeBrowser" class="editor-welcome">
+      <div v-else-if="!activeCanvas && !activeBrowser && !activeDevice" class="editor-welcome">
         <div class="editor-shortcut-groups">
           <section v-for="group in editorShortcutGroups" :key="group.title" class="editor-shortcut-card">
             <h2>{{ group.title }}</h2>

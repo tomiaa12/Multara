@@ -49,6 +49,13 @@
   height: auto !important;
   border-top: 0;
 }
+.workbench.is-single[data-view="device"] .editor-area > :not(.device-panel) {
+  display: none;
+}
+.workbench.is-single[data-view="device"] .editor-area > .device-panel {
+  display: grid;
+  grid-row: 1;
+}
 .workbench.is-single .bottom-panel-resize {
   display: none;
 }

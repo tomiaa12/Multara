@@ -584,7 +584,13 @@ pub struct HostFace {
 
 pub(crate) fn face_revision(name: &str, avatar: &str) -> String {
     let mut hash: u64 = 0xcbf29ce484222325;
-    for byte in name.as_bytes().iter().copied().chain(std::iter::once(0u8)).chain(avatar.as_bytes().iter().copied()) {
+    for byte in name
+        .as_bytes()
+        .iter()
+        .copied()
+        .chain(std::iter::once(0u8))
+        .chain(avatar.as_bytes().iter().copied())
+    {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x100000001b3);
     }
@@ -605,15 +611,28 @@ pub fn publish_host_face(db: &Connection, name: &str, avatar: &str) -> Result<()
 pub fn host_face(db: &Connection) -> Option<HostFace> {
     let raw = setting(db, HOST_FACE_KEY)?;
     let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
-    let name = value.get("name").and_then(|item| item.as_str()).unwrap_or("").trim().to_string();
-    let avatar = value.get("avatar").and_then(|item| item.as_str()).unwrap_or("").to_string();
+    let name = value
+        .get("name")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let avatar = value
+        .get("avatar")
+        .and_then(|item| item.as_str())
+        .unwrap_or("")
+        .to_string();
     let revision = value
         .get("revision")
         .and_then(|item| item.as_str())
         .filter(|item| !item.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| face_revision(&name, &avatar));
-    Some(HostFace { name, avatar, revision })
+    Some(HostFace {
+        name,
+        avatar,
+        revision,
+    })
 }
 
 pub fn touch_device(db: &Connection, id: &str, address: &str) {

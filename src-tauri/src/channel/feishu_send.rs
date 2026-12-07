@@ -511,14 +511,21 @@ fn deliver(db: &Connection, target: &Target, api: &FeishuApi) -> Result<String, 
 
 /// 发到群时，把正文里的 `@姓名` 换成飞书能提醒的 `<at>`。
 /// 群成员接口被拒绝时，改用这个集成已授权联系人的姓名和 open_id。
-fn mentioned_group_body(db: &Connection, api: &FeishuApi, target: &Target) -> (String, Option<String>) {
+fn mentioned_group_body(
+    db: &Connection,
+    api: &FeishuApi,
+    target: &Target,
+) -> (String, Option<String>) {
     if target.receive_id_type != "chat_id" {
         return (target.body.clone(), None);
     }
     match api.list_members(&target.open_id) {
         Ok(members) => (apply_member_mentions(&target.body, &members), None),
         Err(error) => (
-            apply_member_mentions(&target.body, &allowed_mention_pairs(db, &target.installation_id)),
+            apply_member_mentions(
+                &target.body,
+                &allowed_mention_pairs(db, &target.installation_id),
+            ),
             Some(error),
         ),
     }
@@ -571,8 +578,15 @@ fn apply_member_mentions(text: &str, members: &[(String, String)]) -> String {
         }
         let mark = chars[index] == '@' || chars[index] == '＠';
         if mark {
-            let start = if chars.get(index + 1) == Some(&' ') { index + 2 } else { index + 1 };
-            if let Some((id, name)) = named.iter().find(|(_, name)| starts_with_chars(&chars[start..], name)) {
+            let start = if chars.get(index + 1) == Some(&' ') {
+                index + 2
+            } else {
+                index + 1
+            };
+            if let Some((id, name)) = named
+                .iter()
+                .find(|(_, name)| starts_with_chars(&chars[start..], name))
+            {
                 out.push_str(&format!("<at user_id=\"{id}\">{name}</at>"));
                 index = start + name.chars().count();
                 continue;
@@ -1409,8 +1423,12 @@ mod tests {
         )
         .unwrap();
         let pairs = allowed_mention_pairs(&db, "inst");
-        assert!(pairs.iter().any(|(id, name)| id == "ou_abcdef" && name == "张三"));
-        assert!(pairs.iter().any(|(id, name)| id == "ou_note" && name == "施怡"));
+        assert!(pairs
+            .iter()
+            .any(|(id, name)| id == "ou_abcdef" && name == "张三"));
+        assert!(pairs
+            .iter()
+            .any(|(id, name)| id == "ou_note" && name == "施怡"));
         assert_eq!(
             apply_member_mentions("@张三 @施怡 @不在名单", &pairs),
             "<at user_id=\"ou_abcdef\">张三</at> <at user_id=\"ou_note\">施怡</at> @不在名单"

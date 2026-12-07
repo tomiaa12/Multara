@@ -18,6 +18,7 @@ export const WORKBENCH_VIEW = {
   editor: "editor",
   changes: "changes",
   terminal: "terminal",
+  device: "device",
 } as const;
 export type WorkbenchView = (typeof WORKBENCH_VIEW)[keyof typeof WORKBENCH_VIEW];
 export const WORKBENCH_VIEWS = Object.values(WORKBENCH_VIEW);

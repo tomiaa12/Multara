@@ -378,7 +378,9 @@ pub fn list_groups(db: &Connection, installation_id: &str) -> Result<Vec<Channel
 
 pub fn get_group(db: &Connection, installation_id: &str, chat_id: &str) -> Option<ChannelGroup> {
     db.query_row(
-        &format!("SELECT {GROUP_COLUMNS} FROM channel_groups WHERE installation_id=?1 AND chat_id=?2"),
+        &format!(
+            "SELECT {GROUP_COLUMNS} FROM channel_groups WHERE installation_id=?1 AND chat_id=?2"
+        ),
         params![installation_id, chat_id],
         row_to_group,
     )
@@ -388,7 +390,12 @@ pub fn get_group(db: &Connection, installation_id: &str, chat_id: &str) -> Optio
 }
 
 /// 见过的群先记下来。已有名称或配置时，空名字不覆盖。
-pub fn touch_group(db: &Connection, installation_id: &str, chat_id: &str, name: Option<&str>) -> Result<(), String> {
+pub fn touch_group(
+    db: &Connection,
+    installation_id: &str,
+    chat_id: &str,
+    name: Option<&str>,
+) -> Result<(), String> {
     let chat_id = chat_id.trim();
     if chat_id.is_empty() {
         return Ok(());
@@ -428,7 +435,10 @@ pub fn import_groups_from_bindings(db: &Connection, installation_id: &str) -> Re
 
 pub fn group_has_target(group: &ChannelGroup) -> bool {
     matches!(group.target_type.as_deref(), Some("agent" | "squad"))
-        && group.target_id.as_deref().is_some_and(|id| !id.trim().is_empty())
+        && group
+            .target_id
+            .as_deref()
+            .is_some_and(|id| !id.trim().is_empty())
 }
 
 pub fn group_grant(group: &ChannelGroup) -> Option<super::grant::ChannelGrant> {
@@ -438,7 +448,12 @@ pub fn group_grant(group: &ChannelGroup) -> Option<super::grant::ChannelGrant> {
         .and_then(|text| serde_json::from_str(text).ok())
 }
 
-pub fn set_group_note(db: &Connection, installation_id: &str, chat_id: &str, note: Option<&str>) -> Result<(), String> {
+pub fn set_group_note(
+    db: &Connection,
+    installation_id: &str,
+    chat_id: &str,
+    note: Option<&str>,
+) -> Result<(), String> {
     let updated = db
         .execute(
             "UPDATE channel_groups SET note=?1, updated_at=?2 WHERE installation_id=?3 AND chat_id=?4",
@@ -462,7 +477,13 @@ pub fn set_group_target(
         .execute(
             "UPDATE channel_groups SET target_type=?1, target_id=?2, updated_at=?3
              WHERE installation_id=?4 AND chat_id=?5",
-            params![target_type, target_id, Utc::now().to_rfc3339(), installation_id, chat_id],
+            params![
+                target_type,
+                target_id,
+                Utc::now().to_rfc3339(),
+                installation_id,
+                chat_id
+            ],
         )
         .map_err(|error| error.to_string())?;
     if updated == 0 {
@@ -471,12 +492,22 @@ pub fn set_group_target(
     Ok(())
 }
 
-pub fn set_group_grant(db: &Connection, installation_id: &str, chat_id: &str, grant_json: &str) -> Result<(), String> {
+pub fn set_group_grant(
+    db: &Connection,
+    installation_id: &str,
+    chat_id: &str,
+    grant_json: &str,
+) -> Result<(), String> {
     let updated = db
         .execute(
             "UPDATE channel_groups SET permissions_json=?1, updated_at=?2
              WHERE installation_id=?3 AND chat_id=?4",
-            params![grant_json, Utc::now().to_rfc3339(), installation_id, chat_id],
+            params![
+                grant_json,
+                Utc::now().to_rfc3339(),
+                installation_id,
+                chat_id
+            ],
         )
         .map_err(|error| error.to_string())?;
     if updated == 0 {

@@ -38,6 +38,7 @@ import {
   Workflow,
 } from "@lucide/vue";
 import { startOsFileDrop } from "./components/chat/os-file-drop";
+import DeviceFloat from "./components/workbench/DeviceFloat.vue";
 import { backTarget, crumbs, markMenuNavigation } from "./stores/breadcrumbs";
 import FloatingChat from "./components/FloatingChat.vue";
 import CanvasFrameHost from "./components/CanvasFrameHost.vue";
@@ -840,5 +841,6 @@ onBeforeUnmount(() => {
       @close="statusMenu = null"
     />
     <RunLogHost />
+    <DeviceFloat />
   </div>
 </template>

@@ -5,7 +5,11 @@
 //! - 有冲突：在独立的临时 Worktree 里检出目标分支，再执行 `git merge --no-commit`。
 //!   目录在目标分支上，原有的同步 / 推送按钮就会推到这个分支。冲突交给用户或 AI 在那里解决。
 
-use std::{fs, path::{Path, PathBuf}, time::Duration};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use crate::git::{exec, output, remotes, run_strings, run_with_timeout, validate_branch};
 
@@ -335,20 +339,15 @@ pub fn apply(
         args.push(remote.to_string());
         args.push(refspec);
         let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        run_with_timeout(
-            git,
-            &push_dir,
-            &arg_refs,
-            Duration::from_secs(180),
-            true,
-        )
-        .map_err(|detail| {
-            explain_push_failure(
-                target,
-                &detail,
-                &crate::git::configured_hooks_path(&push_dir, git),
-            )
-        })?;
+        run_with_timeout(git, &push_dir, &arg_refs, Duration::from_secs(180), true).map_err(
+            |detail| {
+                explain_push_failure(
+                    target,
+                    &detail,
+                    &crate::git::configured_hooks_path(&push_dir, git),
+                )
+            },
+        )?;
         outcome.pushed = true;
     }
     match rev(git, root, &target.local_ref()) {

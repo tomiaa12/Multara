@@ -3013,7 +3013,6 @@ fn place_reply_before_assignments(
     );
 }
 
-
 /// 回答里以 `@成员` 开头的段落即派活（对齐 multica 的 @mention）：
 /// 去掉 @ 后的指令，连同紧跟着的清单或多段说明，在同一会话里唤起被 @ 的智能体。
 /// 这些段落从总管自己的正文里移走，避免同一句话出现两次。对方的回复和中途回报都回到这张卡片。
@@ -3640,7 +3639,11 @@ fn workspace_context(
             project_id = workspace.project_id,
             name = workspace.name,
             workspace_id = workspace.id,
-            branch = if branch.is_empty() { "-".to_string() } else { branch },
+            branch = if branch.is_empty() {
+                "-".to_string()
+            } else {
+                branch
+            },
             path = workspace.work_path
         ));
     }
@@ -6796,9 +6799,11 @@ mod tests {
             "t3",
         );
         let extra: String = db
-            .query_row("SELECT content FROM messages WHERE id='run:run-1'", [], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT content FROM messages WHERE id='run:run-1'",
+                [],
+                |row| row.get(0),
+            )
             .unwrap();
         assert!(extra.contains("后端分支"));
     }

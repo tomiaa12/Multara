@@ -227,48 +227,46 @@ pub fn reply(
         (None, None, false)
     } else if let Some((leader_id, _)) = parent {
         let leader_name: String = db
-            .query_row(
-                "SELECT name FROM agents WHERE id=?1",
-                [&leader_id],
-                |row| row.get(0),
-            )
+            .query_row("SELECT name FROM agents WHERE id=?1", [&leader_id], |row| {
+                row.get(0)
+            })
             .unwrap_or_default();
         if !text_mentions_agent(&text, &leader_id, &leader_name) {
             (None, None, false)
         } else {
-        let queued: Option<String> = db
-            .query_row(
-                "SELECT id FROM agent_runs
+            let queued: Option<String> = db
+                .query_row(
+                    "SELECT id FROM agent_runs
                  WHERE session_id=?1 AND agent_id=?2 AND status='queued'
                  ORDER BY created_at LIMIT 1",
-                params![session_id, leader_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|error| error.to_string())?;
-        if let Some(existing) = queued {
-            (Some(existing), Some(leader_id), false)
-        } else {
-            let assignment = tr!(
+                    params![session_id, leader_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|error| error.to_string())?;
+            if let Some(existing) = queued {
+                (Some(existing), Some(leader_id), false)
+            } else {
+                let assignment = tr!(
                 "这是同一张卡片里的下一条消息。对方 @ 了你：\n\n{text}\n\n要对方继续，另起一段 @ 对方，把要做的事写在这一段里。不 @ 就不会再叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。要给用户的话，调用 `multara session reply --outside --text \"...\"`，自己的正文留空。",
                 text = text
             );
-            let id = run::enqueue(
-                db,
-                Enqueue {
-                    session_id: &session_id,
-                    turn_id: turn_id.as_deref(),
-                    agent_id: &leader_id,
-                    // 挂在队员这次 run 下面，收口时才能把负责人的话放回这张卡片。
-                    parent_run_id: Some(run_id),
-                    assignment: &assignment,
-                    status: "queued",
-                    now,
-                    mode: crate::models::RunMode::Auto,
-                },
-            )?;
-            (Some(id), Some(leader_id), true)
-        }
+                let id = run::enqueue(
+                    db,
+                    Enqueue {
+                        session_id: &session_id,
+                        turn_id: turn_id.as_deref(),
+                        agent_id: &leader_id,
+                        // 挂在队员这次 run 下面，收口时才能把负责人的话放回这张卡片。
+                        parent_run_id: Some(run_id),
+                        assignment: &assignment,
+                        status: "queued",
+                        now,
+                        mode: crate::models::RunMode::Auto,
+                    },
+                )?;
+                (Some(id), Some(leader_id), true)
+            }
         }
     } else {
         (None, None, false)
