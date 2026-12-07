@@ -830,10 +830,13 @@ multara project get <id>
 multara runtime list
 multara device list
 multara device boot <id>
-multara device tap <id> <x> <y>
-multara device text <id> <text>
-multara device home <id>
-Device ids come from `multara device list`. The open Device panel shows that device.
+multara device screen <id> [file.png]
+multara device gesture <id> tap <x> <y>
+multara device gesture <id> swipe <x1> <y1> <x2> <y2>
+multara device gesture <id> scroll down|up
+multara device gesture <id> back|home
+multara device type <id> <text>
+Device ids come from `multara device list`. To drive a phone: `screen`, read that PNG and the element centres, then `gesture` or `type`, then `screen` again. Tap coordinates are the centres printed by `screen`.
 {ui_commands}
 {cli_notes}
 

@@ -504,16 +504,16 @@ fn android_input(
             point(y).as_deref().unwrap_or("0"),
         ])
         .map(|_| ()),
-        "swipe" => adb(&[
+        "swipe" | "long-press" => adb(&[
             serial,
             "shell",
             "input",
             "swipe",
             point(x).as_deref().unwrap_or("0"),
             point(y).as_deref().unwrap_or("0"),
-            point(x2).as_deref().unwrap_or("0"),
-            point(y2).as_deref().unwrap_or("0"),
-            "120",
+            point(x2.or(x)).as_deref().unwrap_or("0"),
+            point(y2.or(y)).as_deref().unwrap_or("0"),
+            if action == "long-press" { "800" } else { "300" },
         ])
         .map(|_| ()),
         "text" => {
@@ -559,7 +559,7 @@ fn ios_input(
     let ys = y.unwrap_or(0).to_string();
     match action {
         "tap" => command_status(&idb, &["ui", "tap", "--udid", udid, &xs, &ys]),
-        "swipe" => command_status(
+        "swipe" | "long-press" => command_status(
             &idb,
             &[
                 "ui",
@@ -1239,6 +1239,20 @@ pub fn cli(args: &[String]) -> Result<String, String> {
             set_power(id, true)?;
             Ok(r#"{"ok":true}"#.into())
         }
+        "screen" => {
+            let id = id.ok_or_else(|| "multara device screen <id> [file.png]".to_string())?;
+            agent_screen(id, args.get(3).map(String::as_str))
+        }
+        "gesture" => {
+            let id = id.ok_or_else(|| "multara device gesture <id> tap|swipe|scroll|back|home ...".to_string())?;
+            agent_gesture(id, &args[3..])
+        }
+        "type" | "text" => {
+            let id = id.ok_or_else(|| "multara device type <id> <text>".to_string())?;
+            let text = args[3..].join(" ");
+            input(id, "text", None, None, None, None, Some(&text))?;
+            Ok("typed: check it on the next screenshot".into())
+        }
         "tap" => {
             let id = id.ok_or_else(|| "multara device tap <id> <x> <y>".to_string())?;
             let x = args.get(3).and_then(|value| value.parse().ok());
@@ -1246,21 +1260,273 @@ pub fn cli(args: &[String]) -> Result<String, String> {
             input(id, "tap", x, y, None, None, None)?;
             Ok(r#"{"ok":true}"#.into())
         }
-        "text" => {
-            let id = id.ok_or_else(|| "multara device text <id> <text>".to_string())?;
-            let text = args.get(3).map(String::as_str);
-            input(id, "text", None, None, None, None, text)?;
-            Ok(r#"{"ok":true}"#.into())
-        }
         "home" => {
             let id = id.ok_or_else(|| "multara device home <id>".to_string())?;
             input(id, "home", None, None, None, None, None)?;
             Ok(r#"{"ok":true}"#.into())
         }
-        _ => {
-            Err("multara device list|boot <id>|tap <id> <x> <y>|text <id> <text>|home <id>".into())
+        _ => Err(
+            "multara device list|boot <id>|screen <id> [file.png]|gesture <id> tap <x> <y>|gesture <id> swipe <x1> <y1> <x2> <y2>|gesture <id> scroll down|up|gesture <id> back|home|type <id> <text>"
+                .into(),
+        ),
+    }
+}
+
+fn agent_screen(id: &str, file: Option<&str>) -> Result<String, String> {
+    let shot = screenshot(id)?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(shot.png_base64.trim())
+        .map_err(|error| error.to_string())?;
+    let path = screen_file(file);
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
     }
+    fs::write(&path, &bytes).map_err(|error| error.to_string())?;
+    let (lines, note) = element_report(id, shot.width, shot.height).unwrap_or_else(|error| {
+        (Vec::new(), format!("elements unavailable: {error}"))
+    });
+    let mut out = format!(
+        "screenshot: {} ({})\n{}",
+        path.display(),
+        note,
+        lines.join("\n")
+    );
+    if lines.is_empty() {
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+fn screen_file(file: Option<&str>) -> PathBuf {
+    let name = file.unwrap_or("device-screen.png");
+    let path = PathBuf::from(name);
+    if path.is_absolute() {
+        path
+    } else {
+        std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")).join(path)
+    }
+}
+
+fn agent_gesture(id: &str, args: &[String]) -> Result<String, String> {
+    let action = args.first().map(String::as_str).unwrap_or("");
+    let number = |index: usize| args.get(index).and_then(|value| value.parse::<u32>().ok());
+    match action {
+        "tap" => input(id, "tap", number(1), number(2), None, None, None)?,
+        "swipe" => input(id, "swipe", number(1), number(2), number(3), number(4), None)?,
+        "long-press" => input(id, "long-press", number(1), number(2), number(1), number(2), None)?,
+        "scroll" => {
+            let (width, height) = device_point_size(id)?;
+            let x = width / 2;
+            let (y1, y2) = if args.get(1).map(String::as_str) == Some("up") {
+                (height / 4, height * 3 / 4)
+            } else {
+                (height * 3 / 4, height / 4)
+            };
+            input(id, "swipe", Some(x), Some(y1), Some(x), Some(y2), None)?;
+        }
+        "back" => {
+            let (width, height) = device_point_size(id).unwrap_or((390, 844));
+            if device_kind(id)?.0 == "ios" {
+                input(id, "swipe", Some(8), Some(height / 2), Some(width / 3), Some(height / 2), None)?;
+            } else {
+                input(id, "back", None, None, None, None, None)?;
+            }
+        }
+        "home" => input(id, "home", None, None, None, None, None)?,
+        _ => return Err("gesture: tap|swipe|long-press|scroll|back|home".into()),
+    }
+    Ok(format!("done: {action}"))
+}
+
+fn device_kind(id: &str) -> Result<(String, String), String> {
+    let (host, id) = unprefix(id)?;
+    with_host(host, || {
+        let (kind, value) = split_id(&id)?;
+        if kind == "avd" {
+            return Ok(("android".into(), serial_for_avd(value)?));
+        }
+        Ok((kind.to_string(), value.to_string()))
+    })
+}
+
+fn device_point_size(id: &str) -> Result<(u32, u32), String> {
+    let (kind, value) = device_kind(id)?;
+    if kind == "ios" {
+        return Ok((390, 844));
+    }
+    let text = adb(&[&value, "shell", "wm", "size"])?;
+    parse_wm_size(&text).ok_or_else(|| "device.unknown".into())
+}
+
+fn parse_wm_size(text: &str) -> Option<(u32, u32)> {
+    text.lines().rev().find_map(|line| {
+        let size = line.split_whitespace().last()?;
+        let (width, height) = size.split_once('x')?;
+        Some((width.parse().ok()?, height.parse().ok()?))
+    })
+}
+
+fn element_report(id: &str, image_w: u32, image_h: u32) -> Result<(Vec<String>, String), String> {
+    let (kind, value) = device_kind(id)?;
+    if kind == "ios" {
+        let (lines, points) = ios_elements(&value)?;
+        let note = match points {
+            Some((w, h)) if w > 0 && image_w > w => format!(
+                "image {image_w}x{image_h} px, tap space {w}x{h} points; divide a position read on the image by {}",
+                image_w / w
+            ),
+            Some((w, h)) => format!("image {image_w}x{image_h}; tap coordinates are points ({w}x{h})"),
+            None => format!("image {image_w}x{image_h}; tap coordinates are the centres below"),
+        };
+        return Ok((lines, note));
+    }
+    let xml = adb(&[&value, "exec-out", "uiautomator", "dump", "/dev/tty"])
+        .or_else(|_| adb(&[&value, "shell", "uiautomator", "dump", "/dev/tty"]))?;
+    Ok((
+        android_elements(&xml, image_w, image_h),
+        format!("image {image_w}x{image_h}; tap coordinates match the image"),
+    ))
+}
+
+fn android_elements(xml: &str, width: u32, height: u32) -> Vec<String> {
+    let mut lines = Vec::new();
+    for node in xml.split("<node ").skip(1) {
+        if lines.len() >= 80 {
+            break;
+        }
+        let Some(bounds) = xml_attr(node, "bounds") else { continue };
+        let Some((x1, y1, x2, y2)) = parse_bounds(&bounds) else { continue };
+        if x2 <= x1 || y2 <= y1 {
+            continue;
+        }
+        let cx = x1.saturating_add(x2) / 2;
+        let cy = y1.saturating_add(y2) / 2;
+        if cx > width || cy > height {
+            continue;
+        }
+        let text = xml_attr(node, "text").unwrap_or_default();
+        let desc = xml_attr(node, "content-desc").unwrap_or_default();
+        let class_name = xml_attr(node, "class").unwrap_or_default();
+        let edit = class_name.ends_with("EditText");
+        if text.is_empty() && desc.is_empty() && !edit {
+            continue;
+        }
+        if x2.saturating_sub(x1) + 8 >= width && y2.saturating_sub(y1) + 8 >= height {
+            continue;
+        }
+        let kind = if edit {
+            "field"
+        } else if xml_attr(node, "clickable").as_deref() == Some("true") {
+            "button"
+        } else {
+            "text"
+        };
+        let label = if text.is_empty() { desc } else { text };
+        let label: String = label.chars().take(70).collect();
+        lines.push(format!("- {kind} \"{label}\" centre=({cx},{cy})"));
+    }
+    lines
+}
+
+fn xml_attr(node: &str, name: &str) -> Option<String> {
+    let key = format!("{name}=\"");
+    let rest = node.split_once(&key)?.1;
+    Some(rest.split('"').next()?.to_string())
+}
+
+fn parse_bounds(bounds: &str) -> Option<(u32, u32, u32, u32)> {
+    let numbers: Vec<u32> = bounds
+        .split(|ch: char| !ch.is_ascii_digit())
+        .filter(|item| !item.is_empty())
+        .filter_map(|item| item.parse().ok())
+        .collect();
+    if numbers.len() != 4 {
+        return None;
+    }
+    Some((numbers[0], numbers[1], numbers[2], numbers[3]))
+}
+
+fn ios_elements(udid: &str) -> Result<(Vec<String>, Option<(u32, u32)>), String> {
+    let raw = ios_tree(udid)?;
+    let value: Value = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+    let mut lines = Vec::new();
+    let mut points = None;
+    walk_ios_tree(&value, &mut lines, &mut points);
+    Ok((lines, points))
+}
+
+fn ios_tree(udid: &str) -> Result<String, String> {
+    if let Some(idb) = resolve_idb() {
+        if let Ok(text) = command_stdout(&idb, &["ui", "describe-all", "--udid", udid]) {
+            if text.trim_start().starts_with('{') || text.trim_start().starts_with('[') {
+                return Ok(text);
+            }
+        }
+    }
+    if let Some(axe) = which("axe") {
+        return command_stdout(&axe, &["describe-ui", "--udid", udid]);
+    }
+    Err("device.iosTouch".into())
+}
+
+fn walk_ios_tree(node: &Value, lines: &mut Vec<String>, points: &mut Option<(u32, u32)>) {
+    if lines.len() >= 80 {
+        return;
+    }
+    if let Some(list) = node.as_array() {
+        for child in list {
+            walk_ios_tree(child, lines, points);
+        }
+        return;
+    }
+    let Some(object) = node.as_object() else { return };
+    let frame = object.get("frame").and_then(Value::as_object);
+    if points.is_none() {
+        if let Some(frame) = frame {
+            let width = json_u32(frame.get("width"));
+            let height = json_u32(frame.get("height"));
+            if width >= 300 {
+                *points = Some((width, height));
+            }
+        }
+    }
+    let label = json_text(object.get("AXLabel"))
+        .or_else(|| json_text(object.get("title")))
+        .unwrap_or_default();
+    let value = json_text(object.get("AXValue")).unwrap_or_default();
+    let kind = json_text(object.get("type"))
+        .or_else(|| json_text(object.get("role_description")))
+        .unwrap_or_default();
+    if let Some(frame) = frame {
+        let x = json_u32(frame.get("x"));
+        let y = json_u32(frame.get("y"));
+        let width = json_u32(frame.get("width"));
+        let height = json_u32(frame.get("height"));
+        let field = kind.contains("Field") || kind.contains("TextArea");
+        if width > 0 && height > 0 && (!label.is_empty() || !value.is_empty() || field || kind == "Button") {
+            let shown = if label.is_empty() { value } else { label };
+            let shown: String = shown.chars().take(70).collect();
+            let name = if field { "field" } else if kind == "Button" { "button" } else { "text" };
+            lines.push(format!(
+                "- {name} \"{shown}\" centre=({},{})",
+                x + width / 2,
+                y + height / 2
+            ));
+        }
+    }
+    if let Some(children) = object.get("children") {
+        walk_ios_tree(children, lines, points);
+    }
+}
+
+fn json_text(value: Option<&Value>) -> Option<String> {
+    value.and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(str::to_string)
+}
+
+fn json_u32(value: Option<&Value>) -> u32 {
+    value.and_then(Value::as_f64).map(|number| number.max(0.0) as u32).unwrap_or(0)
 }
 
 #[tauri::command]
@@ -1619,8 +1885,8 @@ pub async fn device_ui(id: String, action: String, value: String) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::{
-        avdmanager_failure_note, emulator_failure, encode_adb_text, parse_adb, parse_avds,
-        parse_simctl, png_size, simulator_plist_used, tool_note,
+        android_elements, avdmanager_failure_note, emulator_failure, encode_adb_text, parse_adb,
+        parse_avds, parse_simctl, png_size, simulator_plist_used, tool_note,
     };
 
     #[test]
@@ -1725,6 +1991,13 @@ FATAL        | Your device does not have enough disk space to run avd: `Pixel_9a
             emulator_failure(log),
             "Your device does not have enough disk space to run avd: `Pixel_9a`."
         );
+    }
+
+    #[test]
+    fn screen_elements_use_real_pixel_centres() {
+        let xml = r#"<hierarchy><node text="" content-desc="" class="android.widget.FrameLayout" bounds="[0,0][100,200]" clickable="false"><node text="Save" content-desc="" class="android.widget.Button" clickable="true" bounds="[10,20][90,60]" /></node></hierarchy>"#;
+        let lines = android_elements(xml, 100, 200);
+        assert_eq!(lines, vec!["- button \"Save\" centre=(50,40)".to_string()]);
     }
 
     #[test]
