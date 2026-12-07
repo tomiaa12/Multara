@@ -126,7 +126,7 @@ use commands::{
     terminal_resolve_paths, terminal_services, terminal_write, test_runtime_connection,
     transfer_resource, trigger_automation_event, truncate_session_from_message,
     update_chat_session_target, update_chat_session_title, update_chunk_state, update_project,
-    update_task, update_task_meta, update_task_status, upsert_inbox_item,
+    update_task, update_task_meta, update_task_status, set_task_archived, upsert_inbox_item,
     workspace_directory_sizes, write_agent_memory, write_skill_file, write_workspace_file,
 };
 use std::sync::{
@@ -608,6 +608,7 @@ pub fn run() {
             update_task_meta,
             acknowledge_task_review,
             update_task_status,
+            set_task_archived,
             list_active_runs,
             list_agent_memory,
             list_agent_runs,

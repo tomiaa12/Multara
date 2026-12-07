@@ -73,6 +73,18 @@ const selectValue = computed({
 <template>
   <div class="runtime-model-select" :class="{ 'is-compact': compact }">
     <div class="runtime-model-control">
+      <UiButton
+        v-if="!compact && (info?.source === 'cli' || info?.error)"
+        variant="ghost"
+        size="icon"
+        type="button"
+        :class="{ 'is-loading': loading }"
+        :disabled="loading"
+        :tip="t('runtimeModel.refreshList')"
+        @click="load(true)"
+      >
+        <RefreshCw :size="14" />
+      </UiButton>
       <UiSelect
         v-if="useSelect"
         v-model="selectValue"
@@ -89,18 +101,6 @@ const selectValue = computed({
         :disabled="info?.supported === false"
         :placeholder="loading ? t('runtimeModel.loadingList') : 'auto'"
       />
-      <UiButton
-        v-if="!compact && (info?.source === 'cli' || info?.error)"
-        variant="ghost"
-        size="icon"
-        type="button"
-        :class="{ 'is-loading': loading }"
-        :disabled="loading"
-        :tip="t('runtimeModel.refreshList')"
-        @click="load(true)"
-      >
-        <RefreshCw :size="14" />
-      </UiButton>
     </div>
     <template v-if="!compact">
       <small v-if="info?.supported === false" class="runtime-model-hint">{{ t("runtimeModel.unsupportedHint") }}</small>

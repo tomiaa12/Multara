@@ -799,6 +799,7 @@ pub(crate) fn migrate(db: &Connection) -> rusqlite::Result<()> {
     )?;
     migrate_task_statuses(db)?;
     ensure_column(&columns, "tasks", "parent_task_id", "TEXT")?;
+    ensure_column(&columns, "tasks", "archived_at", "TEXT")?;
     ensure_column(
         &columns,
         "tasks",

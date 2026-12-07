@@ -297,6 +297,8 @@ export interface Task {
   changedFileCount?: number;
   changedFiles?: TaskChangedFile[];
   review?: TaskReview | null;
+  /** 归档时间。有值时任务列表不再展示。 */
+  archivedAt?: string | null;
 }
 
 export interface TaskInput {

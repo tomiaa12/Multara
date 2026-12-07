@@ -2174,6 +2174,7 @@ form.modal:has(> .ds-scroll-fade) {
 }
 .context-menu[role="menu"] button,
 .context-menu button[role="menuitem"],
+.context-menu-flyout-panel button,
 .ds-menu > button {
   display: flex;
   justify-content: flex-start;
@@ -2202,6 +2203,7 @@ form.modal:has(> .ds-scroll-fade) {
   font: var(--font-size-xs) var(--font-family-mono);
 }
 .context-menu button:hover:not(:disabled),
+.context-menu-flyout-panel button:hover:not(:disabled),
 .ds-menu > button:hover:not(:disabled),
 .ds-menu > button.is-hover {
   background: var(--color-surface-hover);
@@ -2220,6 +2222,45 @@ form.modal:has(> .ds-scroll-fade) {
   margin: var(--spacing-1) calc(-1 * var(--spacing-1));
   border: 0;
   background: var(--color-border);
+}
+.context-menu-sub {
+  position: relative;
+}
+.context-menu-chevron {
+  flex: none;
+  margin-left: auto;
+  color: var(--color-text-tertiary);
+}
+.context-menu-flyout {
+  position: absolute;
+  z-index: 1;
+  top: -4px;
+  left: 100%;
+  display: none;
+  padding: 4px 0 4px 6px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.context-menu-flyout-panel {
+  position: relative;
+  min-width: 180px;
+  padding: var(--spacing-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-md);
+}
+.context-menu-sub:hover > .context-menu-flyout,
+.context-menu-sub:focus-within > .context-menu-flyout {
+  display: block;
+}
+.context-menu-nested {
+  display: grid;
+  padding-left: var(--spacing-4);
+}
+.context-menu.is-sheet .context-menu-flyout {
+  display: none;
 }
 
 /* Tooltip（轻量）：给任意元素加 data-tooltip="…"，固定在上方、不换行 */

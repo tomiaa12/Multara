@@ -9814,6 +9814,7 @@ body.is-dragging-workspace-file * {
   font-size: var(--font-size-2xl);
 }
 .agent-detail-page {
+  --detail-inline: clamp(var(--spacing-4), 4vw, var(--spacing-12));
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -9821,11 +9822,6 @@ body.is-dragging-workspace-file * {
   min-height: 0;
   overflow: hidden;
   background: var(--color-bg);
-}
-/* 详情页头部与 Tabs 共用水平内边距，保证左缘对齐 */
-.agent-detail-header,
-.agent-detail-tabs {
-  --detail-inline: clamp(var(--spacing-4), 4vw, var(--spacing-12));
 }
 .agent-detail-header {
   display: flex;
@@ -9868,7 +9864,33 @@ body.is-dragging-workspace-file * {
 }
 .agent-detail-tabs {
   flex: 0 0 auto;
-  padding: 0 var(--detail-inline);
+  margin: 0 var(--detail-inline) var(--spacing-3);
+}
+.agent-detail-page > .ds-segmented.agent-detail-tabs {
+  align-self: flex-start;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--detail-inline));
+}
+/* 下划线画出边框 1px。overflow-x:auto 会连带算出纵向滚动，页签行就会出现上下滚动条。 */
+.skill-detail-page > .ds-tabs.agent-detail-tabs {
+  align-self: stretch;
+  width: auto;
+  overflow: visible;
+}
+.agent-detail-main .agent-overview,
+.agent-detail-main .agent-stats,
+.agent-detail-main .settings-panel {
+  width: min(1100px, 100%);
+  margin: 0;
+  padding-inline: var(--detail-inline);
+}
+.agent-detail-main .agent-task-list {
+  width: min(880px, calc(100% - 2 * var(--detail-inline)));
+  margin: 20px 0 40px var(--detail-inline);
+}
+.agent-detail-main {
+  flex: 1;
+  min-height: 0;
 }
 .agent-detail-page > .settings-shell {
   flex: 1;
@@ -9895,30 +9917,32 @@ body.is-dragging-workspace-file * {
 .agent-detail-memory {
   padding: var(--spacing-4);
 }
+.agent-md-editor {
+  position: relative;
+  height: 420px;
+  min-height: 280px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+.agent-md-editor > .monaco-host {
+  height: 100%;
+}
 .agent-detail-memory {
   display: grid;
   grid-template-columns: 168px minmax(0, 1fr);
   gap: var(--spacing-4);
 }
 .agent-memory-files {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  height: 420px;
   min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
 }
-.agent-memory-files button {
-  padding: 6px 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  text-align: left;
-}
-.agent-memory-files button.active,
-.agent-memory-files button:hover {
-  background: var(--color-surface-hover);
-  color: var(--color-text);
+.agent-memory-files.file-tree {
+  --tree-sticky-head: 0px;
 }
 .agent-memory-files p,
 .agent-memory-actions span {
@@ -9988,6 +10012,9 @@ body.is-dragging-workspace-file * {
   margin: 8px 0 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
+}
+.agent-recent-runs {
+  margin-top: 10px;
 }
 .agent-run-list,
 .agent-task-list {
@@ -10424,26 +10451,36 @@ body.is-dragging-workspace-file * {
   gap: 1px;
 }
 /* 每行：名称与描述 / 来源徽标 / 右侧开关 */
-.resource-check-list > label {
+.resource-check-list > label,
+.resource-check-list > .resource-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 11px;
   padding: 12px 8px;
   border-bottom: 1px solid var(--color-border);
+}
+.resource-check-list > .resource-row.is-link {
   cursor: pointer;
 }
-.resource-check-list > label:last-child {
+.resource-check-list > .resource-row.is-link:hover {
+  background: var(--color-surface-hover);
+}
+.resource-check-list > label:last-child,
+.resource-check-list > .resource-row:last-child {
   border-bottom: 0;
 }
-.resource-check-list > label.is-locked {
+.resource-check-list > label.is-locked,
+.resource-check-list > .resource-row.is-locked {
   cursor: default;
 }
-.resource-check-list > label.is-locked .ds-switch:disabled {
+.resource-check-list > label.is-locked .ds-switch:disabled,
+.resource-check-list > .resource-row.is-locked .ds-switch:disabled {
   /* 内置项是「始终开启」而不是「不可用」，不要整体变灰 */
   opacity: 0.6;
 }
-.resource-check-list label > span:first-child {
+.resource-check-list label > span:first-child,
+.resource-check-list .resource-row > span:first-child {
   display: grid;
   gap: 2px;
 }
@@ -10514,8 +10551,8 @@ body.is-dragging-workspace-file * {
 :where(:root[data-size="compact"], :root[data-size="medium"]) .agent-detail-header {
   padding-inline: 16px;
 }
-:where(:root[data-size="compact"], :root[data-size="medium"]) .agent-detail-tabs {
-  padding-inline: 16px;
+:where(:root[data-size="compact"], :root[data-size="medium"]) .agent-detail-page {
+  --detail-inline: 16px;
 }
 
 /* Shared controls */
@@ -10781,6 +10818,23 @@ body.is-dragging-workspace-file * {
 }
 .task-toolbar-actions > .ui-button {
   margin-left: var(--spacing-2);
+}
+.task-archived-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height-sm);
+  margin-right: var(--spacing-2);
+  padding: 0 var(--spacing-2-5);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+.task-archived-toggle.active,
+.task-archived-toggle:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-strong);
 }
 .task-working {
   display: inline-flex;
@@ -15075,6 +15129,12 @@ label.settings-row:hover {
   width: 280px;
   max-width: 100%;
 }
+.agent-desc-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.agent-desc-row .ui-textarea {
+  width: 100%;
+}
 .settings-row .ui-input[type="number"] {
   appearance: textfield;
   -moz-appearance: textfield;
@@ -18268,7 +18328,8 @@ body.is-resizing-col .terminal-split-resize::before {
   height: 20px;
 }
 .runtime-model-control { display: flex; gap: 6px; align-items: center; min-width: 0; }
-.runtime-model-control > :first-child { flex: 1 1 auto; min-width: 0; }
+.runtime-model-control > .ui-input,
+.runtime-model-control > .ds-select { flex: 1 1 auto; min-width: 0; }
 .runtime-model-control .is-loading svg { animation: ds-spin var(--motion-spin-duration, 0.9s) linear infinite; }
 .runtime-model-hint { color: var(--color-text-tertiary); font-size: 11.5px; font-weight: 400; line-height: 1.45; }
 .runtime-model-hint.is-warn { color: var(--color-warning); }

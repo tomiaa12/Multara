@@ -23,6 +23,7 @@ export type ContextMenuItem = {
   checked?: boolean;
   type?: "sep";
   icon?: string;
+  children?: ContextMenuItem[];
 };
 
 const props = defineProps<{
@@ -85,7 +86,7 @@ watch(() => [props.x, props.y], () => nextTick(place));
 <template>
   <UiSheet v-if="asSheet" :title="t('responsive.sheet.actions')" @close="emit('close')">
     <div class="context-menu is-sheet" role="menu">
-      <ContextMenuItems :items="items" @select="emit('select', $event)" />
+      <ContextMenuItems :items="items" inline @select="emit('select', $event)" />
     </div>
   </UiSheet>
   <!-- Teleport 到 body，避免被 UiPane overflow / 容器裁剪（如 SCM 分支 … 菜单） -->

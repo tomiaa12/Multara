@@ -1,36 +1,36 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { vMotion } from "../ui/motion";
 import { vDetailsMotion } from "../ui/motion";
-import { BarChart3, LayoutDashboard, ListTodo, Settings2, Sparkles, Trash2, Wrench } from "@lucide/vue";
-import SideNav, { type SideNavGroup, type SideNavItem } from "../components/SideNav.vue";
-import { SETTINGS_NAV_WIDTH_KEY } from "../components/side-nav";
+import { Trash2, Wrench } from "@lucide/vue";
+import SegmentedTabs from "../components/ui/SegmentedTabs.vue";
+import EditorWithDiff from "../components/workbench/EditorWithDiff.vue";
+import WorkspaceFileTree from "../components/workbench/WorkspaceFileTree.vue";
+import MarkdownPreview from "../components/workbench/MarkdownPreview.vue";
+import MarkdownSourceSwitch from "../components/workbench/MarkdownSourceSwitch.vue";
+import { currentDocumentTheme, monacoThemeName, watchDocumentTheme } from "../editor/monaco-workspace";
 import { useRoute, useRouter } from "vue-router";
-import type { Agent, AgentActivityRecord, RunStatistics, UsageDay } from "../domain/types";
+import type { Agent, AgentActivityRecord, FileEntry, InboxItem, RunStatistics, UsageDay } from "../domain/types";
 import { isMiku } from "../domain/types";
 import AgentAvatar from "../components/AgentAvatar.vue";
+import CliSourceIcon from "../components/CliSourceIcon.vue";
 import AvatarPicker from "../components/AvatarPicker.vue";
 import ProviderLogo from "../components/ProviderLogo.vue";
 import RuntimeModelSelect from "../components/RuntimeModelSelect.vue";
 import RuntimeSelect from "../components/RuntimeSelect.vue";
 import { confirmDialog } from "../components/ui/confirm-dialog";
+import { withoutDelegatedUnread } from "../domain/inbox";
 import { locale, t } from "../i18n";
 import { agentSystemContext, getRunStatistics, listAgentMemory, listAgentRuns, readAgentMemory, writeAgentMemory, type AgentMemoryFile, type AgentSystemContext } from "../services/backend";
 import { useAppStore } from "../stores/app";
+import InboxList from "./inbox/InboxList.vue";
+import { sortedInboxItems } from "./inbox/inbox-row";
 import { relativeTime, taskStatusLabel } from "./task-board";
 import { emptyUsageDay, formatDuration, formatTokens, formatUsd, totalTokens } from "./usage-format";
 import { syncDraft } from "./draft-sync";
 
-type DetailSection = "overview" | "tasks" | "stats" | "capabilities" | "settings";
+type DetailSection = "overview" | "stats" | "capabilities" | "settings";
 type CapabilityTab = "instructions" | "skills" | "mcp" | "memory";
-
-const SECTION_NAV = computed(() => [
-  { id: "overview" as const, label: t("agent.tab.overview"), icon: LayoutDashboard },
-  { id: "tasks" as const, label: t("agent.tab.tasks"), icon: ListTodo },
-  { id: "stats" as const, label: t("agent.tab.stats"), icon: BarChart3 },
-  { id: "capabilities" as const, label: t("agent.tab.capabilities"), icon: Sparkles },
-  { id: "settings" as const, label: t("agent.tab.settings"), icon: Settings2 },
-]);
 
 const STAT_RANGES = computed(() => [
   { days: "7", label: t("agent.stats.days", { n: 7 }) },
@@ -43,6 +43,14 @@ const router = useRouter();
 const store = useAppStore();
 const section = ref<DetailSection>("overview");
 const capabilityTab = ref<CapabilityTab>("instructions");
+const productMode = ref<"preview" | "source">("source");
+const notesMode = ref<"preview" | "source">("source");
+const memoryMode = ref<"preview" | "source">("source");
+const stickyScroll = computed(() => store.data?.settings.stickyScroll !== "false");
+const wordWrap = computed(() => store.data?.settings.wordWrap === "true");
+const editorTheme = ref(monacoThemeName(currentDocumentTheme()));
+let stopThemeWatch: (() => void) | undefined;
+let instructionSaveTimer = 0;
 const busy = ref(false);
 const error = ref("");
 const removeError = ref("");
@@ -59,20 +67,12 @@ const tasks = computed(() =>
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
 );
 
-const sectionNavGroups = computed<SideNavGroup[]>(() => [{
-  items: SECTION_NAV.value.map((item) => ({
-    id: item.id,
-    label: item.label,
-    icon: item.icon,
-    active: section.value === item.id,
-    badge: item.id === "tasks" && tasks.value.length ? tasks.value.length : undefined,
-  })),
-}]);
-
-function onSectionSelect(item: SideNavItem) {
-  const id = item.id as DetailSection;
-  if (SECTION_NAV.value.some((entry) => entry.id === id)) section.value = id;
-}
+const sectionTabs = computed(() => [
+  { id: "overview", label: t("agent.tab.overview") },
+  { id: "stats", label: t("agent.tab.stats") },
+  { id: "capabilities", label: t("agent.tab.capabilities") },
+  { id: "settings", label: t("agent.tab.settings") },
+]);
 
 const skills = computed(() => store.data?.resources.filter((item) => item.kind === "skill") ?? []);
 const mcps = computed(() => store.data?.resources.filter((item) => item.kind === "mcp") ?? []);
@@ -115,6 +115,20 @@ function mcpAuthLabel(resource: { needsAuth: boolean; configStatus: string }) {
 function agentDescription(item: Agent) {
   if (isMiku(item)) return t("miku.description");
   return item.description || t("agent.noDescription");
+}
+
+const memoryTreeKey = computed(() => memoryFiles.value.map((file) => file.name).join("\0"));
+
+function listMemoryDirectory(path: string): Promise<FileEntry[]> {
+  if (path) return Promise.resolve([]);
+  return Promise.resolve(memoryFiles.value.map((file) => ({
+    name: file.name,
+    path: file.name,
+    isDirectory: false,
+    depth: 0,
+    size: file.bytes,
+    mtime: Date.parse(file.updatedAt) || undefined,
+  })));
 }
 
 async function loadMemory(name = memoryName.value) {
@@ -245,7 +259,39 @@ watch(locale, () => {
 });
 
 const activeRuns = computed(() => runs.value.filter((item) => item.status === "running" || item.status === "queued"));
-const recentRuns = computed(() => runs.value.filter((item) => item.status !== "running" && item.status !== "queued"));
+const agentInboxItems = computed(() => {
+  const id = agent.value?.id;
+  if (!id) return [];
+  const sessions = store.data?.sessions ?? [];
+  const allTasks = store.data?.tasks ?? [];
+  const sessionById = new Map(sessions.map((item) => [item.id, item]));
+  const taskById = new Map(allTasks.map((item) => [item.id, item]));
+  const taskBySession = new Map(allTasks.map((item) => [item.sessionId, item]));
+  const belongs = (item: InboxItem) => {
+    const session = sessionById.get(item.sessionId);
+    if (session?.targetType === "agent" && session.targetId === id) return true;
+    const task = (item.taskId ? taskById.get(item.taskId) : undefined) ?? taskBySession.get(item.sessionId);
+    return task?.agentId === id;
+  };
+  const inbox = sortedInboxItems(withoutDelegatedUnread(store.data?.inbox ?? [], allTasks)).filter(belongs);
+  const covered = new Set(inbox.flatMap((item) => [item.taskId ?? "", item.sessionId]));
+  const missingTasks: InboxItem[] = allTasks
+    .filter((task) => task.agentId === id && !task.parentTaskId && !covered.has(task.id) && !covered.has(task.sessionId))
+    .map((task) => ({
+      id: `task:${task.id}`,
+      sessionId: task.sessionId,
+      projectId: null,
+      taskId: task.id,
+      title: task.title,
+      preview: taskStatusLabel(task.status),
+      status: task.status,
+      read: true,
+      readMessageId: null,
+      unreadCount: 0,
+      createdAt: task.updatedAt,
+    }));
+  return [...inbox, ...missingTasks].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+});
 
 const draft = reactive<Omit<Agent, "id">>({
   name: "",
@@ -363,10 +409,85 @@ function onRuntimePick() {
   void saveDraft();
 }
 
-function saveInstructionsOnBlur() {
-  if (isChief.value) return;
-  void saveDraft();
+function onInstructionsChange(content: string, fromUser: boolean) {
+  if (!fromUser || isChief.value) return;
+  draft.instructions = content;
+  window.clearTimeout(instructionSaveTimer);
+  instructionSaveTimer = window.setTimeout(() => void saveDraft(), 400);
 }
+
+function onMemoryChange(content: string, fromUser: boolean) {
+  if (!fromUser) return;
+  memoryText.value = content;
+}
+
+type ChainEditor = {
+  getEditor: () => {
+    getScrollTop: () => number;
+    getScrollHeight: () => number;
+    getLayoutInfo: () => { height: number };
+  } | null;
+};
+
+const productEditor = ref<ChainEditor | null>(null);
+const notesEditor = ref<ChainEditor | null>(null);
+
+function wheelDeltaY(event: WheelEvent) {
+  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return event.deltaY * 16;
+  if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) return event.deltaY * window.innerHeight;
+  return event.deltaY;
+}
+
+function elementCanScroll(el: HTMLElement, deltaY: number) {
+  if (deltaY > 0) return el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+  return el.scrollTop > 1;
+}
+
+function editorCanScroll(editor: NonNullable<ReturnType<ChainEditor["getEditor"]>>, deltaY: number) {
+  const top = editor.getScrollTop();
+  const max = Math.max(0, editor.getScrollHeight() - editor.getLayoutInfo().height);
+  if (deltaY > 0) return top < max - 1;
+  return top > 1;
+}
+
+/** 编辑器滚到头之后，把滚轮交给页面，避免停在框里。 */
+function chainEditorWheel(event: WheelEvent, editor: ChainEditor | null) {
+  if (event.ctrlKey || event.metaKey) return;
+  const deltaY = wheelDeltaY(event);
+  if (!deltaY) return;
+  const host = event.currentTarget;
+  if (!(host instanceof HTMLElement)) return;
+  const page = host.closest(".settings-body");
+  if (!(page instanceof HTMLElement)) return;
+  const preview = host.querySelector(".md-preview");
+  const monaco = editor?.getEditor() ?? null;
+  const inner = preview instanceof HTMLElement
+    ? elementCanScroll(preview, deltaY)
+    : monaco
+      ? editorCanScroll(monaco, deltaY)
+      : false;
+  if (inner) return;
+  const next = page.scrollTop + deltaY;
+  if (next === page.scrollTop) return;
+  page.scrollTop = next;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+function openSkill(id: string) {
+  void router.push(`/skills/${encodeURIComponent(id)}`);
+}
+
+onMounted(() => {
+  stopThemeWatch = watchDocumentTheme((theme) => {
+    editorTheme.value = monacoThemeName(theme);
+  });
+});
+
+onUnmounted(() => {
+  stopThemeWatch?.();
+  window.clearTimeout(instructionSaveTimer);
+});
 
 async function remove() {
   if (!agent.value || !(await confirmDialog(t("agent.deleteConfirm", { name: agent.value.name }), { danger: true }))) {
@@ -399,6 +520,16 @@ function openRun(run: AgentActivityRecord) {
   if (run.taskId) void router.push(`/tasks/${run.taskId}`);
   else if (run.projectId) void router.push(`/projects/${run.projectId}`);
 }
+
+function openAgentInboxItem(item: InboxItem) {
+  const listed = (store.data?.inbox ?? []).some((entry) => entry.sessionId === item.sessionId);
+  if (listed) {
+    void router.push({ path: "/inbox", query: { session: item.sessionId } });
+    return;
+  }
+  if (item.taskId) void router.push(`/tasks/${item.taskId}`);
+  else if (item.projectId) void router.push(`/projects/${item.projectId}`);
+}
 </script>
 
 <template>
@@ -417,17 +548,9 @@ function openRun(run: AgentActivityRecord) {
       <UiButton v-if="!isChief" variant="ghost" size="icon" class="agent-delete" :tip="t('agent.delete')" @click="remove"><Trash2 :size="15" /></UiButton>
     </header>
     <p v-if="removeError" class="form-error agent-detail-error">{{ removeError }}</p>
+    <SegmentedTabs v-model="section" class="agent-detail-tabs" :label="t('agent.tabsAria')" :items="sectionTabs" />
 
-    <div class="settings-shell agent-detail-shell">
-      <SideNav
-        class="settings-nav"
-        :aria-label="t('agent.tabsAria')"
-        :groups="sectionNavGroups"
-        :width-key="SETTINGS_NAV_WIDTH_KEY"
-        @select="onSectionSelect"
-      />
-
-      <div class="settings-body">
+    <div class="settings-body agent-detail-main">
         <div v-if="section === 'overview'" v-motion="{ enter: 'page' }" class="agent-detail-body vs-scroll">
       <div class="agent-overview">
         <div class="agent-run-column">
@@ -449,17 +572,15 @@ function openRun(run: AgentActivityRecord) {
           <section>
             <header>
               <h2>{{ t("agent.recentRuns") }}</h2>
-              <p v-if="!recentRuns.length">{{ t("agent.noRecentRuns") }}</p>
+              <p v-if="!agentInboxItems.length">{{ t("agent.noRecentRuns") }}</p>
             </header>
-            <div v-if="recentRuns.length" class="agent-run-list">
-              <button v-for="run in recentRuns" :key="run.id" type="button" class="agent-run-row" @click="openRun(run)">
-                <span class="agent-run-mark" :data-status="run.status" />
-                <span>
-                  <strong>{{ runTitle(run) }}</strong>
-                  <small>{{ runStatusLabel(run.status) }} · {{ relativeTime(run.completedAt || run.createdAt) }}</small>
-                </span>
-              </button>
-            </div>
+            <InboxList
+              v-if="agentInboxItems.length"
+              class="agent-recent-runs"
+              :items="agentInboxItems"
+              prompt-title
+              @select="openAgentInboxItem"
+            />
           </section>
         </div>
 
@@ -556,27 +677,6 @@ function openRun(run: AgentActivityRecord) {
       </div>
         </div>
 
-        <div v-else-if="section === 'tasks'" v-motion="{ enter: 'page' }" class="agent-detail-body vs-scroll">
-      <div class="agent-task-list">
-        <div v-if="!tasks.length" class="ds-empty">
-          <span class="ds-empty-icon"><ListTodo :size="18" /></span>
-          <h3>{{ t("agent.tasks.emptyTitle") }}</h3>
-          <p>{{ t("agent.tasks.emptyHint") }}</p>
-        </div>
-        <button
-          v-for="task in tasks"
-          :key="task.id"
-          type="button"
-          class="agent-task-row"
-          @click="router.push(`/tasks/${task.id}`)"
-        >
-          <strong>{{ task.title }}</strong>
-          <span class="ds-badge">{{ taskStatusLabel(task.status) }}</span>
-          <em>{{ relativeTime(task.updatedAt) }}</em>
-        </button>
-      </div>
-        </div>
-
         <div v-else-if="section === 'capabilities'" v-motion="{ enter: 'page' }" class="settings-panel agent-detail-panel">
           <header class="settings-heading">
             <div>
@@ -599,20 +699,55 @@ function openRun(run: AgentActivityRecord) {
                 <strong>{{ t("agent.productIdentity") }}</strong>
                 <p>{{ t("agent.productIdentityHint") }}</p>
               </div>
-              <UiTextarea :model-value="agent.systemInstructions ?? ''" rows="10" readonly />
+              <div class="agent-md-editor" @wheel.capture="chainEditorWheel($event, productEditor)">
+                <MarkdownSourceSwitch v-model="productMode" />
+                <MarkdownPreview
+                  v-if="productMode === 'preview'"
+                  :content="agent.systemInstructions ?? ''"
+                  path="instructions.md"
+                />
+                <EditorWithDiff
+                  ref="productEditor"
+                  v-show="productMode !== 'preview'"
+                  file-path="product-instructions.md"
+                  :workspace-id="agent.id"
+                  :content="agent.systemInstructions ?? ''"
+                  language="markdown"
+                  read-only
+                  :git="false"
+                  :theme="editorTheme"
+                  :sticky-scroll="stickyScroll"
+                  :word-wrap="wordWrap"
+                />
+              </div>
             </div>
             <div class="settings-row settings-row-stack settings-row-start">
               <div>
                 <strong>{{ isChief ? t("agent.workspaceNotes") : t("agent.systemInstructions") }}</strong>
                 <p v-if="!isChief">{{ t("agent.cap.instructionsHint") }}</p>
               </div>
-              <UiTextarea
-                v-model="draft.instructions"
-                :rows="isChief ? 8 : 14"
-                :readonly="isChief"
-                :placeholder="t('agent.instructionsPlaceholder')"
-                @blur="saveInstructionsOnBlur"
-              />
+              <div class="agent-md-editor" @wheel.capture="chainEditorWheel($event, notesEditor)">
+                <MarkdownSourceSwitch v-model="notesMode" />
+                <MarkdownPreview
+                  v-if="notesMode === 'preview'"
+                  :content="draft.instructions"
+                  path="instructions.md"
+                />
+                <EditorWithDiff
+                  ref="notesEditor"
+                  v-show="notesMode !== 'preview'"
+                  file-path="instructions.md"
+                  :workspace-id="agent.id"
+                  :content="draft.instructions"
+                  language="markdown"
+                  :read-only="isChief"
+                  :git="false"
+                  :theme="editorTheme"
+                  :sticky-scroll="stickyScroll"
+                  :word-wrap="wordWrap"
+                  @change="onInstructionsChange"
+                />
+              </div>
             </div>
             <details v-details-motion v-if="showPlatformBrief && systemContext" class="agent-system-brief settings-row-stack">
               <summary>{{ t("agent.platformBrief") }} <small>{{ t("agent.platformBriefHint") }}</small></summary>
@@ -620,18 +755,36 @@ function openRun(run: AgentActivityRecord) {
             </details>
           </section>
           <section v-else-if="capabilityTab === 'memory'" class="settings-card agent-detail-memory">
-            <div class="agent-memory-files">
-              <button
-                v-for="file in memoryFiles"
-                :key="file.name"
-                type="button"
-                :class="{ active: file.name === memoryName }"
-                @click="openMemoryFile(file.name)"
-              >{{ file.name }}</button>
-              <p v-if="!memoryFiles.length">{{ t("agent.memory.empty") }}</p>
-            </div>
+            <WorkspaceFileTree
+              :key="memoryTreeKey"
+              class="agent-memory-files"
+              :state-key="`agent-memory.${agent.id}`"
+              :selected-path="memoryName"
+              :list-directory="listMemoryDirectory"
+              @open="openMemoryFile"
+            />
             <div class="agent-memory-editor">
-              <UiTextarea v-model="memoryText" rows="16" :placeholder="t('agent.memory.placeholder')" />
+              <div class="agent-md-editor">
+                <MarkdownSourceSwitch v-model="memoryMode" />
+                <MarkdownPreview
+                  v-if="memoryMode === 'preview'"
+                  :content="memoryText"
+                  :path="memoryName || 'MEMORY.md'"
+                />
+                <EditorWithDiff
+                  v-show="memoryMode !== 'preview'"
+                  :key="memoryName"
+                  :file-path="memoryName || 'MEMORY.md'"
+                  :workspace-id="agent.id"
+                  :content="memoryText"
+                  language="markdown"
+                  :git="false"
+                  :theme="editorTheme"
+                  :sticky-scroll="stickyScroll"
+                  :word-wrap="wordWrap"
+                  @change="onMemoryChange"
+                />
+              </div>
               <div class="agent-memory-actions">
                 <UiButton type="button" :disabled="memoryBusy" @click="saveMemory">{{ t("agent.memory.save") }}</UiButton>
                 <span v-if="memoryStatus">{{ memoryStatus }}</span>
@@ -649,31 +802,44 @@ function openRun(run: AgentActivityRecord) {
               <UiInput v-model="resourceQuery" type="search" :placeholder="t('agent.searchResource', { kind: capabilityTab === 'skills' ? t('agent.cap.skills') : t('agent.cap.mcp') })" />
             </div>
             <div class="resource-check-list">
-              <label v-for="resource in visibleResources" :key="resource.id">
+              <div
+                v-for="resource in visibleResources"
+                :key="resource.id"
+                class="resource-row"
+                :class="{ 'is-link': capabilityTab === 'skills' }"
+                @click="capabilityTab === 'skills' ? openSkill(resource.id) : undefined"
+              >
                 <span>
                   <strong>{{ resource.name }}</strong>
                   <small>{{ capabilityTab === "mcp" ? (resource.summary || resource.description) : (resource.description || resource.sourcePath) }}</small>
                 </span>
                 <span v-if="capabilityTab === 'mcp'" class="ds-badge" :data-tone="resource.configStatus === 'needs_auth' ? 'warning' : undefined">{{ mcpAuthLabel(resource) }}</span>
-                <span class="ds-badge">{{ resource.sourceLabel || resource.owner }}</span>
+                <span class="skill-source">
+                  <CliSourceIcon :owner="resource.owner || 'multara'" :size="16" />
+                  <span class="ds-badge">{{ resource.sourceLabel || resource.owner }}</span>
+                </span>
                 <input
                   class="ds-switch"
                   type="checkbox"
                   :checked="enabledIds.includes(resource.id)"
                   :aria-label="resource.name"
+                  @click.stop
                   @change="toggleResource(resource.id, ($event.target as HTMLInputElement).checked)"
                 />
-              </label>
+              </div>
               <template v-if="visibleBuiltinSkills.length">
                 <p class="resource-group-label">{{ t("agent.builtinGroup") }}</p>
-                <label v-for="item in visibleBuiltinSkills" :key="`builtin:${item.name}`" class="is-locked">
+                <div v-for="item in visibleBuiltinSkills" :key="`builtin:${item.name}`" class="resource-row is-locked">
                   <span>
                     <strong>{{ item.title || item.name }}</strong>
                     <small>{{ item.description }}</small>
                   </span>
-                  <span class="ds-badge" data-tone="purple">{{ t("agent.builtinBadge") }}</span>
+                  <span class="skill-source">
+                    <CliSourceIcon owner="multara" :size="16" />
+                    <span class="ds-badge" data-tone="purple">{{ t("agent.builtinBadge") }}</span>
+                  </span>
                   <input class="ds-switch" type="checkbox" checked disabled :aria-label="item.name" />
-                </label>
+                </div>
               </template>
               <p v-if="!tabResources.length && !builtinSkills.length" class="empty-copy">
                 {{ t("agent.noAuthItems", { kind: capabilityTab === 'skills' ? t('agent.cap.skills') : t('agent.cap.mcp') }) }}
@@ -709,11 +875,11 @@ function openRun(run: AgentActivityRecord) {
               <div><strong>{{ t("agent.field.name") }}</strong></div>
               <UiInput v-model="draft.name" required @blur="saveDraft()" />
             </div>
-            <div v-if="isChief" class="settings-row settings-row-start">
+            <div v-if="isChief" class="settings-row settings-row-start agent-desc-row">
               <div><strong>{{ t("agent.field.description") }}</strong></div>
               <UiTextarea :model-value="t('miku.description')" rows="4" readonly />
             </div>
-            <div v-else class="settings-row settings-row-start">
+            <div v-else class="settings-row settings-row-start agent-desc-row">
               <div><strong>{{ t("agent.field.description") }}</strong></div>
               <UiTextarea v-model="draft.description" rows="4" :placeholder="t('agent.descPlaceholder')" @blur="saveDraft()" />
             </div>
@@ -740,7 +906,6 @@ function openRun(run: AgentActivityRecord) {
           <p v-if="error" class="form-error">{{ error }}</p>
         </div>
       </div>
-    </div>
   </div>
 
   <section v-else class="page panel placeholder">

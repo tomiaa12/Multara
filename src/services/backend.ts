@@ -869,6 +869,17 @@ export async function acknowledgeTaskReview(taskId: string): Promise<Task> {
   return invoke<Task>("acknowledge_task_review", { taskId });
 }
 
+export async function setTaskArchived(taskId: string, archived: boolean): Promise<Task> {
+  if (!hasBackend()) {
+    const task = previewData.tasks.find((item) => item.id === taskId);
+    if (!task) throw new Error("任务不存在");
+    task.archivedAt = archived ? new Date().toISOString() : null;
+    task.updatedAt = new Date().toISOString();
+    return structuredClone(task);
+  }
+  return invoke<Task>("set_task_archived", { taskId, archived });
+}
+
 export async function updateTaskStatus(taskId: string, status: TaskStatus): Promise<Task[]> {
   if (!hasBackend()) {
     const task = previewData.tasks.find((item) => item.id === taskId);

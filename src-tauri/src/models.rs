@@ -432,6 +432,9 @@ pub struct Task {
     /// `pending` 代码待检查，`seen` 已检查。没改文件时为空。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review: Option<String>,
+    /// 归档时间。有值时任务列表不再展示。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived_at: Option<String>,
 }
 
 fn is_zero(value: &i64) -> bool {

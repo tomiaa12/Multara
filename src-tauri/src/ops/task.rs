@@ -23,7 +23,7 @@ pub struct CreateTaskInput<'a> {
 const TASK_COLUMNS: &str = "t.id, t.session_id, t.title, t.description, t.agent_id, t.status,
                     t.created_at, t.updated_at, t.parent_task_id, t.labels_json, t.default_mode,
                     t.result_run_id, t.result_kind, t.result_reason, t.changed_file_count,
-                    t.changed_files_json, t.review, t.origin_session_id, t.origin_agent_id";
+                    t.changed_files_json, t.review, t.origin_session_id, t.origin_agent_id, t.archived_at";
 
 fn parse_labels(raw: String) -> Vec<String> {
     serde_json::from_str::<Vec<String>>(&raw)
@@ -65,6 +65,7 @@ fn map_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
         review: row.get(16)?,
         origin_session_id: row.get(17)?,
         origin_agent_id: row.get(18)?,
+        archived_at: row.get(19)?,
     })
 }
 
@@ -256,6 +257,7 @@ pub fn create(db: &mut Connection, input: CreateTaskInput<'_>) -> Result<Created
             review: None,
             origin_session_id: origin_session.map(str::to_string),
             origin_agent_id: origin_agent.map(str::to_string),
+            archived_at: None,
         },
         queued,
     })
@@ -1050,6 +1052,21 @@ pub fn update_status(db: &Connection, task_id: &str, status: &str) -> Result<Vec
     }
     // 拖到待办只改列，不重新排队。否则 enqueue 会立刻把状态同步回进行中，卡片拖不过去。
     list(db, None, None, None)
+}
+
+pub fn set_archived(db: &Connection, task_id: &str, archived: bool) -> Result<Task, String> {
+    let now = Utc::now().to_rfc3339();
+    let stamp: Option<String> = archived.then(|| now.clone());
+    let updated = db
+        .execute(
+            "UPDATE tasks SET archived_at=?1, updated_at=?2 WHERE id=?3",
+            params![stamp, now, task_id],
+        )
+        .map_err(|error| error.to_string())?;
+    if updated == 0 {
+        return Err(tr!("任务不存在"));
+    }
+    get(db, task_id)
 }
 
 pub fn acknowledge_review(db: &Connection, task_id: &str) -> Result<Task, String> {

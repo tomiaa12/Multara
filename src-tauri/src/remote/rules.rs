@@ -430,6 +430,7 @@ pub fn authorize(
             on(plan(perm, Post::None), "run", run_id)
         }
         "update_task_status"
+        | "set_task_archived"
         | "update_task_meta"
         | "acknowledge_task_review"
         | "delete_task"

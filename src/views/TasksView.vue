@@ -90,6 +90,7 @@ const projectFilters = ref<string[]>([]);
 const tagFilters = ref<string[]>([]);
 const showDone = ref(loadDisplay().showDone);
 const showCancelled = ref(loadDisplay().showCancelled);
+const showArchived = ref(false);
 const displayOpen = ref(false);
 const requirementCategories = sharedRequirementCategories();
 const categories = computed(() => requirementCategories.value.categories);
@@ -129,6 +130,7 @@ const tagFilterOptions = computed(() =>
 const sessionsById = computed(() => new Map((store.data?.sessions ?? []).map((item) => [item.id, item])));
 const filtered = computed(() =>
   tasks.value.filter((task) => {
+    if (Boolean(task.archivedAt) !== showArchived.value) return false;
     const session = sessionsById.value.get(task.sessionId);
     if (scope.value === "agent" && agentFilter.value && task.agentId !== agentFilter.value) return false;
     if (scope.value === "squad") {
@@ -184,7 +186,7 @@ const workingCount = computed(() => {
       .map((event) => event.sessionId),
   );
   return new Set(
-    tasks.value.filter((task) => activeSessions.has(task.sessionId)).map((task) => task.agentId),
+    tasks.value.filter((task) => !task.archivedAt && activeSessions.has(task.sessionId)).map((task) => task.agentId),
   ).size;
 });
 const menuTask = computed(() => tasks.value.find((task) => task.id === cardMenu.value?.taskId));
@@ -192,11 +194,15 @@ const cardMenuItems = computed<ContextMenuItem[]>(() => [
   { id: "open", label: t("tasks.open") },
   { id: "copy", label: t("tasks.copyTitle") },
   { type: "sep" },
-  ...TASK_COLUMNS.map((column) => ({
-    id: `status:${column.id}`,
-    label: column.label,
-    checked: menuTask.value?.status === column.id,
-  })),
+  {
+    label: t("tasks.setStatus"),
+    children: TASK_COLUMNS.map((column) => ({
+      id: `status:${column.id}`,
+      label: column.label,
+      checked: menuTask.value?.status === column.id,
+    })),
+  },
+  { id: "archive", label: menuTask.value?.archivedAt ? t("tasks.unarchive") : t("tasks.archive") },
   { type: "sep" },
   { id: "delete", label: t("tasks.delete") },
 ]);
@@ -261,16 +267,20 @@ const visibleTasks = computed(() => filtered.value.filter((task) => {
   if (task.status === "cancelled" && !showCancelled.value) return false;
   return true;
 }));
+/** 看板只放顶层任务。子任务留在父任务详情里，不单独占一张卡片。 */
+function isBoardTask(task: Task) {
+  return !task.parentTaskId;
+}
 const boardColumns = computed(() => {
   if (boardGroup.value === "status") {
     return columns.value.map((column) => ({
       id: column.id,
       label: column.label,
       status: column.id as TaskStatus,
-      tasks: columnTasks(column.id),
+      tasks: columnTasks(column.id).filter(isBoardTask),
     }));
   }
-  const tasks = visibleTasks.value;
+  const tasks = visibleTasks.value.filter(isBoardTask);
   if (boardGroup.value === "agent") {
     const groups = new Map<string, Task[]>();
     for (const task of tasks) {
@@ -516,6 +526,14 @@ async function onCardMenu(id: string) {
     }
     return;
   }
+  if (id === "archive") {
+    try {
+      await store.setTaskArchived(task.id, !task.archivedAt);
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : String(cause);
+    }
+    return;
+  }
   if (id.startsWith("status:")) {
     const status = id.slice("status:".length) as TaskStatus;
     if (status === task.status) return;
@@ -617,6 +635,13 @@ function onColumnMenu(id: string) {
         </div>
       </div>
       <div class="task-toolbar-actions">
+        <button
+          type="button"
+          class="task-archived-toggle"
+          :class="{ active: showArchived }"
+          :aria-pressed="showArchived"
+          @click="showArchived = !showArchived"
+        >{{ t("tasks.archived") }}</button>
         <span class="task-working">
           <i class="ds-dot" :data-tone="workingCount ? 'success' : undefined" />
           {{ t("tasks.working", { n: workingCount }) }}

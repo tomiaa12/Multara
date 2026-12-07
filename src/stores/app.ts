@@ -880,6 +880,13 @@ export const useAppStore = defineStore("app", () => {
     return task;
   }
 
+  async function setTaskArchived(taskId: string, archived: boolean) {
+    if (!data.value) return;
+    const task = await backend.setTaskArchived(taskId, archived);
+    const index = data.value.tasks.findIndex((item) => item.id === task.id);
+    if (index >= 0) data.value.tasks[index] = task;
+  }
+
   async function updateTaskStatus(taskId: string, status: TaskStatus) {
     if (!data.value) return;
     data.value.tasks = await backend.updateTaskStatus(taskId, status);
@@ -2377,6 +2384,7 @@ export const useAppStore = defineStore("app", () => {
     updateTaskMeta,
     acknowledgeTaskReview,
     updateTaskStatus,
+    setTaskArchived,
     startTask,
     deleteTask,
     confirmDeleteTask,

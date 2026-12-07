@@ -3835,6 +3835,18 @@ pub fn acknowledge_task_review(
 }
 
 #[tauri::command]
+pub fn set_task_archived(
+    task_id: String,
+    archived: bool,
+    app: AppHandle,
+) -> Result<Task, String> {
+    let _span = crate::diag::span("set_task_archived");
+    let state = app.state::<AppState>();
+    let db = state.lock_db()?;
+    ops::task::set_archived(&db, &task_id, archived)
+}
+
+#[tauri::command]
 pub fn update_task_status(
     task_id: String,
     status: String,
