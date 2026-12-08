@@ -697,6 +697,7 @@ const runShellStyle = computed(() => {
                   :max="AVATAR_VISIBLE"
                   :size="24"
                   :dialog-title="t('dashboard.col.workers')"
+                  stage-only
                 />
               </td>
               <td class="req-col-actions" @click.stop>

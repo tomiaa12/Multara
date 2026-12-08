@@ -530,6 +530,8 @@ export interface LiveWorkOptions {
   idleSeconds?: number;
   /** 明确的运行时重试信号；不传时从 timeline 里找。 */
   retrying?: RetrySignal | null;
+  /** 只保留阶段文案，不拼命令、文件名等具体内容。 */
+  stageOnly?: boolean;
 }
 
 export function isRetryItem(item: TimelineItem | null | undefined): boolean {
@@ -746,13 +748,13 @@ export function liveWorkParts(
   const stage = liveStageKey(items, options?.status, { idleSeconds: options?.idleSeconds });
   // 还有没返回的修改时优先列出，不因后面跟上读取或正文就把它们藏掉。
   const pendingEdits = pendingEditNames(items);
-  if (pendingEdits.length) {
+  if (pendingEdits.length && !options?.stageOnly) {
     return pendingEdits.map((name, index) => ({
       label: `${index ? "" : prefix}${editFileLabel(name, options?.language)}`,
       elapsed,
     }));
   }
-  if (stage === "chat.makingEdits") {
+  if (stage === "chat.makingEdits" && !options?.stageOnly) {
     const pending = pendingEditNames(items);
     const names = pending.length ? pending : [latestEditName(items)].filter(Boolean);
     if (names.length) {
@@ -763,7 +765,7 @@ export function liveWorkParts(
     }
   }
   const base = translate(stage, options?.language);
-  const detail = liveWorkDetail(latestWorkItem(items));
+  const detail = options?.stageOnly ? "" : liveWorkDetail(latestWorkItem(items));
   return [{ label: `${prefix}${detail ? `${base} ${detail}` : base}`, elapsed }];
 }
 

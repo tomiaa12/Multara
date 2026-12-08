@@ -100,6 +100,16 @@ describe("liveWorkLabel", () => {
       12,
       { status: "running", language: "zh-CN" },
     )).toBe("运行命令 跑单测 · 12 秒");
+    expect(liveWorkLabel(
+      [item("tool_use", "Shell", { command: "pnpm test", description: "跑单测" })],
+      12,
+      { status: "running", language: "zh-CN", stageOnly: true },
+    )).toBe("运行命令 · 12 秒");
+    expect(liveWorkLabel(
+      [item("tool_use", "StrReplace", { path: "src/styles.css" })],
+      4,
+      { status: "running", language: "zh-CN", stageOnly: true },
+    )).toBe("编辑文件 · 4 秒");
     expect(liveWorkLabel([item("tool_use", "Read", { path: ".env.dev" })], 65, { status: "running", language: "zh-CN" })).toBe("读取文件 .env.dev · 1 分 5 秒");
     expect(liveWorkLabel([item("tool_use", "Read", { path: ".env.dev" })], 65, { status: "running", language: "en" })).toBe("Reading files .env.dev · 1m 5s");
     expect(liveWorkLabel(

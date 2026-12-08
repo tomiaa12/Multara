@@ -44,6 +44,7 @@ withDefaults(defineProps<{
         :max="max"
         :size="size"
         :live-spinner="liveSpinner"
+        stage-only
         :dialog-title="t('dashboard.col.workers')"
       />
     </span>

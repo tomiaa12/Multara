@@ -30,6 +30,8 @@ const props = withDefaults(defineProps<{
   dialogTitle?: string;
   /** 运行中时在头像左侧转圈。工作台切换需求的下拉用。 */
   liveSpinner?: boolean;
+  /** 只显示阶段说明，不带具体命令或文件名。需求列表和切换下拉用。 */
+  stageOnly?: boolean;
 }>(), {
   fallback: () => [],
   idleLabel: "",
@@ -38,6 +40,7 @@ const props = withDefaults(defineProps<{
   size: 18,
   dialogTitle: "",
   liveSpinner: false,
+  stageOnly: false,
 });
 
 const store = useAppStore();
@@ -85,6 +88,7 @@ const liveLabel = computed(() => {
     status,
     idleSeconds,
     retrying: retryItem ? latestRetrySignal([retryItem]) : null,
+    stageOnly: props.stageOnly,
   })[0]?.label ?? "";
 });
 
