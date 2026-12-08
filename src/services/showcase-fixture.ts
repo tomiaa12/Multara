@@ -369,6 +369,59 @@ export function showcaseFile(workspaceId: string, path: string): FileContent | n
   };
 }
 
+export function showcaseDeviceHosts() {
+  return [{ alias: "studio", target: "lin@192.168.1.20", label: "Studio" }];
+}
+
+export function showcaseHostDevices() {
+  return {
+    devices: [
+      {
+        id: "ios:iphone-17",
+        name: "iPhone 17",
+        platform: "ios" as const,
+        kind: "simulator" as const,
+        state: "booted" as const,
+        detail: "iOS 26.3",
+      },
+      {
+        id: "ios:iphone-16",
+        name: "iPhone 16",
+        platform: "ios" as const,
+        kind: "simulator" as const,
+        state: "off" as const,
+        detail: "iOS 18.5",
+      },
+      {
+        id: "ssh:studio/ios:iphone-16-pro",
+        name: "iPhone 16 Pro",
+        platform: "ios" as const,
+        kind: "simulator" as const,
+        state: "off" as const,
+        detail: "iOS 18.5",
+        host: "studio",
+      },
+      {
+        id: "avd:Pixel_8",
+        name: "Pixel 8",
+        platform: "android" as const,
+        kind: "emulator" as const,
+        state: "off" as const,
+        detail: "API 35",
+      },
+      {
+        id: "adb:pixel-7",
+        name: "Pixel 7",
+        platform: "android" as const,
+        kind: "phone" as const,
+        state: "booted" as const,
+        detail: "Android 15",
+      },
+    ],
+    notes: [] as string[],
+  };
+}
+
 export function showcaseGit(projectId: string): GitRepositoryStatus[] {
   if (projectId !== "req-login") return [];
   return [

@@ -20,7 +20,8 @@ import { inTauri } from "../../services/runtime-env";
 import UiButton from "../ui/UiButton.vue";
 import UiInput from "../ui/UiInput.vue";
 import UiModal from "../ui/UiModal.vue";
-import { captureHubScreenshot, fetchDeviceAxTree, type DeviceAxElement } from "./device-hub-api";
+import { captureHubScreenshot, fetchDeviceAxTree, readAndroidFold, setAndroidFold, type AndroidFoldPosture, type AndroidFoldState, type DeviceAxElement } from "./device-hub-api";
+import { foldHingeAngle } from "./device-fold";
 import { hubStreamAvailable, sendDeviceButton, sendDeviceTouch, sendServeSim, startHubStream, stopHubStream, transportId } from "./device-hub-stream";
 import { mountDevicePhone, type DevicePhoneView } from "./device-phone";
 import { mapPointerToDevice } from "./device-pointer";
@@ -73,6 +74,12 @@ const axFrame = ref({ left: 0, top: 0, width: 0, height: 0 });
 const screenHost = ref<HTMLElement | null>(null);
 let axTimer = 0;
 let axAbort: AbortController | null = null;
+const fold = ref<AndroidFoldState | null>(null);
+const duoPose = ref<"closed" | "opened">("closed");
+const isDuo = computed(() => /^iPhone Duo$/i.test(selected()?.name ?? ""));
+let foldTimer = 0;
+let foldAbort: AbortController | null = null;
+let foldBusy = false;
 const presentation = ref<"phone" | "flat">("phone");
 const textSizes = ["small", "default", "large", "extra-large"] as const;
 const orientations = ["portrait", "landscape_left", "portrait_upside_down", "landscape_right"] as const;
@@ -476,6 +483,7 @@ function ensurePhone() {
     phone.setDevice(device.platform, device.name, aspect);
     phone.setFacing(facingAngle(facing.value));
     phone.setFit(props.placed === "float" ? 0.5 : 0.565);
+    applyFold();
   }
   window.clearInterval(paintTimer);
   paintTimer = window.setInterval(paintFrame, 1000 / 30);
@@ -856,8 +864,82 @@ watch(() => [props.mode, props.deviceId, selected()?.name] as const, () => {
     phone.setDevice(device.platform, device.name, aspect);
     phone.setFacing(facingAngle(facing.value));
     phone.setFit(props.placed === "float" ? 0.5 : 0.565);
+    applyFold();
   });
 }, { immediate: true });
+
+function stopFold() {
+  window.clearInterval(foldTimer);
+  foldTimer = 0;
+  foldAbort?.abort();
+  foldAbort = null;
+}
+
+function applyFold() {
+  phone?.setFold(fold.value?.supported ? foldHingeAngle(fold.value) : null);
+}
+
+async function pullFold() {
+  if (foldBusy) return;
+  const device = selected();
+  const hubId = device ? transportId(device) : null;
+  if (!device || device.platform !== "android" || !hubId) return;
+  foldAbort?.abort();
+  const controller = new AbortController();
+  foldAbort = controller;
+  try {
+    const next = await readAndroidFold(hubId, controller.signal, device.host);
+    if (foldAbort !== controller || foldBusy) return;
+    fold.value = next;
+    applyFold();
+  } catch {
+    /* 折叠接口不存在或这一次失败时，保持当前机框。 */
+  }
+}
+
+async function changeFold(posture: AndroidFoldPosture) {
+  const device = selected();
+  if (isDuo.value) {
+    duoPose.value = posture;
+    phone?.setFold(posture === "closed" ? 0 : 180);
+    return;
+  }
+  const hubId = device ? transportId(device) : null;
+  if (!device || !hubId || foldBusy || device.state !== "booted") return;
+  const previous = fold.value;
+  foldBusy = true;
+  phone?.setFold(posture === "closed" ? 0 : 180);
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 12_000);
+  try {
+    const next = await setAndroidFold(hubId, posture, controller.signal, device.host);
+    fold.value = next;
+    applyFold();
+  } catch (error) {
+    fold.value = previous;
+    applyFold();
+    showToast(explain(error) || t("device.foldFailed"), "warning");
+  } finally {
+    window.clearTimeout(timeout);
+    foldBusy = false;
+  }
+}
+
+watch(
+  () => {
+    const device = devices.value.find((item) => item.id === selectedId.value) ?? null;
+    if (props.mode !== "screen" || !props.active || device?.platform !== "android" || device.state !== "booted") return "";
+    return `${device.id}|${device.host ?? ""}`;
+  },
+  (key) => {
+    stopFold();
+    fold.value = null;
+    applyFold();
+    if (!key) return;
+    void pullFold();
+    foldTimer = window.setInterval(() => void pullFold(), 3000);
+  },
+);
 
 window.addEventListener("blur", releaseGesture);
 
@@ -869,6 +951,7 @@ onBeforeUnmount(() => {
   window.clearInterval(paintTimer);
   window.clearTimeout(wheelTimer);
   stopAx();
+  stopFold();
 });
 </script>
 
@@ -1064,6 +1147,14 @@ onBeforeUnmount(() => {
           <UiButton variant="ghost" size="icon" :tip="t('device.home')" :disabled="selected()?.state !== 'booted'" @click="pressHome">
             <DeviceIcon name="home" :size="16" />
           </UiButton>
+          <template v-if="fold?.supported || isDuo">
+            <UiButton variant="ghost" size="icon" :class="{ 'is-pressed': isDuo ? duoPose === 'closed' : fold?.posture === 'closed' }" :tip="t('device.fold')" :aria-pressed="isDuo ? duoPose === 'closed' : fold?.posture === 'closed'" :disabled="selected()?.state !== 'booted'" @click="changeFold('closed')">
+              <DeviceIcon name="fold" :size="16" />
+            </UiButton>
+            <UiButton variant="ghost" size="icon" :class="{ 'is-pressed': isDuo ? duoPose === 'opened' : fold?.posture === 'opened' }" :tip="t('device.unfold')" :aria-pressed="isDuo ? duoPose === 'opened' : fold?.posture === 'opened'" :disabled="selected()?.state !== 'booted'" @click="changeFold('opened')">
+              <DeviceIcon name="unfold" :size="16" />
+            </UiButton>
+          </template>
           <template v-if="selected()?.platform === 'android'">
             <UiButton variant="ghost" size="icon" :tip="t('device.back')" @click="pressBack">
               <DeviceIcon name="chevron" :size="16" />

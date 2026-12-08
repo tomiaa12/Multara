@@ -36,8 +36,15 @@ const emit = defineEmits<{
             @click="emit('open', task)"
             @contextmenu.prevent="emit('menu', $event, task)"
           >
-            <span class="task-code">{{ codes.get(task.id) }}</span>
-            <span>{{ task.title }}</span>
+            <span class="task-card-heading">
+              <span class="task-card-heading-title">{{ task.title }}</span>
+              <span class="task-code">{{ codes.get(task.id) }}</span>
+              <span
+                v-if="task.resultKind"
+                class="ds-badge"
+                :data-tone="task.resultKind === 'failed' ? 'error' : task.resultKind === 'success' ? 'success' : undefined"
+              >{{ t(`tasks.result.${task.resultKind}`) }}</span>
+            </span>
           </button>
         </div>
       </div>

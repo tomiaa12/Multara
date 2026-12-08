@@ -98,6 +98,19 @@ async function capture() {
   await page.locator(".workbench").screenshot({ path: path.join(OUT, "workbench.png") });
   console.log("workbench.png");
 
+  await page.locator(".editor-add-tab").first().click();
+  await page.locator(".device-catalog").waitFor({ timeout: 15_000 });
+  await page.getByText("iPhone 17", { exact: true }).waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(400);
+  await page.locator(".workbench").screenshot({ path: path.join(OUT, "device-page.png") });
+  console.log("device-page.png");
+  await page.locator(".device-sources h3 button").click();
+  await page.locator(".domain-modal").waitFor({ timeout: 8_000 });
+  await page.waitForTimeout(300);
+  await shot(page, "device-source.png");
+  await page.keyboard.press("Escape");
+  await page.locator(".domain-modal").waitFor({ state: "detached", timeout: 5_000 }).catch(() => {});
+
   await page.goto(`${BASE}/#/agents`, { waitUntil: "domcontentloaded" });
   await page.getByText("林澄", { exact: true }).waitFor({ timeout: 15_000 });
   await page.waitForTimeout(500);

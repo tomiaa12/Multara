@@ -81,6 +81,8 @@ const selectedMcps = computed(() => mcps.value.filter((item) => draft.mcpIds.inc
 type ResourceFilter = "all" | "on" | "off";
 const resourceFilter = ref<ResourceFilter>("all");
 const resourceQuery = ref("");
+const pickedSkillIds = ref(new Set<string>());
+const selectAllSkillsEl = ref<HTMLInputElement | null>(null);
 const systemContext = ref<AgentSystemContext | null>(null);
 const memoryFiles = ref<AgentMemoryFile[]>([]);
 const memoryName = ref("MEMORY.md");
@@ -202,13 +204,47 @@ const visibleBuiltinSkills = computed(() =>
       matchesQuery(item.title ?? item.name, item.name, item.description),
     ),
 );
+const visibleSkillRows = computed(() => (capabilityTab.value === "skills" ? visibleResources.value : []));
+const allVisibleSkillsPicked = computed(() => {
+  const rows = visibleSkillRows.value;
+  return rows.length > 0 && rows.every((item) => pickedSkillIds.value.has(item.id));
+});
+const someVisibleSkillsPicked = computed(() => {
+  const rows = visibleSkillRows.value;
+  if (!rows.length) return false;
+  const count = rows.filter((item) => pickedSkillIds.value.has(item.id)).length;
+  return count > 0 && count < rows.length;
+});
+const pickedSkillCount = computed(() =>
+  [...pickedSkillIds.value].filter((id) => skills.value.some((item) => item.id === id)).length,
+);
+
+watch([someVisibleSkillsPicked, selectAllSkillsEl], () => {
+  const input = selectAllSkillsEl.value;
+  if (input) input.indeterminate = someVisibleSkillsPicked.value;
+}, { flush: "post" });
+
+function setSkillPicked(id: string, checked: boolean) {
+  const next = new Set(pickedSkillIds.value);
+  if (checked) next.add(id);
+  else next.delete(id);
+  pickedSkillIds.value = next;
+}
+
+function onSelectAllSkills(event: Event) {
+  const checked = (event.target as HTMLInputElement).checked;
+  const next = new Set(pickedSkillIds.value);
+  for (const item of visibleSkillRows.value) {
+    if (checked) next.add(item.id);
+    else next.delete(item.id);
+  }
+  pickedSkillIds.value = next;
+}
 
 let resourceSave: Promise<void> = Promise.resolve();
 
 /** Skill / MCP 开关即时保存；只提交授权列表，其余字段沿用已保存的值，不带上其它分区未保存的草稿 */
-function toggleResource(id: string, on: boolean) {
-  const key = capabilityTab.value === "skills" ? "skillIds" : "mcpIds";
-  draft[key] = on ? [...new Set([...draft[key], id])] : draft[key].filter((item) => item !== id);
+function queueResourceSave() {
   const skillIds = [...draft.skillIds];
   const mcpIds = [...draft.mcpIds];
   // 串行保存，避免连续点击时后一次被前一次的结果覆盖
@@ -235,6 +271,32 @@ function toggleResource(id: string, on: boolean) {
       draft.mcpIds = [...(agent.value?.mcpIds ?? [])];
     }
   });
+}
+
+function toggleResource(id: string, on: boolean) {
+  const key = capabilityTab.value === "skills" ? "skillIds" : "mcpIds";
+  draft[key] = on ? [...new Set([...draft[key], id])] : draft[key].filter((item) => item !== id);
+  queueResourceSave();
+}
+
+function commitSkillIds(nextIds: Iterable<string>) {
+  const known = new Set(skills.value.map((item) => item.id));
+  const next = [...new Set([...nextIds].filter((id) => known.has(id)))];
+  const same = next.length === draft.skillIds.length && next.every((id) => draft.skillIds.includes(id));
+  if (same) return;
+  draft.skillIds = next;
+  queueResourceSave();
+}
+
+function setPickedSkillsEnabled(on: boolean) {
+  const picked = pickedSkillIds.value;
+  if (!picked.size) return;
+  if (on) commitSkillIds([...draft.skillIds, ...picked]);
+  else commitSkillIds(draft.skillIds.filter((id) => !picked.has(id)));
+}
+
+function setAllSkillsEnabled(on: boolean) {
+  commitSkillIds(on ? skills.value.map((item) => item.id) : []);
 }
 
 function loadSystemContext(id: string) {
@@ -324,6 +386,7 @@ watch(agent, (value, previous) => {
 }, { immediate: true });
 
 watch(() => agent.value?.id, () => {
+  pickedSkillIds.value = new Set();
   memoryName.value = "MEMORY.md";
   memoryText.value = "";
   memoryFiles.value = [];
@@ -592,23 +655,23 @@ function openAgentInboxItem(item: InboxItem) {
               <dd>
                 <span class="agent-status-dot" :data-online="runtime?.status === 'online'" />
                 <ProviderLogo :provider="runtime?.provider ?? ''" :size="14" />
-                {{ runtime?.name ?? t("collection.unbound") }}
+                <span class="agent-side-value">{{ runtime?.name ?? t("collection.unbound") }}</span>
               </dd>
             </div>
-            <div><dt>{{ t("agent.field.model") }}</dt><dd>{{ agent.model || "auto" }}</dd></div>
-            <div><dt>{{ t("agent.field.tasks") }}</dt><dd>{{ tasks.length }}</dd></div>
+            <div><dt>{{ t("agent.field.model") }}</dt><dd><span class="agent-side-value">{{ agent.model || "auto" }}</span></dd></div>
+            <div><dt>{{ t("agent.field.tasks") }}</dt><dd><span class="agent-side-value">{{ tasks.length }}</span></dd></div>
           </dl>
           <section>
             <header><h3>{{ t("agent.cap.skills") }}</h3><span>{{ selectedSkills.length }}</span></header>
             <div v-if="selectedSkills.length" class="agent-chip-row">
-              <span v-for="skill in selectedSkills" :key="skill.id">{{ skill.name }}</span>
+              <span v-for="skill in selectedSkills" :key="skill.id" :title="skill.name">{{ skill.name }}</span>
             </div>
             <p v-else>{{ t("agent.noSkills") }}</p>
           </section>
           <section>
             <header><h3>{{ t("agent.cap.mcp") }}</h3><span>{{ selectedMcps.length }}</span></header>
             <div v-if="selectedMcps.length" class="agent-chip-row">
-              <span v-for="item in selectedMcps" :key="item.id">{{ item.name }}</span>
+              <span v-for="item in selectedMcps" :key="item.id" :title="item.name">{{ item.name }}</span>
             </div>
             <p v-else>{{ t("agent.noMcp") }}</p>
           </section>
@@ -801,7 +864,27 @@ function openAgentInboxItem(item: InboxItem) {
               </nav>
               <UiInput v-model="resourceQuery" type="search" :placeholder="t('agent.searchResource', { kind: capabilityTab === 'skills' ? t('agent.cap.skills') : t('agent.cap.mcp') })" />
             </div>
-            <div class="resource-check-list">
+            <div v-if="capabilityTab === 'skills'" class="resource-batch">
+              <label class="check-row">
+                <input
+                  ref="selectAllSkillsEl"
+                  type="checkbox"
+                  class="ui-checkbox"
+                  :checked="allVisibleSkillsPicked"
+                  :disabled="!visibleSkillRows.length"
+                  :aria-label="t('agent.cap.selectAllSkills')"
+                  @change="onSelectAllSkills"
+                />
+                <span>{{ t("select.selectAll") }}</span>
+              </label>
+              <div class="header-actions">
+                <UiButton size="small" :disabled="!pickedSkillCount" @click="setPickedSkillsEnabled(true)">{{ t("agent.cap.enableSelected") }}</UiButton>
+                <UiButton size="small" :disabled="!pickedSkillCount" @click="setPickedSkillsEnabled(false)">{{ t("agent.cap.disableSelected") }}</UiButton>
+                <UiButton size="small" :disabled="!skills.length" @click="setAllSkillsEnabled(true)">{{ t("agent.cap.enableAll") }}</UiButton>
+                <UiButton size="small" :disabled="!skills.length" @click="setAllSkillsEnabled(false)">{{ t("agent.cap.disableAll") }}</UiButton>
+              </div>
+            </div>
+            <div class="resource-check-list" :class="{ 'is-pickable': capabilityTab === 'skills' }">
               <div
                 v-for="resource in visibleResources"
                 :key="resource.id"
@@ -809,7 +892,16 @@ function openAgentInboxItem(item: InboxItem) {
                 :class="{ 'is-link': capabilityTab === 'skills' }"
                 @click="capabilityTab === 'skills' ? openSkill(resource.id) : undefined"
               >
-                <span>
+                <span v-if="capabilityTab === 'skills'" class="agent-directory-check" @click.stop>
+                  <input
+                    type="checkbox"
+                    class="ui-checkbox"
+                    :checked="pickedSkillIds.has(resource.id)"
+                    :aria-label="t('agent.cap.selectSkill', { name: resource.name })"
+                    @change="setSkillPicked(resource.id, ($event.target as HTMLInputElement).checked)"
+                  />
+                </span>
+                <span class="resource-main">
                   <strong>{{ resource.name }}</strong>
                   <small>{{ capabilityTab === "mcp" ? (resource.summary || resource.description) : (resource.description || resource.sourcePath) }}</small>
                 </span>
@@ -830,7 +922,8 @@ function openAgentInboxItem(item: InboxItem) {
               <template v-if="visibleBuiltinSkills.length">
                 <p class="resource-group-label">{{ t("agent.builtinGroup") }}</p>
                 <div v-for="item in visibleBuiltinSkills" :key="`builtin:${item.name}`" class="resource-row is-locked">
-                  <span>
+                  <span class="agent-directory-check" />
+                  <span class="resource-main">
                     <strong>{{ item.title || item.name }}</strong>
                     <small>{{ item.description }}</small>
                   </span>

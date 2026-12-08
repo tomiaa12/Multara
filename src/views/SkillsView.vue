@@ -55,15 +55,30 @@ function usersOf(skill: GlobalResource) {
   return agents.filter((agent) => agent.skillIds.includes(skill.id));
 }
 
-function skillSelected(id: string) {
-  return selected.value.includes(id);
+const checkedSkillIds = ref(new Set<string>());
+const selectAllSkillsEl = ref<HTMLInputElement | null>(null);
+const selectAllSkillsToolbarEl = ref<HTMLInputElement | null>(null);
+
+function skillChecked(id: string) {
+  return props.picker ? selected.value.includes(id) : checkedSkillIds.value.has(id);
+}
+
+function setSkillChecked(id: string, checked: boolean) {
+  if (props.picker) {
+    const next = new Set(selected.value);
+    if (checked) next.add(id);
+    else next.delete(id);
+    selected.value = [...next];
+    return;
+  }
+  const next = new Set(checkedSkillIds.value);
+  if (checked) next.add(id);
+  else next.delete(id);
+  checkedSkillIds.value = next;
 }
 
 function toggleSkill(id: string) {
-  const next = new Set(selected.value);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  selected.value = [...next];
+  setSkillChecked(id, !skillChecked(id));
 }
 
 function sourceName(owner: string) {
@@ -142,8 +157,47 @@ function onDirectorySort(key: string) {
   if (key === "name" || key === "updated") toggleSort(key);
 }
 
+const allVisibleSkillsChecked = computed(() => {
+  const rows = visibleSkills.value;
+  return rows.length > 0 && rows.every((skill) => skillChecked(skill.id));
+});
+const someVisibleSkillsChecked = computed(() => {
+  const rows = visibleSkills.value;
+  if (!rows.length) return false;
+  const count = rows.filter((skill) => skillChecked(skill.id)).length;
+  return count > 0 && count < rows.length;
+});
+const checkedSkillCount = computed(() =>
+  props.picker ? 0 : [...checkedSkillIds.value].filter((id) => skills.value.some((skill) => skill.id === id)).length,
+);
+
+watch([someVisibleSkillsChecked, selectAllSkillsEl, selectAllSkillsToolbarEl], () => {
+  const indeterminate = someVisibleSkillsChecked.value;
+  for (const input of [selectAllSkillsEl.value, selectAllSkillsToolbarEl.value]) {
+    if (input) input.indeterminate = indeterminate;
+  }
+}, { flush: "post" });
+
+watch(skills, (rows) => {
+  if (props.picker) return;
+  const ids = new Set(rows.map((skill) => skill.id));
+  const next = new Set([...checkedSkillIds.value].filter((id) => ids.has(id)));
+  if (next.size !== checkedSkillIds.value.size) checkedSkillIds.value = next;
+});
+
+function onSelectAllSkills(event: Event) {
+  const checked = (event.target as HTMLInputElement).checked;
+  const next = new Set(props.picker ? selected.value : checkedSkillIds.value);
+  for (const skill of visibleSkills.value) {
+    if (checked) next.add(skill.id);
+    else next.delete(skill.id);
+  }
+  if (props.picker) selected.value = [...next];
+  else checkedSkillIds.value = next;
+}
+
 const directoryColumns = computed<DirectoryColumn[]>(() => [
-  ...(props.picker ? [{ key: "pick", label: "", size: "28px" }] : []),
+  { key: "pick", label: "", size: "28px" },
   { key: "source", label: t("common.source"), size: "112px" },
   { key: "name", label: t("common.name"), size: "minmax(0, 1fr)", sortable: true },
   { key: "users", label: t("skills.col.users"), size: "120px" },
@@ -202,8 +256,30 @@ async function removeSkill(skill: GlobalResource) {
   if (!(await confirmDialog(t("skills.deleteConfirm", { name: skill.name }), { danger: true }))) return;
   try {
     await store.deleteSkill(skill.id);
+    if (checkedSkillIds.value.has(skill.id)) {
+      const next = new Set(checkedSkillIds.value);
+      next.delete(skill.id);
+      checkedSkillIds.value = next;
+    }
   } catch (cause) {
     window.alert(cause instanceof Error ? cause.message : String(cause));
+  }
+}
+
+async function removeChecked() {
+  const ids = [...checkedSkillIds.value].filter((id) => skills.value.some((skill) => skill.id === id));
+  if (!ids.length || props.picker) return;
+  if (!(await confirmDialog(t("skills.deleteSelectedConfirm", { n: ids.length }), { danger: true }))) return;
+  for (const id of ids) {
+    try {
+      await store.deleteSkill(id);
+      const next = new Set(checkedSkillIds.value);
+      next.delete(id);
+      checkedSkillIds.value = next;
+    } catch (cause) {
+      window.alert(cause instanceof Error ? cause.message : String(cause));
+      return;
+    }
   }
 }
 
@@ -333,7 +409,20 @@ const emptyHint = computed(() => {
         <Search :size="14" />
         <UiInput v-model="query" :placeholder="t('skills.search')" />
       </label>
+      <label class="check-row skill-select-all-toolbar">
+        <input
+          ref="selectAllSkillsToolbarEl"
+          type="checkbox"
+          class="ui-checkbox"
+          :checked="allVisibleSkillsChecked"
+          :disabled="!visibleSkills.length"
+          :aria-label="t('skills.selectAll')"
+          @change="onSelectAllSkills"
+        />
+        <span>{{ t("select.selectAll") }}</span>
+      </label>
       <div class="header-actions">
+        <UiButton v-if="!picker && checkedSkillCount" variant="danger-ghost" @click="removeChecked">{{ t("skills.deleteSelected", { n: checkedSkillCount }) }}</UiButton>
         <UiSelect
           v-model="usage"
           :aria-label="t('skills.filterByUsage')"
@@ -352,6 +441,19 @@ const emptyHint = computed(() => {
     </div>
 
     <UiDirectoryTable class="skill-directory" :columns="directoryColumns" @sort="onDirectorySort">
+      <template #head-pick>
+        <span class="agent-directory-check">
+          <input
+            ref="selectAllSkillsEl"
+            type="checkbox"
+            class="ui-checkbox"
+            :checked="allVisibleSkillsChecked"
+            :disabled="!visibleSkills.length"
+            :aria-label="t('skills.selectAll')"
+            @change="onSelectAllSkills"
+          />
+        </span>
+      </template>
       <div v-if="!skills.length" class="ds-empty">
         <span class="ds-empty-icon"><Sparkles :size="18" /></span>
         <h3>{{ t("skills.empty") }}</h3>
@@ -373,13 +475,13 @@ const emptyHint = computed(() => {
           @keydown.enter.prevent="picker ? toggleSkill(skill.id) : openSkill(skill)"
           @contextmenu="picker ? undefined : openMenu($event, skill)"
         >
-          <span v-if="picker" class="agent-directory-check" @click.stop>
+          <span class="agent-directory-check" @click.stop>
             <input
               type="checkbox"
               class="ui-checkbox"
-              :checked="skillSelected(skill.id)"
-              :aria-label="skill.name"
-              @change="toggleSkill(skill.id)"
+              :checked="skillChecked(skill.id)"
+              :aria-label="t('skills.select', { name: skill.name })"
+              @change="setSkillChecked(skill.id, ($event.target as HTMLInputElement).checked)"
             />
           </span>
           <span class="skill-source">

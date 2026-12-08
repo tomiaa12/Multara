@@ -123,6 +123,47 @@ export async function captureHubScreenshot(platform: "ios" | "android", hubId: s
   return new Blob([new Uint8Array(png)], { type: "image/png" });
 }
 
+export type AndroidFoldPosture = "closed" | "opened";
+
+export interface AndroidFoldState {
+  supported: boolean;
+  posture: "closed" | "half_opened" | "opened" | "flipped" | "tent" | null;
+  hingeAngle: number | null;
+}
+
+export async function readAndroidFold(hubId: string, signal?: AbortSignal, host?: string) {
+  return requestAndroidFold(hubId, undefined, signal, host);
+}
+
+export async function setAndroidFold(hubId: string, posture: AndroidFoldPosture, signal?: AbortSignal, host?: string) {
+  return requestAndroidFold(hubId, posture, signal, host);
+}
+
+async function requestAndroidFold(hubId: string, posture?: AndroidFoldPosture, signal?: AbortSignal, host?: string) {
+  const url = await hubUrl("android", "/api/fold", { device: hubId }, host);
+  const response = await fetch(url, {
+    method: posture ? "POST" : "GET",
+    cache: "no-store",
+    signal,
+    ...(posture ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ posture }) } : {}),
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  const payload: unknown = await response.json();
+  if (!isRecord(payload) || payload.ok !== true || !isRecord(payload.fold)) throw new Error("fold");
+  const { supported, posture: nextPosture, hingeAngle } = payload.fold;
+  const postures = ["closed", "half_opened", "opened", "flipped", "tent"];
+  if (
+    typeof supported !== "boolean"
+    || (nextPosture !== null && (typeof nextPosture !== "string" || !postures.includes(nextPosture)))
+    || (hingeAngle !== null && (typeof hingeAngle !== "number" || !Number.isFinite(hingeAngle)))
+  ) throw new Error("fold");
+  return {
+    supported,
+    posture: nextPosture as AndroidFoldState["posture"],
+    hingeAngle: hingeAngle as number | null,
+  };
+}
+
 export async function fetchDeviceAxTree(platform: "ios" | "android", hubId: string, signal?: AbortSignal, host?: string) {
   const url = platform === "ios"
     ? await hubUrl(platform, `/helper/${encodeURIComponent(hubId)}/ax`, undefined, host)

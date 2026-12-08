@@ -22,7 +22,8 @@
 }
 
 .story-inbox,
-.story-remote {
+.story-remote,
+.story-lab {
   display: grid;
   grid-template-columns: minmax(240px, 0.7fr) minmax(0, 1.4fr);
   gap: 36px;
@@ -364,6 +365,12 @@
     animation-range: entry 0% entry 80%;
   }
 
+  .story-lab .frame {
+    animation: story-from-right linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 85%;
+  }
+
   .story-devices .device-slot-phone {
     animation: story-rise linear both;
     animation-timeline: view();
@@ -406,6 +413,7 @@
 @media (max-width: 900px) {
   .story-inbox,
   .story-remote,
+  .story-lab,
   .story-pair {
     grid-template-columns: 1fr;
   }
@@ -434,6 +442,7 @@
   .story-platforms li,
   .story-channels .frame,
   .story-remote .frame,
+  .story-lab .frame,
   .story-devices .device-slot,
   .story-devices .bezel-web {
     animation: none;

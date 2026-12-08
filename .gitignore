@@ -26,5 +26,8 @@ src-tauri/codeoss/
 .cursor/*.json.bak
 screenshots/wb-tmp/*
 
+# Apple USDZ conversions. sources.json records that no redistribution license exists.
+src/components/workbench/models/*.glb
+
 docs/.vitepress/dist
 docs/.vitepress/cache

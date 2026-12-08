@@ -3783,17 +3783,10 @@ pub fn create_task(input: TaskInput, app: AppHandle) -> Result<Task, String> {
         &[("agent".to_string(), input.agent_id.clone())],
         input.requested_mode,
     )?;
-    let project_ids = {
-        let db = state.lock_db()?;
-        if !input.project_ids.is_empty() {
-            input.project_ids.clone()
-        } else if let Some(project_id) = input.project_id.as_ref() {
-            vec![project_id.clone()]
-        } else if let Some(session_id) = input.source_session_id.as_ref() {
-            session::linked_project_ids(&db, session_id)?
-        } else {
-            Vec::new()
-        }
+    let project_ids = if !input.project_ids.is_empty() {
+        input.project_ids.clone()
+    } else {
+        input.project_id.clone().into_iter().collect()
     };
     let project_locks = session::project_locks(&state, &project_ids)?;
     let _project_guards = project_locks
@@ -3835,11 +3828,7 @@ pub fn acknowledge_task_review(
 }
 
 #[tauri::command]
-pub fn set_task_archived(
-    task_id: String,
-    archived: bool,
-    app: AppHandle,
-) -> Result<Task, String> {
+pub fn set_task_archived(task_id: String, archived: bool, app: AppHandle) -> Result<Task, String> {
     let _span = crate::diag::span("set_task_archived");
     let state = app.state::<AppState>();
     let db = state.lock_db()?;

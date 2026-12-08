@@ -533,8 +533,25 @@ fn android_input(
                 "landscape_right" | "landscapeRight" => "3",
                 _ => "0",
             };
-            adb(&[serial, "shell", "settings", "put", "system", "accelerometer_rotation", "0"])?;
-            adb(&[serial, "shell", "settings", "put", "system", "user_rotation", rotation]).map(|_| ())
+            adb(&[
+                serial,
+                "shell",
+                "settings",
+                "put",
+                "system",
+                "accelerometer_rotation",
+                "0",
+            ])?;
+            adb(&[
+                serial,
+                "shell",
+                "settings",
+                "put",
+                "system",
+                "user_rotation",
+                rotation,
+            ])
+            .map(|_| ())
         }
         _ => Err("device.unknown".into()),
     }
@@ -1328,9 +1345,8 @@ fn agent_screen(id: &str, file: Option<&str>) -> Result<String, String> {
         }
     }
     fs::write(&path, &bytes).map_err(|error| error.to_string())?;
-    let (lines, note) = element_report(id, shot.width, shot.height).unwrap_or_else(|error| {
-        (Vec::new(), format!("elements unavailable: {error}"))
-    });
+    let (lines, note) = element_report(id, shot.width, shot.height)
+        .unwrap_or_else(|error| (Vec::new(), format!("elements unavailable: {error}")));
     let lines = assign_refs(id, lines);
     let mut out = format!(
         "screenshot: {} ({})\nUse snapshot -i refs. press \"@eN\" and fill \"@eN\" hit that node on a fresh tree, not the old point.\n{}",
@@ -1350,7 +1366,9 @@ fn screen_file(file: Option<&str>) -> PathBuf {
     if path.is_absolute() {
         path
     } else {
-        std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")).join(path)
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(path)
     }
 }
 
@@ -1363,8 +1381,24 @@ fn agent_gesture(id: &str, args: &[String]) -> Result<String, String> {
             let refer = unquote(args.get(1).map(String::as_str).unwrap_or(""));
             tap_ref(id, &refer)?;
         }
-        "swipe" => input(id, "swipe", number(1), number(2), number(3), number(4), None)?,
-        "long-press" => input(id, "long-press", number(1), number(2), number(1), number(2), None)?,
+        "swipe" => input(
+            id,
+            "swipe",
+            number(1),
+            number(2),
+            number(3),
+            number(4),
+            None,
+        )?,
+        "long-press" => input(
+            id,
+            "long-press",
+            number(1),
+            number(2),
+            number(1),
+            number(2),
+            None,
+        )?,
         "scroll" => {
             let (width, height) = device_point_size(id)?;
             let x = width / 2;
@@ -1378,7 +1412,15 @@ fn agent_gesture(id: &str, args: &[String]) -> Result<String, String> {
         "back" => {
             let (width, height) = device_point_size(id).unwrap_or((390, 844));
             if device_kind(id)?.0 == "ios" {
-                input(id, "swipe", Some(8), Some(height / 2), Some(width / 3), Some(height / 2), None)?;
+                input(
+                    id,
+                    "swipe",
+                    Some(8),
+                    Some(height / 2),
+                    Some(width / 3),
+                    Some(height / 2),
+                    None,
+                )?;
             } else {
                 input(id, "back", None, None, None, None, None)?;
             }
@@ -1416,7 +1458,10 @@ fn assign_refs(id: &str, lines: Vec<String>) -> Vec<String> {
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let _ = fs::write(path, serde_json::to_string(&saved).unwrap_or_else(|_| "[]".into()));
+        let _ = fs::write(
+            path,
+            serde_json::to_string(&saved).unwrap_or_else(|_| "[]".into()),
+        );
     }
     numbered
 }
@@ -1436,11 +1481,18 @@ fn quoted_label(line: &str) -> String {
 }
 
 fn refs_path(id: &str) -> Option<PathBuf> {
-    let safe: String = id.chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' }).collect();
+    let safe: String = id
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
+        .collect();
     if safe.is_empty() {
         return None;
     }
-    Some(std::env::temp_dir().join("multara-device-refs").join(format!("{safe}.json")))
+    Some(
+        std::env::temp_dir()
+            .join("multara-device-refs")
+            .join(format!("{safe}.json")),
+    )
 }
 
 fn unquote(value: &str) -> String {
@@ -1485,39 +1537,80 @@ fn live_ref_point(id: &str, refer: &str) -> Result<(u32, u32), String> {
             }
         }
     }
-    let x = saved.get("x").and_then(Value::as_u64).ok_or_else(|| format!("unknown element {refer}; run snapshot -i again"))? as u32;
-    let y = saved.get("y").and_then(Value::as_u64).ok_or_else(|| format!("unknown element {refer}; run snapshot -i again"))? as u32;
+    let x = saved
+        .get("x")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("unknown element {refer}; run snapshot -i again"))?
+        as u32;
+    let y = saved
+        .get("y")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("unknown element {refer}; run snapshot -i again"))?
+        as u32;
     Ok((x, y))
 }
 
 fn saved_ref(id: &str, refer: &str) -> Result<Value, String> {
     let path = refs_path(id).ok_or_else(|| "device.unknown".to_string())?;
-    let text = fs::read_to_string(path).map_err(|_| "run snapshot -i before press @eN".to_string())?;
+    let text =
+        fs::read_to_string(path).map_err(|_| "run snapshot -i before press @eN".to_string())?;
     let items: Vec<Value> = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-    items.into_iter().find(|item| item.get("ref").and_then(Value::as_str) == Some(refer))
+    items
+        .into_iter()
+        .find(|item| item.get("ref").and_then(Value::as_str) == Some(refer))
         .ok_or_else(|| format!("unknown element {refer}; run snapshot -i again"))
 }
 
 fn element_kind(line: &str) -> String {
-    line.trim_start_matches("- ").split_whitespace().next().unwrap_or("").to_string()
+    line.trim_start_matches("- ")
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_string()
 }
 
 fn element_node_id(line: &str) -> String {
-    line.split_once(" id=").map(|(_, id)| id.trim().to_string()).unwrap_or_default()
+    line.split_once(" id=")
+        .map(|(_, id)| id.trim().to_string())
+        .unwrap_or_default()
 }
 
 fn open_app(id: &str, args: &[String]) -> Result<String, String> {
-    let app = args.first().map(String::as_str).ok_or_else(|| "multara device open <id> <app> [--relaunch] [url]".to_string())?;
+    let app = args
+        .first()
+        .map(String::as_str)
+        .ok_or_else(|| "multara device open <id> <app> [--relaunch] [url]".to_string())?;
     let relaunch = args.iter().any(|arg| arg == "--relaunch");
-    let url = args.iter().map(String::as_str).find(|arg| arg.contains("://"));
+    let url = args
+        .iter()
+        .map(String::as_str)
+        .find(|arg| arg.contains("://"));
     if relaunch {
-        let _ = apply_action(id, "terminateApp", Some(app), Some(app), None, None, None, None);
+        let _ = apply_action(
+            id,
+            "terminateApp",
+            Some(app),
+            Some(app),
+            None,
+            None,
+            None,
+            None,
+        );
     }
     if let Some(url) = url {
         apply_action(id, "openUrl", Some(url), Some(app), None, None, None, None)?;
         return Ok(format!("opened: {url}"));
     }
-    apply_action(id, "launchApp", Some(app), Some(app), None, None, None, None)?;
+    apply_action(
+        id,
+        "launchApp",
+        Some(app),
+        Some(app),
+        None,
+        None,
+        None,
+        None,
+    )?;
     Ok(format!("opened: {app}"))
 }
 
@@ -1528,26 +1621,57 @@ fn install_app(id: &str, path: &str) -> Result<(), String> {
         if kind == "ios" {
             return simctl(&["install", value, path]).map(|_| ());
         }
-        let serial = if kind == "avd" { serial_for_avd(value)? } else { value.to_string() };
+        let serial = if kind == "avd" {
+            serial_for_avd(value)?
+        } else {
+            value.to_string()
+        };
         adb(&[&serial, "install", "-r", path]).map(|_| ())
     })
 }
 
 fn accept_alert(id: &str, which: &str) -> Result<String, String> {
     let labels: &[&str] = if which == "dismiss" {
-        &["cancel", "don't allow", "dont allow", "not now", "no", "取消", "不允许", "不允許"]
+        &[
+            "cancel",
+            "don't allow",
+            "dont allow",
+            "not now",
+            "no",
+            "取消",
+            "不允许",
+            "不允許",
+        ]
     } else {
-        &["ok", "allow", "allow paste", "continue", "yes", "确定", "允許", "允许", "好"]
+        &[
+            "ok",
+            "allow",
+            "allow paste",
+            "continue",
+            "yes",
+            "确定",
+            "允許",
+            "允许",
+            "好",
+        ]
     };
     let path = refs_path(id).ok_or_else(|| "run screen before alert".to_string())?;
     let text = fs::read_to_string(&path).map_err(|_| "run screen before alert".to_string())?;
     let items: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
     let found = items.iter().rev().find(|item| {
-        let label = item.get("label").and_then(Value::as_str).unwrap_or("").to_lowercase();
-        labels.iter().any(|name| label == *name || label.contains(name))
+        let label = item
+            .get("label")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_lowercase();
+        labels
+            .iter()
+            .any(|name| label == *name || label.contains(name))
     });
     let Some(found) = found else {
-        return Err(format!("no {which} button on the last screen; run screen and press the button"));
+        return Err(format!(
+            "no {which} button on the last screen; run screen and press the button"
+        ));
     };
     let refer = found.get("ref").and_then(Value::as_str).unwrap_or("@e");
     tap_ref(id, refer)?;
@@ -1582,7 +1706,10 @@ fn record_device(id: &str, args: &[String]) -> Result<String, String> {
     let action = args.first().map(String::as_str).unwrap_or("");
     match action {
         "start" => {
-            let file = args.get(1).map(String::as_str).ok_or_else(|| "record start <file.mp4>".to_string())?;
+            let file = args
+                .get(1)
+                .map(String::as_str)
+                .ok_or_else(|| "record start <file.mp4>".to_string())?;
             record_start(id, file)
         }
         "stop" => record_stop(id),
@@ -1609,13 +1736,26 @@ fn record_start(id: &str, file: &str) -> Result<String, String> {
     let mut command = if kind == "ios" {
         let bin = resolve_xcrun().ok_or_else(|| "device.noXcode".to_string())?;
         let mut command = Command::new(bin);
-        command.args(["simctl", "io", &value, "recordVideo", "--codec=h264", "--force"]);
+        command.args([
+            "simctl",
+            "io",
+            &value,
+            "recordVideo",
+            "--codec=h264",
+            "--force",
+        ]);
         command.arg(&path);
         command
     } else {
         let bin = resolve_adb().ok_or_else(|| "device.noAdb".to_string())?;
         let mut command = Command::new(bin);
-        command.args(["-s", &value, "shell", "screenrecord", "/sdcard/multara-rec.mp4"]);
+        command.args([
+            "-s",
+            &value,
+            "shell",
+            "screenrecord",
+            "/sdcard/multara-rec.mp4",
+        ]);
         command
     };
     let child = command
@@ -1624,7 +1764,8 @@ fn record_start(id: &str, file: &str) -> Result<String, String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| error.to_string())?;
-    let state = serde_json::json!({ "pid": child.id(), "path": path, "kind": kind, "serial": value });
+    let state =
+        serde_json::json!({ "pid": child.id(), "path": path, "kind": kind, "serial": value });
     let state_path = record_state_path(id).ok_or_else(|| "device.unknown".to_string())?;
     if let Some(parent) = state_path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -1638,10 +1779,19 @@ fn record_stop(id: &str) -> Result<String, String> {
     let state_path = record_state_path(id).ok_or_else(|| "device.unknown".to_string())?;
     let text = fs::read_to_string(&state_path).map_err(|_| "record start first".to_string())?;
     let state: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-    let pid = state.get("pid").and_then(Value::as_u64).ok_or_else(|| "record start first".to_string())?;
-    let _ = Command::new("kill").args(["-INT", &pid.to_string()]).status();
+    let pid = state
+        .get("pid")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "record start first".to_string())?;
+    let _ = Command::new("kill")
+        .args(["-INT", &pid.to_string()])
+        .status();
     std::thread::sleep(Duration::from_millis(400));
-    let path = state.get("path").and_then(Value::as_str).unwrap_or("").to_string();
+    let path = state
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     if state.get("kind").and_then(Value::as_str) != Some("ios") {
         let serial = state.get("serial").and_then(Value::as_str).unwrap_or("");
         adb(&[serial, "pull", "/sdcard/multara-rec.mp4", &path])?;
@@ -1707,8 +1857,12 @@ fn android_elements(xml: &str, width: u32, height: u32) -> Vec<String> {
         if lines.len() >= 80 {
             break;
         }
-        let Some(bounds) = xml_attr(node, "bounds") else { continue };
-        let Some((x1, y1, x2, y2)) = parse_bounds(&bounds) else { continue };
+        let Some(bounds) = xml_attr(node, "bounds") else {
+            continue;
+        };
+        let Some((x1, y1, x2, y2)) = parse_bounds(&bounds) else {
+            continue;
+        };
         if x2 <= x1 || y2 <= y1 {
             continue;
         }
@@ -1737,8 +1891,14 @@ fn android_elements(xml: &str, width: u32, height: u32) -> Vec<String> {
         let label = if text.is_empty() { desc } else { text };
         let label: String = label.chars().take(70).collect();
         let node_id = xml_attr(node, "resource-id").unwrap_or_default();
-        let id_suffix = if node_id.is_empty() { String::new() } else { format!(" id={node_id}") };
-        lines.push(format!("- {kind} \"{label}\" centre=({cx},{cy}){id_suffix}"));
+        let id_suffix = if node_id.is_empty() {
+            String::new()
+        } else {
+            format!(" id={node_id}")
+        };
+        lines.push(format!(
+            "- {kind} \"{label}\" centre=({cx},{cy}){id_suffix}"
+        ));
     }
     lines
 }
@@ -1794,7 +1954,9 @@ fn walk_ios_tree(node: &Value, lines: &mut Vec<String>, points: &mut Option<(u32
         }
         return;
     }
-    let Some(object) = node.as_object() else { return };
+    let Some(object) = node.as_object() else {
+        return;
+    };
     let frame = object.get("frame").and_then(Value::as_object);
     if points.is_none() {
         if let Some(frame) = frame {
@@ -1818,12 +1980,25 @@ fn walk_ios_tree(node: &Value, lines: &mut Vec<String>, points: &mut Option<(u32
         let width = json_u32(frame.get("width"));
         let height = json_u32(frame.get("height"));
         let field = kind.contains("Field") || kind.contains("TextArea");
-        if width > 0 && height > 0 && (!label.is_empty() || !value.is_empty() || field || kind == "Button") {
+        if width > 0
+            && height > 0
+            && (!label.is_empty() || !value.is_empty() || field || kind == "Button")
+        {
             let shown = if label.is_empty() { value } else { label };
             let shown: String = shown.chars().take(70).collect();
-            let name = if field { "field" } else if kind == "Button" { "button" } else { "text" };
+            let name = if field {
+                "field"
+            } else if kind == "Button" {
+                "button"
+            } else {
+                "text"
+            };
             let node_id = json_text(object.get("AXUniqueId")).unwrap_or_default();
-            let id_suffix = if node_id.is_empty() { String::new() } else { format!(" id={node_id}") };
+            let id_suffix = if node_id.is_empty() {
+                String::new()
+            } else {
+                format!(" id={node_id}")
+            };
             lines.push(format!(
                 "- {name} \"{shown}\" centre=({},{}){id_suffix}",
                 x + width / 2,
@@ -1837,11 +2012,18 @@ fn walk_ios_tree(node: &Value, lines: &mut Vec<String>, points: &mut Option<(u32
 }
 
 fn json_text(value: Option<&Value>) -> Option<String> {
-    value.and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(str::to_string)
+    value
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
 }
 
 fn json_u32(value: Option<&Value>) -> u32 {
-    value.and_then(Value::as_f64).map(|number| number.max(0.0) as u32).unwrap_or(0)
+    value
+        .and_then(Value::as_f64)
+        .map(|number| number.max(0.0) as u32)
+        .unwrap_or(0)
 }
 
 #[tauri::command]
@@ -1993,7 +2175,8 @@ fn android_text_scale(value: &str) -> Result<&str, String> {
 }
 
 fn ax_set(udid: &str, key: &str, value: &str) -> Result<(), String> {
-    let bin = crate::device_hub::ax_settings_bin().ok_or_else(|| "device.noAxSettings".to_string())?;
+    let bin =
+        crate::device_hub::ax_settings_bin().ok_or_else(|| "device.noAxSettings".to_string())?;
     let path = bin.to_string_lossy().to_string();
     simctl(&["spawn", udid, &path, "set", key, value]).map(|_| ())
 }
@@ -2025,7 +2208,11 @@ fn apply_action(
     longitude: Option<f64>,
 ) -> Result<(), String> {
     let (host, id) = unprefix(id)?;
-    with_host(host, || apply_action_here(&id, action, value, app_id, permission, decision, latitude, longitude))
+    with_host(host, || {
+        apply_action_here(
+            &id, action, value, app_id, permission, decision, latitude, longitude,
+        )
+    })
 }
 
 fn apply_action_here(
@@ -2040,12 +2227,20 @@ fn apply_action_here(
 ) -> Result<(), String> {
     let (kind, token) = split_id(id)?;
     if kind == "ios" {
-        return apply_ios(token, action, value, app_id, permission, decision, latitude, longitude);
+        return apply_ios(
+            token, action, value, app_id, permission, decision, latitude, longitude,
+        );
     }
-    let serial = if kind == "avd" { serial_for_avd(token)? } else if kind == "android" { token.to_string() } else {
+    let serial = if kind == "avd" {
+        serial_for_avd(token)?
+    } else if kind == "android" {
+        token.to_string()
+    } else {
         return Err("device.unknown".into());
     };
-    apply_android(&serial, action, value, app_id, permission, decision, latitude, longitude)
+    apply_android(
+        &serial, action, value, app_id, permission, decision, latitude, longitude,
+    )
 }
 
 fn apply_ios(
@@ -2064,7 +2259,13 @@ fn apply_ios(
         "setToggle" => {
             let on = decision == Some("on");
             if value == Some("increaseContrast") {
-                return simctl(&["ui", udid, "increase_contrast", if on { "enabled" } else { "disabled" }]).map(|_| ());
+                return simctl(&[
+                    "ui",
+                    udid,
+                    "increase_contrast",
+                    if on { "enabled" } else { "disabled" },
+                ])
+                .map(|_| ());
             }
             let key = match value {
                 Some("reduceMotion") => "reduce-motion",
@@ -2118,13 +2319,21 @@ fn apply_android(
 ) -> Result<(), String> {
     match action {
         "setToggle" if value == Some("networkEnabled") => {
-            let state = if decision == Some("on") { "enable" } else { "disable" };
+            let state = if decision == Some("on") {
+                "enable"
+            } else {
+                "disable"
+            };
             adb(&[serial, "shell", "svc", "wifi", state])?;
             adb(&[serial, "shell", "svc", "data", state]).map(|_| ())
         }
         "setToggle" if value == Some("reduceMotion") => {
             let scale = if decision == Some("on") { "0" } else { "1" };
-            for key in ["animator_duration_scale", "transition_animation_scale", "window_animation_scale"] {
+            for key in [
+                "animator_duration_scale",
+                "transition_animation_scale",
+                "window_animation_scale",
+            ] {
                 adb(&[serial, "shell", "settings", "put", "global", key, scale])?;
             }
             Ok(())
@@ -2136,32 +2345,80 @@ fn apply_android(
             "fix",
             &longitude.unwrap_or(0.0).to_string(),
             &latitude.unwrap_or(0.0).to_string(),
-        ]).map(|_| ()),
+        ])
+        .map(|_| ()),
         "setPermission" => {
             let app = app_id.ok_or_else(|| "device.unknown".to_string())?;
             let names: &[&str] = match permission {
                 Some("camera") => &["android.permission.CAMERA"],
                 Some("microphone") => &["android.permission.RECORD_AUDIO"],
-                Some("photos") => &["android.permission.READ_MEDIA_IMAGES", "android.permission.READ_EXTERNAL_STORAGE"],
-                Some("contacts") => &["android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS"],
-                Some("calendar") => &["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"],
-                Some("location") => &["android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"],
+                Some("photos") => &[
+                    "android.permission.READ_MEDIA_IMAGES",
+                    "android.permission.READ_EXTERNAL_STORAGE",
+                ],
+                Some("contacts") => &[
+                    "android.permission.READ_CONTACTS",
+                    "android.permission.WRITE_CONTACTS",
+                ],
+                Some("calendar") => &[
+                    "android.permission.READ_CALENDAR",
+                    "android.permission.WRITE_CALENDAR",
+                ],
+                Some("location") => &[
+                    "android.permission.ACCESS_FINE_LOCATION",
+                    "android.permission.ACCESS_COARSE_LOCATION",
+                ],
                 Some("notifications") => &["android.permission.POST_NOTIFICATIONS"],
                 Some("motion") => &["android.permission.ACTIVITY_RECOGNITION"],
                 _ => return Err("device.unknown".into()),
             };
-            let verb = if decision == Some("revoke") { "revoke" } else { "grant" };
+            let verb = if decision == Some("revoke") {
+                "revoke"
+            } else {
+                "grant"
+            };
             let mut applied = false;
             for name in names {
                 if adb(&[serial, "shell", "pm", verb, app, name]).is_ok() {
                     applied = true;
                 }
             }
-            if applied { Ok(()) } else { Err("device.unknown".into()) }
+            if applied {
+                Ok(())
+            } else {
+                Err("device.unknown".into())
+            }
         }
-        "openUrl" => adb(&[serial, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", value.unwrap_or("")]).map(|_| ()),
-        "launchApp" => adb(&[serial, "shell", "monkey", "-p", app_id.or(value).unwrap_or(""), "-c", "android.intent.category.LAUNCHER", "1"]).map(|_| ()),
-        "terminateApp" => adb(&[serial, "shell", "am", "force-stop", app_id.or(value).unwrap_or("")]).map(|_| ()),
+        "openUrl" => adb(&[
+            serial,
+            "shell",
+            "am",
+            "start",
+            "-a",
+            "android.intent.action.VIEW",
+            "-d",
+            value.unwrap_or(""),
+        ])
+        .map(|_| ()),
+        "launchApp" => adb(&[
+            serial,
+            "shell",
+            "monkey",
+            "-p",
+            app_id.or(value).unwrap_or(""),
+            "-c",
+            "android.intent.category.LAUNCHER",
+            "1",
+        ])
+        .map(|_| ()),
+        "terminateApp" => adb(&[
+            serial,
+            "shell",
+            "am",
+            "force-stop",
+            app_id.or(value).unwrap_or(""),
+        ])
+        .map(|_| ()),
         _ => Err("device.unknown".into()),
     }
 }
@@ -2200,8 +2457,9 @@ pub async fn device_ui(id: String, action: String, value: String) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::{
-        android_elements, element_node_id, avdmanager_failure_note, emulator_failure, encode_adb_text, parse_adb,
-        parse_avds, parse_simctl, png_size, simulator_plist_used, tool_note,
+        android_elements, avdmanager_failure_note, element_node_id, emulator_failure,
+        encode_adb_text, parse_adb, parse_avds, parse_simctl, png_size, simulator_plist_used,
+        tool_note,
     };
 
     #[test]
@@ -2319,7 +2577,10 @@ FATAL        | Your device does not have enough disk space to run avd: `Pixel_9a
     fn screen_elements_keep_the_node_id() {
         let xml = r#"<hierarchy><node text="Save" resource-id="com.app:id/save" class="android.widget.Button" clickable="true" bounds="[10,20][90,60]" /></hierarchy>"#;
         let lines = android_elements(xml, 100, 200);
-        assert_eq!(lines, vec!["- button \"Save\" centre=(50,40) id=com.app:id/save".to_string()]);
+        assert_eq!(
+            lines,
+            vec!["- button \"Save\" centre=(50,40) id=com.app:id/save".to_string()]
+        );
         assert_eq!(element_node_id(&lines[0]), "com.app:id/save");
     }
 

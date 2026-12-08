@@ -75,11 +75,16 @@ function onStatusChange(id: string, event: Event) {
               <input type="checkbox" :checked="selected.includes(task.id)" :aria-label="task.title" @change="toggle(task.id)" />
             </td>
             <td>
-              <span class="task-card-idline">
+              <span class="task-card-heading">
+                <span class="task-card-heading-title">{{ task.title }}</span>
                 <span class="task-code">{{ codes.get(task.id) }}</span>
                 <TaskParentChip :task="task" :tasks="tasks" @open="emit('openParent', $event)" />
+                <span
+                  v-if="task.resultKind"
+                  class="ds-badge"
+                  :data-tone="task.resultKind === 'failed' ? 'error' : task.resultKind === 'success' ? 'success' : undefined"
+                >{{ t(`tasks.result.${task.resultKind}`) }}</span>
               </span>
-              {{ task.title }}
             </td>
             <td @click.stop>
               <select :value="task.status" :aria-label="t('tasks.table.status')" @change="onStatusChange(task.id, $event)">

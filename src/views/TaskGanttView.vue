@@ -67,7 +67,15 @@ function label(iso: string) {
         <span>{{ label(range.endIso) }}</span>
       </div>
       <button v-for="task in tasks" :key="task.id" type="button" class="task-gantt-row" @click="emit('open', task)">
-        <span class="task-gantt-name"><span class="task-code">{{ codes.get(task.id) }}</span>{{ task.title }}</span>
+        <span class="task-gantt-name">
+          <span class="task-gantt-title">{{ task.title }}</span>
+          <span class="task-code">{{ codes.get(task.id) }}</span>
+          <span
+            v-if="task.resultKind"
+            class="ds-badge"
+            :data-tone="task.resultKind === 'failed' ? 'error' : task.resultKind === 'success' ? 'success' : undefined"
+          >{{ t(`tasks.result.${task.resultKind}`) }}</span>
+        </span>
         <span class="task-gantt-track">
           <span class="task-gantt-bar" :style="bar(task)" />
         </span>

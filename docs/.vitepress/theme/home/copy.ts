@@ -30,6 +30,9 @@ export type SiteCopy = {
   remoteTitle: string
   remoteText: string
   remoteAlt: string
+  deviceTitle: string
+  deviceText: string
+  deviceAlt: string
   screensTitle: string
   screensText: string
   phoneAlt: string
@@ -69,6 +72,9 @@ const zhCN: SiteCopy = {
   remoteTitle: "多设备联机",
   remoteText: "可以连上别人的电脑一起改，也可以让别人连上这台。连出去看对方的项目，连进来的人按角色决定能看什么、能改什么。",
   remoteAlt: "已连接的主机：林澄的电脑在线，工作室主机离线",
+  deviceTitle: "设备",
+  deviceText: "工作台里打开这台电脑上的模拟器和手机。正在运行的可以直接看画面，停着的先启动。另一台电脑上的模拟器，用 SSH 加到同一份列表。",
+  deviceAlt: "设备页：iPhone 17 正在运行，旁边是 Android 模拟器和真机",
   screensTitle: "网页、手机和 iPad",
   screensText: "局域网里用浏览器打开地址，输入配对码就能用。手机把列表收成一栏，iPad 上看板仍然并排。",
   phoneAlt: "iPhone 上的收件箱",
@@ -139,6 +145,9 @@ const en: SiteCopy = {
   remoteTitle: "More than one machine",
   remoteText: "Connect to someone else's computer, or let them connect to yours. You see their projects when you connect out. People who connect in get a role that decides what they can see and change.",
   remoteAlt: "Connected hosts: Lin Cheng's computer is online, the studio machine is offline",
+  deviceTitle: "Device",
+  deviceText: "Open the simulators and phones on this computer from the workbench. A running one shows its screen. A stopped one starts first. Simulators on another computer join the same list over SSH.",
+  deviceAlt: "Device page: iPhone 17 is running, next to an Android emulator and a phone",
   screensTitle: "Web, phone, and iPad",
   screensText: "On the same network, open the address in a browser and enter the pairing code. The phone stacks the list into one column. The iPad keeps the board side by side.",
   phoneAlt: "Inbox on iPhone",
@@ -209,6 +218,9 @@ const zhTW: SiteCopy = {
   remoteTitle: "多裝置連線",
   remoteText: "可以連上別人的電腦一起改，也可以讓別人連上這台。連出去看對方的專案，連進來的人按角色決定能看什麼、能改什麼。",
   remoteAlt: "已連線的主機：林澄的電腦在線，工作室主機離線",
+  deviceTitle: "裝置",
+  deviceText: "在工作台打開這台電腦上的模擬器和手機。正在運行的可以直接看畫面，停著的先啟動。另一台電腦上的模擬器，用 SSH 加到同一份列表。",
+  deviceAlt: "裝置頁：iPhone 17 正在運行，旁邊是 Android 模擬器和真機",
   screensTitle: "網頁、手機和 iPad",
   screensText: "區域網路裡用瀏覽器打開網址，輸入配對碼就能用。手機把列表收成一欄，iPad 上看板仍然並排。",
   phoneAlt: "iPhone 上的收件匣",
@@ -279,6 +291,9 @@ const ja: SiteCopy = {
   remoteTitle: "複数のマシン",
   remoteText: "相手のパソコンに繋ぐことも、相手をこのマシンに招くこともできます。繋ぎに行けば相手のプロジェクトが見え、招いた相手は役割に応じて閲覧と編集が決まります。",
   remoteAlt: "接続中のホスト：林澄のパソコンはオンライン、スタジオのマシンはオフライン",
+  deviceTitle: "デバイス",
+  deviceText: "ワークベンチから、このパソコン上のシミュレータと実機を開きます。起動中なら画面をそのまま見られ、止まっているものは先に起動します。別のパソコン上のシミュレータは SSH で同じ一覧に加わります。",
+  deviceAlt: "デバイスページ：iPhone 17 が起動中で、隣に Android エミュレータと実機",
   screensTitle: "ウェブ、スマホ、iPad",
   screensText: "同じネットワークなら、ブラウザでアドレスを開いてペアリングコードを入れれば使えます。スマホは一覧を一列にし、iPad ではボードが横に並びます。",
   phoneAlt: "iPhone の受信トレイ",
@@ -349,6 +364,9 @@ const ko: SiteCopy = {
   remoteTitle: "여러 기기",
   remoteText: "다른 사람의 컴퓨터에 접속할 수도 있고, 이 컴퓨터로 들어올 수도 있습니다. 나가서 접속하면 상대 프로젝트가 보이고, 들어온 사람은 역할에 따라 볼 수 있는 것과 고칠 수 있는 것이 정해집니다.",
   remoteAlt: "연결된 호스트: 린청의 컴퓨터는 온라인, 스튜디오 머신은 오프라인",
+  deviceTitle: "기기",
+  deviceText: "워크벤치에서 이 컴퓨터의 시뮬레이터와 휴대폰을 엽니다. 실행 중이면 화면을 바로 보고, 꺼져 있으면 먼저 켭니다. 다른 컴퓨터의 시뮬레이터는 SSH로 같은 목록에 넣습니다.",
+  deviceAlt: "기기 페이지: iPhone 17이 실행 중이고, 옆에 Android 에뮬레이터와 실기기",
   screensTitle: "웹, 휴대폰, iPad",
   screensText: "같은 네트워크에서는 브라우저로 주소를 열고 페어링 코드를 입력하면 됩니다. 휴대폰은 목록을 한 줄로 접고, iPad에서는 보드가 나란히 남습니다.",
   phoneAlt: "iPhone의 받은편지함",

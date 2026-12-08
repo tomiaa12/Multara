@@ -56,14 +56,14 @@ function resultTone(task: Task) {
         @contextmenu.prevent="emit('menu', $event, task)"
       >
         <div class="task-status-row-main">
-          <p class="task-card-idline">
+          <div class="task-card-heading">
+            <h3>{{ task.title }}</h3>
             <span class="task-code">{{ codes.get(task.id) }}</span>
             <TaskParentChip :task="task" :tasks="groups.flatMap((group) => group.tasks)" @open="emit('openParent', $event)" />
-          </p>
-          <h3>{{ task.title }}</h3>
+            <span v-if="task.resultKind" class="ds-badge" :data-tone="resultTone(task)">{{ t(`tasks.result.${task.resultKind}`) }}</span>
+          </div>
           <p class="task-card-meta">
             <AgentLiveStatus :session-ids="[task.sessionId]" :fallback="[agentItem(task.agentId)]" show-name :size="16" />
-            <span v-if="task.resultKind" class="ds-badge" :data-tone="resultTone(task)">{{ t(`tasks.result.${task.resultKind}`) }}</span>
             <small>{{ t("tasks.updatedAt", { time: relativeTime(task.updatedAt) }) }}</small>
           </p>
         </div>

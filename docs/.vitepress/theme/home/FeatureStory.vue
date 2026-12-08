@@ -71,6 +71,18 @@ function shot(file: string) {
     </div>
   </section>
 
+  <section class="story story-lab">
+    <div class="story-copy">
+      <p class="kicker">Device</p>
+      <h2>{{ text.deviceTitle }}</h2>
+      <p>{{ text.deviceText }}</p>
+    </div>
+    <figure class="frame">
+      <WindowChrome />
+      <img :src="shot('device-page.png')" :alt="text.deviceAlt" />
+    </figure>
+  </section>
+
   <section class="story story-devices">
     <div class="story-copy">
       <p class="kicker">Screens</p>

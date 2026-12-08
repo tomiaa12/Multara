@@ -44,6 +44,12 @@ Assign work from the chat app you already use. The conversation and replies stay
 
 ![Add an integration](/shots/en/channels.png)
 
+## Device
+
+Open the simulators and phones on this computer from the workbench. A running one shows its screen. A stopped one starts first.
+
+![Device page](/shots/en/device-page.png)
+
 ## Devices
 
 On the same network, open the address in a browser and enter the pairing code. The phone stacks the list into one column. The iPad keeps the board side by side.

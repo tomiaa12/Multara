@@ -110,11 +110,6 @@ pub fn create(db: &mut Connection, input: CreateTaskInput<'_>) -> Result<Created
                 .map(str::to_string),
         );
     }
-    if project_ids.is_empty() {
-        if let Some(session_id) = input.source_session_id {
-            project_ids = crate::session::linked_project_ids(db, session_id)?;
-        }
-    }
     let mut unique_project_ids = Vec::new();
     for project_id in project_ids {
         if !unique_project_ids.contains(&project_id) {
@@ -1630,6 +1625,52 @@ mod tests {
         assert_eq!(linked, ["p1", "p2"]);
         assert_eq!(list(&db, None, None, Some("p1")).unwrap().len(), 1);
         assert_eq!(list(&db, None, None, Some("p2")).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn blank_project_selection_does_not_inherit_source_session() {
+        let mut db = Connection::open_in_memory().unwrap();
+        crate::database::migrate(&db).unwrap();
+        db.execute_batch(
+            "INSERT INTO projects (id, name, created_at, opened_at)
+             VALUES ('p1', '需求', 'now', 'now');
+             INSERT INTO agents
+               (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
+             VALUES ('a1', '智能体', '', '', '', 'cursor', 'auto', 1);
+             INSERT INTO chat_sessions
+               (id, project_id, title, target_type, target_id, created_at, updated_at)
+             VALUES ('chat', 'p1', '需求对话', 'agent', 'a1', 'now', 'now');",
+        )
+        .unwrap();
+        let created = create(
+            &mut db,
+            CreateTaskInput {
+                title: "弹窗新建",
+                description: "",
+                agent_id: "a1",
+                project_id: None,
+                project_ids: &[],
+                source_session_id: Some("chat"),
+                origin_agent_id: None,
+                status: Some("todo"),
+                parent_task_id: None,
+                requested_mode: RunMode::Auto,
+            },
+        )
+        .unwrap();
+        let primary: Option<String> = db
+            .query_row(
+                "SELECT project_id FROM chat_sessions WHERE id=?1",
+                [&created.task.session_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(primary, None);
+        assert!(
+            crate::session::linked_project_ids(&db, &created.task.session_id)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

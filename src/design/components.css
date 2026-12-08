@@ -1788,8 +1788,38 @@ button.ds-stat.is-on {
   display: flex;
   align-items: center;
   gap: var(--spacing-1-5);
+  min-width: 0;
   color: var(--color-text-strong);
   font-weight: var(--font-weight-medium);
+}
+.agent-directory-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-directory-identity strong .tag {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-directory-runtime-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--spacing-2);
+  min-width: 0;
+  max-width: 100%;
+}
+.agent-directory-runtime-head > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-directory-runtime-head .ui-button {
+  flex: none;
 }
 .agent-directory-identity strong,
 .agent-directory-identity small,
@@ -1824,7 +1854,7 @@ button.ds-stat.is-on {
   min-width: 0;
 }
 .agent-list {
-  --ui-directory-columns: 28px minmax(0, 1.5fr) minmax(140px, 1.1fr) minmax(140px, 1fr) 72px 56px 36px;
+  --ui-directory-columns: 28px minmax(0, 1.5fr) minmax(168px, 1.2fr) minmax(140px, 1fr) 72px 56px 36px;
 }
 .agent-directory-check {
   display: flex;

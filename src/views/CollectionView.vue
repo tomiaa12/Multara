@@ -456,15 +456,7 @@ function runtimeSubtitle(runtime: Runtime) {
   <div class="page">
     <header class="page-header">
       <div>
-        <div class="page-title-line">
-          <h1>{{ title }}</h1>
-          <UiButton
-            v-if="kind === 'agents' && !picker"
-            size="small"
-            :disabled="!selectedAgentCount"
-            @click="openBatchRuntime"
-          >{{ t("collection.batchSettings") }}</UiButton>
-        </div>
+        <h1>{{ title }}</h1>
         <p>{{ subtitle }}</p>
       </div>
       <div v-if="kind === 'runtimes'" class="header-actions">
@@ -503,6 +495,13 @@ function runtimeSubtitle(runtime: Runtime) {
         />
         <UiInput v-else v-model="squadQuery" type="search" :placeholder="t('collection.searchSquad')" />
       </label>
+      <UiButton
+        v-if="kind === 'agents' && !picker"
+        class="agent-batch-settings-fallback"
+        size="small"
+        :disabled="!selectedAgentCount"
+        @click="openBatchRuntime"
+      >{{ t("collection.batchSettings") }}</UiButton>
       <span class="collection-summary">
         <template v-if="kind === 'agents'">
           {{ t("collection.agentCount", { n: agentPool.length }) }}
@@ -675,7 +674,15 @@ function runtimeSubtitle(runtime: Runtime) {
           />
         </span>
         <span>{{ t("collection.col.agent") }}</span>
-        <span>{{ t("collection.col.runtime") }}</span>
+        <span class="agent-directory-runtime-head">
+          <span>{{ t("collection.col.runtime") }}</span>
+          <UiButton
+            v-if="!picker"
+            size="small"
+            :disabled="!selectedAgentCount"
+            @click="openBatchRuntime"
+          >{{ t("collection.batchSettings") }}</UiButton>
+        </span>
         <span>{{ t("collection.col.model") }}</span>
         <span>{{ t("collection.col.status") }}</span>
         <span>{{ t("collection.col.tasks") }}</span>
@@ -697,7 +704,10 @@ function runtimeSubtitle(runtime: Runtime) {
           <span class="agent-directory-identity">
             <AgentAvatar :value="agent.avatar" :name="agent.name" :size="32" />
             <span>
-              <strong>{{ agent.name }} <span v-if="isMiku(agent)" class="tag">{{ t("collection.steward") }}</span></strong>
+              <strong>
+                <span class="agent-directory-name">{{ agent.name }}</span>
+                <span v-if="isMiku(agent)" class="tag">{{ t("collection.steward") }}</span>
+              </strong>
               <small>{{ agentListDescription(agent) }}</small>
             </span>
           </span>

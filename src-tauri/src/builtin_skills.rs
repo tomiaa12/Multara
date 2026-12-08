@@ -45,6 +45,14 @@ pub const ALL: &[BuiltinSkill] = &[
         ko: include_str!("../skills/multara-projects-and-workspaces/SKILL.ko.md"),
     },
     BuiltinSkill {
+        name: "multara-merging",
+        zh_cn: include_str!("../skills/multara-merging/SKILL.md"),
+        en: include_str!("../skills/multara-merging/SKILL.en.md"),
+        zh_tw: include_str!("../skills/multara-merging/SKILL.zh-TW.md"),
+        ja: include_str!("../skills/multara-merging/SKILL.ja.md"),
+        ko: include_str!("../skills/multara-merging/SKILL.ko.md"),
+    },
+    BuiltinSkill {
         name: "multara-squads",
         zh_cn: include_str!("../skills/multara-squads/SKILL.md"),
         en: include_str!("../skills/multara-squads/SKILL.en.md"),
@@ -261,6 +269,18 @@ mod tests {
         assert!(names.contains(&"multara-workflows"));
         assert!(names.contains(&"multara-lead"));
         assert!(names.contains(&"multara-creating-agents"));
+        assert!(names.contains(&"multara-merging"));
+        let merging = ALL
+            .iter()
+            .find(|skill| skill.name == "multara-merging")
+            .unwrap();
+        for locale in ["zh-CN", "en", "zh-TW", "ja", "ko"] {
+            let markdown = merging.markdown_for(locale);
+            assert!(markdown.contains("workspace merge --into"), "{locale}");
+            assert!(markdown.contains("--push"), "{locale}");
+            assert!(markdown.contains("merge-leave"), "{locale}");
+            assert!(markdown.contains("pushed"), "{locale}");
+        }
         for skill in ALL {
             for locale in ["zh-CN", "en", "zh-TW", "ja", "ko"] {
                 let markdown = skill.markdown_for(locale);

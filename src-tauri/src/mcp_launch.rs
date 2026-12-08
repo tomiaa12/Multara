@@ -17,15 +17,10 @@ pub struct McpLaunch {
     /// ACP `session/new` 和 dsh `mcp_servers` 用的服务器列表。
     pub protocol_servers: Vec<Value>,
     temps: Vec<PathBuf>,
-    /// Cursor：`(mcp.json, 备份文件)`。备份落在 `~/.multara`，异常退出下次启动也能还原。
-    mcp_restore: Option<(PathBuf, PathBuf)>,
 }
 
 impl Drop for McpLaunch {
     fn drop(&mut self) {
-        if let Some((path, bak)) = self.mcp_restore.take() {
-            restore_mcp_from_bak(&path, &bak);
-        }
         for dir in self.temps.drain(..) {
             let _ = fs::remove_dir_all(dir);
         }
@@ -42,7 +37,6 @@ pub fn prepare(
         env: Vec::new(),
         protocol_servers: Vec::new(),
         temps: Vec::new(),
-        mcp_restore: None,
     };
     let Some(path) = config_file else {
         return Ok(launch);
@@ -59,10 +53,15 @@ pub fn prepare(
     }
     launch.protocol_servers = protocol_servers(&servers);
     match provider {
+        // 这些 CLI 认一份本次运行的配置，不读、不写它们自己目录里的 mcp 文件。
         "claude" => {}
         "codebuddy" | "qwen" => {
             launch.args.push("--mcp-config".into());
             launch.args.push(path.display().to_string());
+        }
+        "copilot" => {
+            launch.args.push("--additional-mcp-config".into());
+            launch.args.push(format!("@{}", path.display()));
         }
         "cursor" => prepare_cursor(&mut launch, cwd, &servers)?,
         "codex" => prepare_codex(&mut launch, &servers)?,
@@ -70,8 +69,11 @@ pub fn prepare(
             let content = opencode_config(&servers)?;
             launch.env.push(("OPENCODE_CONFIG_CONTENT".into(), content));
         }
+        "deveco" => {
+            let content = opencode_config(&servers)?;
+            launch.env.push(("DEVECO_CONFIG_CONTENT".into(), content));
+        }
         "pi" => prepare_pi(&mut launch, &servers)?,
-        // OMP 会读附加工作区里的 .cursor/mcp.json，不写进用户仓库。
         "omp" => {
             let root = mcp_root(&servers)?;
             launch.args.push("--add-dir".into());
@@ -153,29 +155,21 @@ fn prepare_cursor(
     cwd: &Path,
     servers: &Map<String, Value>,
 ) -> Result<(), String> {
-    // cursor-agent 只发现「当前 workspace / 父目录」和 ~/.cursor 的 mcp.json。
-    // --add-dir 里的 .cursor/mcp.json 文件能读到，但不会进工具命名空间（对话诊断已证实）。
-    // 不能写进仓库的 .cursor/mcp.json（会污染 git），改合并进用户级 ~/.cursor/mcp.json，
-    // 备份落在 ~/.multara，跑完再还原。
+    // cursor-agent 没有「本次配置」参数，只会读工作区和 ~/.cursor/mcp.json。
+    // 不改这两处。本轮名单放进临时目录，用 --add-dir 交给这一次进程。
+    // 以前写过用户级文件的，若备份还在，先把原文件放回去。
     let project = project_root(cwd);
     cleanup_legacy_project_mcp_injection(&project);
-
-    let home = dirs_home().ok_or_else(|| "找不到用户目录".to_string())?;
-    let home_mcp = home.join(".cursor").join("mcp.json");
-    let bak = home_cursor_mcp_backup_path(&home)?;
-    // 上次异常退出留下的备份：先还原再继续。
-    if bak.exists() {
-        restore_mcp_from_bak(&home_mcp, &bak);
+    if let Some(home) = dirs_home() {
+        let bak = home_cursor_mcp_backup_path(&home)?;
+        // 空备份只表示「当时没有这个文件」。文件后来又被写过时，不能按空备份把它删掉。
+        if fs::read(&bak).ok().is_some_and(|bytes| !bytes.is_empty()) {
+            restore_mcp_from_bak(&home.join(".cursor").join("mcp.json"), &bak);
+        } else if bak.exists() {
+            let _ = fs::remove_file(&bak);
+        }
     }
-    let previous = fs::read(&home_mcp).ok();
-    match previous.as_ref() {
-        Some(bytes) => write_private(&bak, bytes)?,
-        None => write_private(&bak, b"")?,
-    }
-    write_merged_mcp(&home_mcp, previous.as_deref(), servers)?;
-    launch.mcp_restore = Some((home_mcp, bak));
 
-    // 仍挂一份临时目录：给只扫 add-dir 的旁路 / 人工排查用；真正加载靠上面的用户级文件。
     let root = mcp_root(servers)?;
     launch.temps.push(root.clone());
     launch.args.push("--add-dir".into());
@@ -208,35 +202,6 @@ fn prepare_cursor(
     Ok(())
 }
 
-/// 把本轮 MCP 合并进已有 mcp.json（保留原有 server）。
-fn write_merged_mcp(
-    path: &Path,
-    previous: Option<&[u8]>,
-    servers: &Map<String, Value>,
-) -> Result<(), String> {
-    let mut root = previous
-        .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok())
-        .filter(|value| value.is_object())
-        .unwrap_or_else(|| serde_json::json!({ "mcpServers": {} }));
-    let object = root
-        .as_object_mut()
-        .ok_or_else(|| "MCP 配置无效".to_string())?;
-    if !object.contains_key("mcpServers") {
-        object.insert("mcpServers".into(), Value::Object(Map::new()));
-    }
-    let mcp_servers = object
-        .get_mut("mcpServers")
-        .and_then(Value::as_object_mut)
-        .ok_or_else(|| "MCP 配置无效".to_string())?;
-    for (name, server) in servers {
-        mcp_servers.insert(name.clone(), server.clone());
-    }
-    write_private(
-        path,
-        &serde_json::to_vec_pretty(&root).map_err(|error| error.to_string())?,
-    )
-}
-
 const LEGACY_PROJECT_MCP_BACKUP_NAME: &str = "mcp.json.multara-bak";
 const HOME_CURSOR_MCP_BACKUP_NAME: &str = "cursor-mcp-home.bak";
 
@@ -259,9 +224,8 @@ fn cleanup_legacy_project_mcp_injection(project: &Path) {
     }
 }
 
-/// Cursor 运行期间 `~/.cursor/mcp.json`（或旧版工作区文件）被临时合并了本轮注入的 MCP。
-/// 这段时间里扫描要读备份里的原始内容，否则临时项会被当成用户/工作区 MCP 绑给 Miku，跑完文件还原后变成失效绑定。
-/// 返回 `None` 表示当前没有注入；`Some("")` 表示注入前文件不存在。
+/// 旧版注入留下的备份。扫描时读备份里的原始内容，避免把临时项当成用户自己的 MCP。
+/// 返回 `None` 表示没有备份；`Some("")` 表示注入前文件不存在。
 pub fn original_project_mcp(path: &Path) -> Option<String> {
     if path.file_name()? != "mcp.json" {
         return None;
@@ -601,38 +565,67 @@ fn dirs_home() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::{
-        approval_keys, cleanup_legacy_project_mcp_injection, original_project_mcp,
-        restore_mcp_from_bak, write_merged_mcp, write_private, HOME_CURSOR_MCP_BACKUP_NAME,
+        approval_keys, cleanup_legacy_project_mcp_injection, original_project_mcp, prepare,
+        restore_mcp_from_bak, write_private, HOME_CURSOR_MCP_BACKUP_NAME,
     };
     use serde_json::json;
     use std::fs;
 
+    static HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
-    fn merges_into_existing_mcp_and_restores() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(".cursor").join("mcp.json");
-        let bak = dir
-            .path()
-            .join(".multara")
-            .join(HOME_CURSOR_MCP_BACKUP_NAME);
+    fn cursor_run_leaves_the_user_mcp_file_unchanged() {
+        let _guard = HOME_LOCK.lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HOME");
+        std::env::set_var("HOME", home.path());
+        let path = home.path().join(".cursor").join("mcp.json");
         let original = br#"{"mcpServers":{"keep-me":{"command":"echo"}}}"#;
         write_private(&path, original).unwrap();
-        write_private(&bak, original).unwrap();
-        let mut servers = serde_json::Map::new();
-        servers.insert(
-            "feishu-project".into(),
-            json!({"type":"http","url":"https://project.feishu.cn/mcp_server/v1"}),
-        );
-        write_merged_mcp(&path, Some(original), &servers).unwrap();
-        let merged: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        assert!(merged["mcpServers"]["keep-me"].is_object());
-        assert_eq!(
-            merged["mcpServers"]["feishu-project"]["url"],
-            "https://project.feishu.cn/mcp_server/v1"
-        );
-        restore_mcp_from_bak(&path, &bak);
+        let config = tempfile::NamedTempFile::new().unwrap();
+        fs::write(
+            config.path(),
+            br#"{"mcpServers":{"feishu-project":{"type":"http","url":"https://project.feishu.cn/mcp_server/v1"}}}"#,
+        )
+        .unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let launch = prepare("cursor", work.path(), Some(config.path())).unwrap();
         assert_eq!(fs::read(&path).unwrap(), original);
-        assert!(!bak.exists());
+        assert!(launch.args.windows(2).any(|pair| pair[0] == "--add-dir"));
+        assert!(launch.args.iter().any(|arg| arg == "--approve-mcps"));
+        drop(launch);
+        assert_eq!(fs::read(&path).unwrap(), original);
+        match previous {
+            Some(value) => std::env::set_var("HOME", value),
+            None => std::env::remove_var("HOME"),
+        }
+    }
+
+    #[test]
+    fn copilot_and_deveco_take_a_run_config_without_a_home_file() {
+        let config = tempfile::NamedTempFile::new().unwrap();
+        fs::write(
+            config.path(),
+            br#"{"mcpServers":{"docs":{"command":"docs-server"}}}"#,
+        )
+        .unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let copilot = prepare("copilot", work.path(), Some(config.path())).unwrap();
+        let flag = copilot
+            .args
+            .windows(2)
+            .find(|pair| pair[0] == "--additional-mcp-config")
+            .unwrap();
+        assert_eq!(flag[1], format!("@{}", config.path().display()));
+        let deveco = prepare("deveco", work.path(), Some(config.path())).unwrap();
+        let content = deveco
+            .env
+            .iter()
+            .find(|(key, _)| key == "DEVECO_CONFIG_CONTENT")
+            .map(|(_, value)| value.as_str())
+            .unwrap();
+        assert!(content.contains("docs-server"));
+        assert!(content.contains("\"mcp\""));
     }
 
     #[test]
@@ -655,7 +648,6 @@ mod tests {
 
     #[test]
     fn original_project_mcp_reads_home_backup_while_injected() {
-        static HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = HOME_LOCK.lock().unwrap();
         let home = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("HOME");

@@ -1304,12 +1304,14 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 resume_id.as_deref(),
                 &launch_provider,
             );
-            // 续接时简报被丢掉，负责人角色要跟这一轮走，否则会沿用上一轮自己执行。
+            // 续接时简报被丢掉，负责人角色和分支合并方向要跟这一轮走。
             let prompt = if resume_id.is_some() && conversation::resumes_via_cli(&launch_provider) {
-                format!(
-                    "{prompt}\n\n{}",
-                    runtime_brief::resume_role_reminder(locale, lead)
-                )
+                let mut extra = runtime_brief::resume_role_reminder(locale, lead);
+                if workspace_context.2 {
+                    extra.push('\n');
+                    extra.push_str(&runtime_brief::merge_directive(locale, &skill_root_text));
+                }
+                format!("{prompt}\n\n{extra}")
             } else {
                 prompt
             };

@@ -325,6 +325,16 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
                 .unwrap_or_else(|| builtin_agents::MIKU_ID.to_string());
             let source_session = env::var("MULTARA_SESSION_ID").ok();
             let origin_agent = env::var("MULTARA_AGENT_ID").ok();
+            let explicit_project = parsed.flag(&["project", "project-id"]).map(str::to_string);
+            let inherited_projects = if explicit_project.is_none() {
+                source_session
+                    .as_deref()
+                    .map(|session_id| crate::session::linked_project_ids(db, session_id))
+                    .transpose()?
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             // 在某个任务的 run 里建子任务时，未传 --parent 则挂到当前任务下，详情右侧才能看见。
             let parent_task_id = parsed
                 .flag(&["parent", "parent-id"])
@@ -336,8 +346,8 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
                     title,
                     description: &description,
                     agent_id: &assignee,
-                    project_id: parsed.flag(&["project", "project-id"]),
-                    project_ids: &[],
+                    project_id: explicit_project.as_deref(),
+                    project_ids: &inherited_projects,
                     source_session_id: source_session.as_deref(),
                     origin_agent_id: origin_agent.as_deref(),
                     status: parsed.flag(&["status"]),

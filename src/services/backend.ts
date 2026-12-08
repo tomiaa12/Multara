@@ -121,9 +121,11 @@ import type {
 import { CLI_CATALOG } from "../domain/cli-catalog";
 import {
   createShowcase,
+  showcaseDeviceHosts,
   showcaseDirectory,
   showcaseFile,
   showcaseGit,
+  showcaseHostDevices,
   showcaseMessages,
 } from "./showcase-fixture";
 
@@ -1784,7 +1786,7 @@ export interface DeviceSshHost {
 }
 
 export async function listDeviceHosts(): Promise<DeviceSshHost[]> {
-  if (!hasBackend()) return [];
+  if (!hasBackend()) return showcaseDeviceHosts();
   return invoke("list_device_hosts");
 }
 
@@ -1797,7 +1799,7 @@ export async function removeDeviceHost(alias: string): Promise<void> {
 }
 
 export async function listHostDevices(): Promise<{ devices: HostDevice[]; notes: string[] }> {
-  if (!hasBackend()) return { devices: [], notes: [] };
+  if (!hasBackend()) return showcaseHostDevices();
   return invoke("list_host_devices");
 }
 

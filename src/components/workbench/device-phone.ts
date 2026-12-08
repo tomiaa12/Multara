@@ -6,6 +6,7 @@ import {
   CircleGeometry,
   CylinderGeometry,
   DirectionalLight,
+  DoubleSide,
   ExtrudeGeometry,
   Group,
   LinearFilter,
@@ -27,6 +28,14 @@ import {
   type BufferGeometry,
   type Camera,
 } from "three";
+import {
+  ANDROID_FOLD,
+  ANDROID_FOLD_TURN_MS,
+  createAndroidFoldScene,
+  isFoldInnerAspect,
+} from "./device-fold";
+import { deviceModel, type DeviceModelSource } from "./device-models";
+import { loadDeviceModel, mountDuoPhone, mountImportedPhone, type LoadedDeviceModel } from "./device-model-scene";
 
 export type DeviceChassis = "ios-phone" | "ios-tablet" | "android-phone" | "android-tablet";
 
@@ -159,7 +168,18 @@ export interface DevicePhoneView {
   reset(): void;
   setFacing(angle: number): void;
   setFit(scale: number): void;
+  setFold(angle: number | null): void;
   dispose(): void;
+}
+
+interface DeviceBody {
+  root: Group;
+  orientation: Group;
+  setMap(next: CanvasTexture): void;
+  screenPoint(x: number, y: number, camera: Camera, captured?: boolean): { x: number; y: number } | null;
+  dispose(): void;
+  setAngle?: (angle: number) => void;
+  setScreenRotation?: (rotation: number) => void;
 }
 
 export function mountDevicePhone(view: HTMLCanvasElement, source: HTMLCanvasElement): DevicePhoneView {
@@ -188,7 +208,28 @@ export function mountDevicePhone(view: HTMLCanvasElement, source: HTMLCanvasElem
   let disposed = false;
   let profile = IOS_PHONE;
   let aspect = 9 / 19.5;
-  let phone = buildPhone(texture, profile, aspect);
+  let foldAngle: number | null = null;
+  let innerAspect = ANDROID_FOLD.innerAspect;
+  let foldTurn: { from: number; to: number; startedAt: number } | null = null;
+  let modelSource: DeviceModelSource | null = null;
+  let modelAsset: LoadedDeviceModel | null = null;
+  let accessoryAsset: LoadedDeviceModel | null = null;
+  let modelToken = 0;
+  let modelAbort: AbortController | null = null;
+  const useFold = () => foldAngle !== null && profile.id.startsWith("android") && !modelAsset;
+  let duoAngle = 0;
+  let facing = 0;
+  const proceduralBody = (angle = foldAngle ?? 180): DeviceBody => (
+    useFold() ? buildFold(texture, angle, innerAspect) : buildPhone(texture, profile, aspect)
+  );
+  const buildBody = (angle = foldAngle ?? 180): DeviceBody => {
+    if (!modelAsset || !modelSource) return proceduralBody(angle);
+    if (modelSource.id === "iphone-duo") return mountDuoPhone(modelAsset.asset, texture, duoAngle);
+    const imported = mountImportedPhone(modelAsset.asset, texture);
+    if (accessoryAsset) imported.orientation.add(accessoryAsset.asset);
+    return imported;
+  };
+  let phone = buildBody();
   scene.add(phone.root);
   let raf = 0;
   let viewport = { width: 0, height: 0, pixelRatio: 0 };
@@ -237,7 +278,10 @@ export function mountDevicePhone(view: HTMLCanvasElement, source: HTMLCanvasElem
   };
 
   const applyCamera = () => {
-    camera.position.set(framing.center.x, framing.center.y, framing.distance());
+    const distance = framing.distance();
+    camera.near = Math.max(0.01, distance / 80);
+    camera.far = Math.max(30, distance * 12);
+    camera.position.set(framing.center.x, framing.center.y, distance);
     camera.lookAt(framing.center.x, framing.center.y, 0);
     camera.updateProjectionMatrix();
   };
@@ -256,14 +300,94 @@ export function mountDevicePhone(view: HTMLCanvasElement, source: HTMLCanvasElem
     applyCamera();
   };
 
+  const releaseModel = () => {
+    accessoryAsset?.asset.removeFromParent();
+    accessoryAsset?.dispose();
+    accessoryAsset = null;
+    modelAsset?.dispose();
+    modelAsset = null;
+    modelSource = null;
+  };
+  const install = (next: DeviceBody, immediate: boolean) => {
+    scene.remove(phone.root);
+    phone.dispose();
+    phone = next;
+    scene.add(phone.root);
+    phone.orientation.rotation.z = facing;
+    phone.setScreenRotation?.(facing);
+    applyPose();
+    fit(immediate);
+  };
+  const rebuild = (immediate: boolean, angle = foldAngle ?? 180) => {
+    try {
+      install(buildBody(angle), immediate);
+    } catch {
+      releaseModel();
+      install(proceduralBody(angle), immediate);
+    }
+  };
+  const applyModel = (source: DeviceModelSource | null) => {
+    if (source && source.id === modelSource?.id && source.url === modelSource.url) return;
+    modelToken += 1;
+    const token = modelToken;
+    modelAbort?.abort();
+    modelAbort = null;
+    scene.remove(phone.root);
+    phone.dispose();
+    releaseModel();
+    modelSource = source;
+    phone = proceduralBody();
+    scene.add(phone.root);
+    applyPose();
+    fit(true);
+    if (!source) return;
+    const controller = new AbortController();
+    modelAbort = controller;
+    void (async () => {
+      let loaded: LoadedDeviceModel | null = null;
+      let keyboard: LoadedDeviceModel | null = null;
+      try {
+        loaded = await loadDeviceModel(source.url, controller.signal);
+        keyboard = source.accessoryUrl ? await loadDeviceModel(source.accessoryUrl, controller.signal) : null;
+        if (token !== modelToken || disposed) {
+          keyboard?.dispose();
+          loaded.dispose();
+          return;
+        }
+        modelAsset = loaded;
+        accessoryAsset = keyboard;
+        rebuild(true);
+      } catch {
+        keyboard?.dispose();
+        loaded?.dispose();
+        if (token !== modelToken || disposed) return;
+        modelSource = null;
+      }
+    })();
+  };
+  const visibleFold = (fallback: number) => {
+    if (!foldTurn) return fallback;
+    const progress = Math.min(1, (performance.now() - foldTurn.startedAt) / ANDROID_FOLD_TURN_MS);
+    const eased = progress * progress * (3 - 2 * progress);
+    return foldTurn.from + (foldTurn.to - foldTurn.from) * eased;
+  };
+
   const draw = () => {
     if (disposed) return;
     syncTexture();
     const now = performance.now();
     const moved = motion.advance(now);
     if (moved) applyPose();
+    let folding = false;
+    if (foldTurn && phone.setAngle) {
+      const progress = Math.min(1, (now - foldTurn.startedAt) / ANDROID_FOLD_TURN_MS);
+      const eased = progress * progress * (3 - 2 * progress);
+      phone.setAngle(foldTurn.from + (foldTurn.to - foldTurn.from) * eased);
+      if (progress === 1) foldTurn = null;
+      folding = true;
+    }
     const resized = resize();
-    if (viewport.width > 0 && (resized || moved)) fit(resized && !moved);
+    if (viewport.width > 0 && (resized || moved || folding)) fit((resized && !moved) || folding);
     framing.advance(now);
     applyCamera();
     if (viewport.width > 0 && viewport.height > 0) renderer.render(scene, camera);
@@ -279,15 +403,35 @@ export function mountDevicePhone(view: HTMLCanvasElement, source: HTMLCanvasElem
     setDevice(platform, name, nextAspect) {
       const next = deviceChassis(platform, name);
       const safe = nextAspect > 0.2 && nextAspect < 2.5 ? nextAspect : aspect;
-      if (next.id === profile.id && Math.abs(safe - aspect) < 0.01) return;
-      scene.remove(phone.root);
-      phone.dispose();
+      const profileChanged = next.id !== profile.id;
+      const aspectChanged = Math.abs(safe - aspect) >= 0.01;
       profile = next;
       aspect = safe;
-      phone = buildPhone(texture, profile, aspect);
-      scene.add(phone.root);
-      applyPose();
-      fit(true);
+      const source = deviceModel(platform, name);
+      if (source) {
+        applyModel(source);
+        return;
+      }
+      if (modelSource || modelAsset) {
+        applyModel(null);
+        return;
+      }
+      if (isFoldInnerAspect(safe)) {
+        const innerChanged = Math.abs(safe - innerAspect) >= 0.01;
+        innerAspect = safe;
+        if (useFold() && innerChanged) {
+          foldTurn = null;
+          rebuild(true, visibleFold(foldAngle ?? 180));
+          return;
+        }
+      }
+      if (useFold()) {
+        if (profileChanged || !phone.setAngle) rebuild(true, foldAngle ?? 180);
+        return;
+      }
+      if (!profileChanged && !aspectChanged && !phone.setAngle) return;
+      foldTurn = null;
+      rebuild(true);
     },
     paint() {
       textureDirty = true;
@@ -308,12 +452,49 @@ export function mountDevicePhone(view: HTMLCanvasElement, source: HTMLCanvasElem
       motion.setPose(new Quaternion(), performance.now(), false);
     },
     setFacing(angle) {
+      facing = angle;
       phone.orientation.rotation.z = angle;
+      phone.setScreenRotation?.(angle);
       fit(false);
     },
     setFit(scale) {
       fitScale = scale;
       fit(true);
+    },
+    setFold(next) {
+      if (modelSource?.id === "iphone-duo") {
+        if (next === null || !phone.setAngle || next === duoAngle) return;
+        const from = visibleFold(duoAngle);
+        duoAngle = next;
+        const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+        if (reduced) {
+          foldTurn = null;
+          phone.setAngle(next);
+          fit(true);
+          return;
+        }
+        foldTurn = { from, to: next, startedAt: performance.now() };
+        return;
+      }
+      if (modelSource || modelAsset) return;
+      if (next === foldAngle && (next === null) === !phone.setAngle) return;
+      const previous = foldAngle;
+      foldAngle = next;
+      if (!useFold() || !phone.setAngle) {
+        foldTurn = null;
+        rebuild(true, next ?? 180);
+        return;
+      }
+      const angle = next ?? 180;
+      const from = visibleFold(previous ?? angle);
+      const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+      if (reduced) {
+        foldTurn = null;
+        phone.setAngle(angle);
+        fit(true);
+        return;
+      }
+      foldTurn = { from, to: angle, startedAt: performance.now() };
     },
     hit(x, y, captured = false) {
       applyPose();
@@ -323,13 +504,30 @@ export function mountDevicePhone(view: HTMLCanvasElement, source: HTMLCanvasElem
     },
     dispose() {
       disposed = true;
+      modelToken += 1;
+      modelAbort?.abort();
       cancelAnimationFrame(raf);
       scene.remove(phone.root);
       phone.dispose();
+      releaseModel();
       texture.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
+  };
+}
+
+function buildFold(texture: CanvasTexture, angle: number, innerAspect: number): DeviceBody {
+  const fold = createAndroidFoldScene(texture, { rotation: 0 }, angle, innerAspect);
+  return {
+    root: fold.root,
+    orientation: fold.orientation,
+    setMap(next) {
+      fold.setDisplay(next, { rotation: 0 });
+    },
+    screenPoint: (x, y, camera, captured) => fold.screenPoint(x, y, camera, captured ?? false),
+    setAngle: fold.setAngle,
+    dispose: () => fold.dispose(),
   };
 }
 
@@ -382,7 +580,7 @@ function buildPhone(texture: CanvasTexture, profile: ChassisProfile, aspect: num
 
   const screenGeometry = new ShapeGeometry(roundedPath(screenWidth, SCREEN_HEIGHT, profile.screenRadius), 20);
   writeUv(screenGeometry, screenWidth, SCREEN_HEIGHT);
-  const screenMaterial = new MeshBasicMaterial({ map: texture, toneMapped: false });
+  const screenMaterial = new MeshBasicMaterial({ map: texture, toneMapped: false, side: DoubleSide });
   const display = new Mesh(screenGeometry, screenMaterial);
   display.position.z = 0.043;
   orientation.add(display);

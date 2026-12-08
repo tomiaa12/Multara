@@ -119,14 +119,14 @@ use commands::{
     save_message_queue, save_pasted_attachment, save_settings, save_squad, scan_resources,
     scan_workspace_candidates, schedule_mcp_tools_refresh, search_catalog, search_workspace,
     send_message, set_automation_enabled, set_mcp_enabled, set_message_feedback,
-    set_project_archived, set_session_default_mode, set_skill_enabled, sign_out_mcp,
-    skill_file_count, stop_run, sync_app_locale, terminal_clipboard_text, terminal_close,
-    terminal_command_names, terminal_free_port, terminal_list_open, terminal_open,
+    set_project_archived, set_session_default_mode, set_skill_enabled, set_task_archived,
+    sign_out_mcp, skill_file_count, stop_run, sync_app_locale, terminal_clipboard_text,
+    terminal_close, terminal_command_names, terminal_free_port, terminal_list_open, terminal_open,
     terminal_profiles, terminal_publish, terminal_read_screen, terminal_resize,
     terminal_resolve_paths, terminal_services, terminal_write, test_runtime_connection,
     transfer_resource, trigger_automation_event, truncate_session_from_message,
     update_chat_session_target, update_chat_session_title, update_chunk_state, update_project,
-    update_task, update_task_meta, update_task_status, set_task_archived, upsert_inbox_item,
+    update_task, update_task_meta, update_task_status, upsert_inbox_item,
     workspace_directory_sizes, write_agent_memory, write_skill_file, write_workspace_file,
 };
 use std::sync::{

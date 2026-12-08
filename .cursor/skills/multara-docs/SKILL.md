@@ -12,7 +12,7 @@ description: >-
 
 ## 导航
 
-顶部栏目是：介绍、需求开发、智能体、集成、多设备。左侧用 VitePress 自带侧栏，全部是一级菜单：介绍、运行时、Skills & MCP、智能体、小队、任务、需求开发、集成、多设备。点进任意一栏都显示这份目录，不要按栏目拆成不同侧栏，也不要再套一层分组。
+顶部栏目是：介绍、需求开发、智能体、集成、多设备。左侧用 VitePress 自带侧栏，全部是一级菜单：介绍、运行时、Skills & MCP、智能体、小队、任务、需求开发、集成、设备、多设备。点进任意一栏都显示这份目录，不要按栏目拆成不同侧栏，也不要再套一层分组。
 
 用 VitePress 自带的 `nav`、`sidebar`、`socialLinks`（GitHub）和 `locales` 翻译菜单。不要再自绘顶栏或侧栏，也不要在文档页放首页那个语言按钮。
 
@@ -39,7 +39,7 @@ $env:DOCS_LOCALE = "zh-CN"; npm run docs:capture
 
 | 脚本 | 产物 |
 | --- | --- |
-| `scripts/capture-docs-shots.mjs` | `projects.png` `projects-chat.png` `runtimes.png` `workbench.png` `agents.png` `tasks.png` `squad.png` |
+| `scripts/capture-docs-shots.mjs` | `projects.png` `projects-chat.png` `runtimes.png` `workbench.png` `device-page.png` `device-source.png` `agents.png` `tasks.png` `squad.png` |
 | `scripts/capture-docs-stories.mjs` | `inbox.png` `skills.png` `skills-copy.png` `mcp.png` `mcp-copy.png` `bubble-skill.png` `bubble-mcp.png` `bubble-agent.png` `agent-created.png` `agent-instructions.png` `agent-skills.png` `agent-mcp.png` `agent-skills-on.png` `bubble-squad.png` `squad-created.png` `squad-instructions.png` `squad-leader.png` `task-create.png` `task-properties.png` `task-browser.png` `task-canvas.png` `task-terminal.png` `task-changes.png` `task-uncommitted.png` `task-files.png` `req-create.png` `req-agent.png` `req-bubble.png` `req-merge.png` `req-conflict.png` `req-handoff.png` `channel-list.png` `channel-users.png` `channel-groups.png` `channel-grant.png` `channels.png` `device-host.png` `device-pair.png` `device-add.png` `remote.png` `device-web.png` `screen-phone.png` `screen-tablet.png` |
 | `scripts/capture-docs-agents.mjs` | `agents.webm` 和海报 |
 | `scripts/capture-docs-demo.mjs` | `workbench.webm` 和 `workbench.cues.json` |

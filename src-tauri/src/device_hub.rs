@@ -83,7 +83,11 @@ pub async fn device_hub_http(
         .map_err(|error| error.to_string())?
 }
 
-fn device_hub_http_blocking(method: String, path: String, body: Option<String>) -> Result<HubHttp, String> {
+fn device_hub_http_blocking(
+    method: String,
+    path: String,
+    body: Option<String>,
+) -> Result<HubHttp, String> {
     if !path.starts_with("/vendor/") || path.contains("://") {
         return Err("device.unknown".into());
     }
@@ -104,7 +108,8 @@ fn http_via(
     content_type: Option<&str>,
     body: &[u8],
 ) -> Result<HubHttp, String> {
-    let mut stream = TcpStream::connect_timeout(proxy, Duration::from_secs(5)).map_err(|error| error.to_string())?;
+    let mut stream = TcpStream::connect_timeout(proxy, Duration::from_secs(5))
+        .map_err(|error| error.to_string())?;
     stream.set_read_timeout(Some(Duration::from_secs(20))).ok();
     stream.set_write_timeout(Some(Duration::from_secs(20))).ok();
     let mut head = format!(
@@ -115,10 +120,14 @@ fn http_via(
         head.push_str(&format!("Content-Type: {content_type}\r\n"));
     }
     head.push_str("\r\n");
-    stream.write_all(head.as_bytes()).map_err(|error| error.to_string())?;
+    stream
+        .write_all(head.as_bytes())
+        .map_err(|error| error.to_string())?;
     stream.write_all(body).map_err(|error| error.to_string())?;
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw).map_err(|error| error.to_string())?;
+    stream
+        .read_to_end(&mut raw)
+        .map_err(|error| error.to_string())?;
     let text = String::from_utf8_lossy(&raw);
     let (status_line, rest) = text.split_once("\r\n").unwrap_or((text.as_ref(), ""));
     let status = status_line
@@ -126,7 +135,11 @@ fn http_via(
         .nth(1)
         .and_then(|code| code.parse().ok())
         .unwrap_or(502);
-    let body = rest.split_once("\r\n\r\n").map(|(_, body)| body).unwrap_or("").to_string();
+    let body = rest
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body)
+        .unwrap_or("")
+        .to_string();
     Ok(HubHttp { status, body })
 }
 
@@ -144,7 +157,15 @@ pub fn write_proxy<W: Write>(
         };
         (running.hub, running.token.clone())
     };
-    forward(client, &upstream, &token, method, path_and_query, content_type, body)
+    forward(
+        client,
+        &upstream,
+        &token,
+        method,
+        path_and_query,
+        content_type,
+        body,
+    )
 }
 
 fn remote_hubs() -> &'static Mutex<HashMap<String, RunningHub>> {
@@ -180,7 +201,10 @@ fn ensure_remote_hub(alias: &str) -> Result<SocketAddr, String> {
 
 fn start_remote_hub(target: &str) -> Result<RunningHub, String> {
     let forward_listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
-    let port = forward_listener.local_addr().map_err(|error| error.to_string())?.port();
+    let port = forward_listener
+        .local_addr()
+        .map_err(|error| error.to_string())?
+        .port();
     drop(forward_listener);
     let script = format!(
         r#"set -e
@@ -233,26 +257,42 @@ exec node "$ENTRY" --port {port} --host 127.0.0.1 --require-token --hide-sidebar
     let token = loop {
         if started.elapsed() > Duration::from_secs(180) {
             let _ = child.kill();
-            return Err(format!("device.hubStart\n{}", tail(&log.lock().unwrap_or_else(|e| e.into_inner()))));
+            return Err(format!(
+                "device.hubStart\n{}",
+                tail(&log.lock().unwrap_or_else(|e| e.into_inner()))
+            ));
         }
         if child.try_wait().ok().flatten().is_some() {
-            return Err(format!("device.hubStart\n{}", tail(&log.lock().unwrap_or_else(|e| e.into_inner()))));
+            return Err(format!(
+                "device.hubStart\n{}",
+                tail(&log.lock().unwrap_or_else(|e| e.into_inner()))
+            ));
         }
         match rx.recv_timeout(Duration::from_millis(200)) {
             Ok(token) => break token,
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(format!("device.hubStart\n{}", tail(&log.lock().unwrap_or_else(|e| e.into_inner()))));
+                return Err(format!(
+                    "device.hubStart\n{}",
+                    tail(&log.lock().unwrap_or_else(|e| e.into_inner()))
+                ));
             }
         }
     };
     let hub = SocketAddr::from(([127, 0, 0, 1], port));
     wait_ready(hub, &token, &mut child, &log)?;
     let proxy_listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
-    let proxy = proxy_listener.local_addr().map_err(|error| error.to_string())?;
+    let proxy = proxy_listener
+        .local_addr()
+        .map_err(|error| error.to_string())?;
     let token_for_proxy = token.clone();
     std::thread::spawn(move || serve_proxy(proxy_listener, hub, token_for_proxy));
-    Ok(RunningHub { child, token, hub, proxy })
+    Ok(RunningHub {
+        child,
+        token,
+        hub,
+        proxy,
+    })
 }
 
 fn ensure_hub() -> Result<SocketAddr, String> {
@@ -273,10 +313,15 @@ fn start_hub() -> Result<RunningHub, String> {
     let node = find_node().ok_or_else(|| "device.noNode".to_string())?;
     let entry = install_hub(&node)?;
     let hub_listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
-    let hub_port = hub_listener.local_addr().map_err(|error| error.to_string())?.port();
+    let hub_port = hub_listener
+        .local_addr()
+        .map_err(|error| error.to_string())?
+        .port();
     drop(hub_listener);
     let proxy_listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
-    let proxy = proxy_listener.local_addr().map_err(|error| error.to_string())?;
+    let proxy = proxy_listener
+        .local_addr()
+        .map_err(|error| error.to_string())?;
     let state_dir = support_dir().join("device-hub-state");
     std::fs::create_dir_all(&state_dir).map_err(|error| error.to_string())?;
 
@@ -322,16 +367,25 @@ fn start_hub() -> Result<RunningHub, String> {
     let token = loop {
         if started.elapsed() > Duration::from_secs(60) {
             let _ = child.kill();
-            return Err(format!("device.hubStart\n{}", tail(&log.lock().unwrap_or_else(|e| e.into_inner()))));
+            return Err(format!(
+                "device.hubStart\n{}",
+                tail(&log.lock().unwrap_or_else(|e| e.into_inner()))
+            ));
         }
         if child.try_wait().ok().flatten().is_some() {
-            return Err(format!("device.hubStart\n{}", tail(&log.lock().unwrap_or_else(|e| e.into_inner()))));
+            return Err(format!(
+                "device.hubStart\n{}",
+                tail(&log.lock().unwrap_or_else(|e| e.into_inner()))
+            ));
         }
         match rx.recv_timeout(Duration::from_millis(200)) {
             Ok(token) => break token,
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => {
-                return Err(format!("device.hubStart\n{}", tail(&log.lock().unwrap_or_else(|e| e.into_inner()))));
+                return Err(format!(
+                    "device.hubStart\n{}",
+                    tail(&log.lock().unwrap_or_else(|e| e.into_inner()))
+                ));
             }
         }
     };
@@ -365,7 +419,9 @@ fn tunnel_websocket(
     headers: &str,
 ) -> std::io::Result<()> {
     let mut upstream = TcpStream::connect_timeout(&hub, Duration::from_secs(5))?;
-    let request = format!("GET {target} HTTP/1.1\r\nHost: {hub}\r\nAuthorization: Bearer {token}\r\n{headers}\r\n");
+    let request = format!(
+        "GET {target} HTTP/1.1\r\nHost: {hub}\r\nAuthorization: Bearer {token}\r\n{headers}\r\n"
+    );
     upstream.write_all(request.as_bytes())?;
     upstream.flush()?;
     client.set_read_timeout(None)?;
@@ -408,7 +464,10 @@ fn serve_one(client: TcpStream, hub: SocketAddr, token: &str) -> std::io::Result
             break;
         }
         let lower = line.to_ascii_lowercase();
-        if lower.starts_with("upgrade:") || lower.starts_with("connection:") || lower.starts_with("sec-websocket-") {
+        if lower.starts_with("upgrade:")
+            || lower.starts_with("connection:")
+            || lower.starts_with("sec-websocket-")
+        {
             if lower.starts_with("upgrade:") && lower.contains("websocket") {
                 upgrade = true;
             }
@@ -502,7 +561,12 @@ fn write_status<W: Write>(client: &mut W, status: u16, text: &str) -> std::io::R
     client.flush()
 }
 
-fn wait_ready(hub: SocketAddr, token: &str, child: &mut Child, log: &std::sync::Mutex<String>) -> Result<(), String> {
+fn wait_ready(
+    hub: SocketAddr,
+    token: &str,
+    child: &mut Child,
+    log: &std::sync::Mutex<String>,
+) -> Result<(), String> {
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(45) {
         if child.try_wait().ok().flatten().is_some() {
@@ -539,7 +603,11 @@ fn readyz(hub: SocketAddr, token: &str) -> bool {
     head.contains(" 200 ")
 }
 
-fn watch_output(stream: impl Read + Send + 'static, token_tx: mpsc::Sender<String>, log: std::sync::Arc<Mutex<String>>) {
+fn watch_output(
+    stream: impl Read + Send + 'static,
+    token_tx: mpsc::Sender<String>,
+    log: std::sync::Arc<Mutex<String>>,
+) {
     std::thread::spawn(move || {
         let reader = BufReader::new(stream);
         for line in reader.lines() {
@@ -559,7 +627,10 @@ fn watch_output(stream: impl Read + Send + 'static, token_tx: mpsc::Sender<Strin
 }
 
 fn install_hub(node: &Path) -> Result<PathBuf, String> {
-    let prefix = support_dir().join("device-tools").join(HUB_PACKAGE).join(HUB_VERSION);
+    let prefix = support_dir()
+        .join("device-tools")
+        .join(HUB_PACKAGE)
+        .join(HUB_VERSION);
     let entry = prefix
         .join("node_modules")
         .join(HUB_PACKAGE)
@@ -589,7 +660,10 @@ fn install_hub(node: &Path) -> Result<PathBuf, String> {
         "--no-audit",
         &format!("{HUB_PACKAGE}@{HUB_VERSION}"),
     ]);
-    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let output = command.output().map_err(|error| error.to_string())?;
     if !output.status.success() || !entry.is_file() {
         let mut text = String::from_utf8_lossy(&output.stderr).to_string();
@@ -662,11 +736,7 @@ fn find_node() -> Option<PathBuf> {
 
 fn which_node() -> Option<PathBuf> {
     let name = if cfg!(windows) { "node.exe" } else { "node" };
-    let extra = [
-        "/opt/homebrew/bin",
-        "/usr/local/bin",
-        "/usr/bin",
-    ];
+    let extra = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"];
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path)
         .chain(extra.into_iter().map(PathBuf::from))
@@ -728,7 +798,10 @@ fn token_in(line: &str) -> Option<&str> {
 }
 
 fn tail(text: &str) -> String {
-    let lines: Vec<_> = text.lines().filter(|line| !line.trim().is_empty()).collect();
+    let lines: Vec<_> = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
     let start = lines.len().saturating_sub(8);
     lines[start..].join("\n")
 }

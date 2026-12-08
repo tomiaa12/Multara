@@ -1,6 +1,6 @@
 <script setup lang="ts">
 defineProps<{
-  name: "phone" | "apple" | "android" | "play" | "stop" | "open" | "home" | "rotate" | "camera" | "keyboard" | "power" | "close" | "alert" | "sun" | "moon" | "type" | "sliders" | "more" | "box" | "maximize" | "chevron" | "square" | "check";
+  name: "phone" | "apple" | "android" | "play" | "stop" | "open" | "home" | "rotate" | "camera" | "keyboard" | "power" | "close" | "alert" | "sun" | "moon" | "type" | "sliders" | "more" | "box" | "maximize" | "chevron" | "square" | "check" | "fold" | "unfold";
   size?: number;
 }>();
 </script>
@@ -113,6 +113,14 @@ defineProps<{
     </template>
     <template v-else-if="name === 'check'">
       <path d="M20 6 9 17l-5-5" />
+    </template>
+    <template v-else-if="name === 'fold'">
+      <rect x="7" y="3" width="10" height="18" rx="2" />
+      <path d="M12 18h.01" />
+    </template>
+    <template v-else-if="name === 'unfold'">
+      <rect x="2" y="6" width="20" height="12" rx="2" />
+      <path d="M12 15h.01" />
     </template>
     <template v-else>
       <path d="M7 7h10v10" />

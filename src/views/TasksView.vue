@@ -761,15 +761,17 @@ function onColumnMenu(id: string) {
             @click="openTask(task)"
             @contextmenu.prevent="openCardMenu($event, task)"
           >
-            <p class="task-card-idline">
+            <div class="task-card-heading">
+              <h3>{{ task.title }}</h3>
               <span class="task-code">{{ taskCodes.get(task.id) }}</span>
               <TaskParentChip :task="task" :tasks="tasks" @open="openTaskById" />
-            </p>
-            <h3>{{ task.title }}</h3>
-            <p v-if="resultLabel(task)" class="task-card-meta">
-              <span class="ds-badge" :data-tone="task.resultKind === 'failed' ? 'error' : task.resultKind === 'success' ? 'success' : undefined">{{ resultLabel(task) }}</span>
-              <span v-if="task.resultReason && task.resultKind !== 'success'">{{ task.resultReason }}</span>
-            </p>
+              <span
+                v-if="resultLabel(task)"
+                class="ds-badge"
+                :data-tone="task.resultKind === 'failed' ? 'error' : task.resultKind === 'success' ? 'success' : undefined"
+              >{{ resultLabel(task) }}</span>
+            </div>
+            <p v-if="task.resultReason && task.resultKind !== 'success'" class="task-card-meta">{{ task.resultReason }}</p>
             <p v-if="task.changedFileCount" class="task-card-meta">
               <span v-if="task.review" class="ds-badge" :data-tone="task.review === 'pending' ? 'warning' : undefined">
                 {{ task.review === 'pending' ? t('tasks.review.pending') : t('tasks.review.seen') }}

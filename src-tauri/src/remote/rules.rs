@@ -662,8 +662,8 @@ pub fn authorize(
             on(plan(Perm::Terminal, Post::None), "terminal", id)
         }
         "list_host_devices" | "list_device_hosts" | "device_screenshot" | "device_power"
-        | "device_input" | "device_ui" | "device_action" | "device_hub_base" | "device_hub_http"
-        | "add_device_host" | "remove_device_host" => {
+        | "device_input" | "device_ui" | "device_action" | "device_hub_base"
+        | "device_hub_http" | "add_device_host" | "remove_device_host" => {
             plan(Perm::Terminal, Post::None)
         }
         // 主机配置类页面：分组勾选后只读开放，对应的写命令不在白名单里。

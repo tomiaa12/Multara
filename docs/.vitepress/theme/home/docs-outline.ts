@@ -101,6 +101,14 @@ const TASK_TEXT: Record<DocsLocale, string> = {
   ko: "작업",
 }
 
+const SIMULATOR_TEXT: Record<DocsLocale, string> = {
+  "zh-CN": "设备",
+  en: "Device",
+  "zh-TW": "裝置",
+  ja: "デバイス",
+  ko: "기기",
+}
+
 export function docsNavItems(id: DocsLocale) {
   const prefix = docsLocalePrefix(id)
   return DOC_SECTIONS.map((section) => ({
@@ -124,6 +132,7 @@ export function docsSidebar(id: DocsLocale) {
     { text: TASK_TEXT[id], link: `${prefix}/guide/tasks/` },
     { text: SECTION_TEXT[id].workspace, link: sectionHref(id, "workspace") },
     { text: SECTION_TEXT[id].integrations, link: sectionHref(id, "integrations") },
+    { text: SIMULATOR_TEXT[id], link: `${prefix}/guide/simulator/` },
     { text: SECTION_TEXT[id].devices, link: sectionHref(id, "devices") },
   ]
 }
