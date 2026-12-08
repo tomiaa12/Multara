@@ -382,6 +382,14 @@ pub struct HostView {
     pub status: Option<client::HostConnStatus>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalFace {
+    pub name: String,
+    pub avatar: String,
+    pub revision: String,
+}
+
 #[tauri::command]
 pub async fn remote_publish_profile(
     name: String,
@@ -392,6 +400,21 @@ pub async fn remote_publish_profile(
         let state = app.state::<AppState>();
         let db = state.lock_db()?;
         store::publish_host_face(&db, &name, &avatar)
+    })
+    .await
+}
+
+/// 本机已发布的头像。开发页和生产包的 localStorage 不共用，界面用这份对齐。
+#[tauri::command]
+pub async fn remote_local_face(app: AppHandle) -> Result<Option<LocalFace>, String> {
+    off_main(app, |app| {
+        let state = app.state::<AppState>();
+        let db = state.lock_db()?;
+        Ok(store::host_face(&db).map(|face| LocalFace {
+            name: face.name,
+            avatar: face.avatar,
+            revision: face.revision,
+        }))
     })
     .await
 }

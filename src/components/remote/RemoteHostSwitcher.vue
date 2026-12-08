@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { Pencil, Plus } from "@lucide/vue";
 import AgentAvatar from "../AgentAvatar.vue";
 import AvatarPicker from "../AvatarPicker.vue";
 import { t } from "../../i18n";
 import { switchHost } from "../../services/remote-target";
 import {
+  adoptPublishedProfile,
   cachedHostFace,
   loadLocalProfile,
   publishLocalProfile,
@@ -40,13 +41,30 @@ function hydrateFaces() {
 
 hydrateFaces();
 
+/** 对方改了头像后不用先切过去。revision 没变时主机不回传图片。 */
+const FACE_POLL_MS = 30_000;
+let faceTimer = 0;
+
+async function syncLocalFace() {
+  if (remote.hostId) return;
+  profile.value = await adoptPublishedProfile();
+}
+
 onMounted(() => {
-  void publishLocalProfile();
-  const id = remote.hostId;
-  if (!id) return;
-  void refreshHostFace(id).then((face) => {
-    if (face) faces.value = { ...faces.value, [id]: face };
-  }).catch(() => undefined);
+  void syncLocalFace().then(() => {
+    const local = loadLocalProfile();
+    if (local.name || local.avatar) void publishLocalProfile();
+  });
+  void refreshFaces();
+  faceTimer = window.setInterval(() => {
+    if (document.hidden) return;
+    void syncLocalFace();
+    void refreshFaces();
+  }, FACE_POLL_MS);
+});
+
+onBeforeUnmount(() => {
+  window.clearInterval(faceTimer);
 });
 
 const selfName = computed(() => profile.value.name.trim());

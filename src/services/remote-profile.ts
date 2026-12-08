@@ -28,6 +28,22 @@ export function publishLocalProfile() {
   return invoke("remote_publish_profile", profile).catch(() => undefined);
 }
 
+/**
+ * 开发页和生产包的 localStorage 各存一份。数据库里的已发布头像是两边共用的。
+ * 这一侧还没有图片时，用已发布的那张，避免空档案把数据库盖掉。
+ */
+export async function adoptPublishedProfile(): Promise<LocalProfile> {
+  const local = loadLocalProfile();
+  if (local.avatar) return local;
+  const published = await invoke<{ name?: string; avatar?: string } | null>("remote_local_face").catch(() => null);
+  const name = String(published?.name ?? "").trim();
+  const avatar = String(published?.avatar ?? "");
+  if (!name && !avatar) return local;
+  const next = { name: name || local.name, avatar: avatar || local.avatar };
+  saveLocalProfile(next);
+  return next;
+}
+
 export type HostFace = { name: string; avatar: string; revision: string };
 
 const FACES = "multara.remote-host-faces";

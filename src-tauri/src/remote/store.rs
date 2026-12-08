@@ -603,6 +603,12 @@ pub fn publish_host_face(db: &Connection, name: &str, avatar: &str) -> Result<()
     if avatar.len() > 2 * 1024 * 1024 {
         return Err(tr!("头像太大"));
     }
+    // 另一个窗口（开发页 / 生产包）的本地档案是空的，不能把已经发布的头像盖掉。
+    if name.is_empty() && avatar.is_empty() {
+        if host_face(db).is_some_and(|face| !face.name.is_empty() || !face.avatar.is_empty()) {
+            return Ok(());
+        }
+    }
     let revision = face_revision(name, avatar);
     let value = serde_json::json!({ "name": name, "avatar": avatar, "revision": revision });
     set_setting(db, HOST_FACE_KEY, &value.to_string())

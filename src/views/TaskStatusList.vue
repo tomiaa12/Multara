@@ -21,17 +21,29 @@ const emit = defineEmits<{
   openParent: [taskId: string];
 }>();
 
-const activeStatus = ref<string>(props.groups[0]?.id ?? "");
-const tabs = computed(() =>
-  props.groups.map((group) => ({ id: group.id, label: group.label, count: group.tasks.length, pinCount: true })),
-);
-const activeTasks = computed(() => props.groups.find((group) => group.id === activeStatus.value)?.tasks ?? []);
+const ALL_STATUS = "all";
+
+const activeStatus = ref(ALL_STATUS);
+const tabs = computed(() => [
+  {
+    id: ALL_STATUS,
+    label: t("tasks.scope.all"),
+    count: props.groups.reduce((sum, group) => sum + group.tasks.length, 0),
+    pinCount: true,
+  },
+  ...props.groups.map((group) => ({ id: group.id, label: group.label, count: group.tasks.length, pinCount: true })),
+]);
+const activeTasks = computed(() => {
+  if (activeStatus.value === ALL_STATUS) return props.groups.flatMap((group) => group.tasks);
+  return props.groups.find((group) => group.id === activeStatus.value)?.tasks ?? [];
+});
 
 watch(
   () => props.groups.map((group) => group.id).join(),
   () => {
+    if (activeStatus.value === ALL_STATUS) return;
     if (props.groups.some((group) => group.id === activeStatus.value)) return;
-    activeStatus.value = props.groups[0]?.id ?? "";
+    activeStatus.value = ALL_STATUS;
   },
 );
 

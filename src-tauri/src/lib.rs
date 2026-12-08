@@ -696,6 +696,7 @@ pub fn run() {
             remote::commands::remote_web_set_https,
             remote::commands::remote_audit_query,
             remote::commands::remote_publish_profile,
+            remote::commands::remote_local_face,
             remote::commands::remote_hosts_list,
             remote::commands::remote_identity,
             remote::commands::remote_host_pair,

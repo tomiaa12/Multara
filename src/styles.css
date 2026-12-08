@@ -11526,6 +11526,7 @@ body.is-dragging-task .task-board {
   grid-template-columns: 140px minmax(0, 1fr);
   gap: var(--spacing-3);
   margin-bottom: var(--spacing-4);
+  min-width: 0;
 }
 .task-swimlane-lane h2 {
   margin: 0;
@@ -11537,12 +11538,14 @@ body.is-dragging-task .task-board {
   grid-auto-flow: column;
   grid-auto-columns: minmax(160px, 1fr);
   gap: var(--spacing-2);
+  min-width: 0;
 }
 .task-swimlane-col {
   display: grid;
   align-content: start;
   gap: var(--spacing-1);
   min-width: 0;
+  overflow: hidden;
   padding: var(--spacing-2);
   border-radius: var(--radius-md);
   background: var(--color-bg-tertiary);
@@ -11556,6 +11559,9 @@ body.is-dragging-task .task-board {
 .task-swimlane-card {
   display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 6px 8px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -11568,10 +11574,21 @@ body.is-dragging-task .task-board {
   display: flex;
   flex: 1;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 .task-status-tabs {
+  min-width: 0;
   padding: var(--spacing-3) var(--spacing-4) 0;
+}
+/* 状态一排排不下时换行，避免后面的筛选项被裁掉 */
+.task-status-tabs .ds-segmented {
+  display: flex;
+  flex-wrap: wrap;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
 }
 .task-status-rows {
   display: flex;
