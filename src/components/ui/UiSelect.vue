@@ -48,6 +48,8 @@ const props = withDefaults(defineProps<{
   pageSize?: number;
   /** 浮层最小宽度（像素）；默认至少与触发器同宽，可再加宽以容纳双行选项。 */
   menuMinWidth?: number;
+  /** check：右侧打勾。background：当前项用选中背景，不占勾的位置。 */
+  selection?: "check" | "background";
 }>(), {
   modelValue: undefined,
   options: undefined,
@@ -63,6 +65,7 @@ const props = withDefaults(defineProps<{
   emptyText: undefined,
   pageSize: undefined,
   menuMinWidth: undefined,
+  selection: "check",
 });
 
 const { t } = useI18n();
@@ -723,6 +726,7 @@ onBeforeUnmount(() => {
         v-motion="popoverMotion"
         class="ds-select-popover"
         :class="asSheet ? 'is-sheet' : 'is-floating'"
+        :data-selection="selection === 'background' ? 'background' : undefined"
         :data-placement="placement"
         :style="asSheet ? undefined : popoverStyle"
         @keydown="onKeydown"
@@ -799,7 +803,7 @@ onBeforeUnmount(() => {
                   </slot>
                 </span>
                 <span v-if="item.option.meta" class="ds-select-option-meta">{{ item.option.meta }}</span>
-                <span class="ds-select-check"><Check :size="14" /></span>
+                <span v-if="selection !== 'background'" class="ds-select-check"><Check :size="14" /></span>
               </div>
               <button
                 v-if="group.loadMoreIndex >= 0"

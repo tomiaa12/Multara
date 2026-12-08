@@ -909,6 +909,10 @@ input[type="search"].ui-input::-webkit-search-cancel-button {
 .ds-select-option[aria-selected="true"] .ds-select-check {
   visibility: visible;
 }
+/* 当前项用背景标出，悬停另一行时当前项仍保持选中色 */
+.ds-select-popover[data-selection="background"] .ds-select-option[aria-selected="true"] {
+  background: var(--color-surface-active);
+}
 /* 搜索命中高亮 */
 .ds-select-option mark {
   background: transparent;

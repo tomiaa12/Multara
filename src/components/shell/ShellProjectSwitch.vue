@@ -68,6 +68,7 @@ function switchWorkbenchProject(projectId: string) {
     :options="projectSwitchOptions"
     :menu-min-width="280"
     :aria-label="t('workbench.switchProject')"
+    selection="background"
     searchable
     @update:model-value="switchWorkbenchProject"
   >

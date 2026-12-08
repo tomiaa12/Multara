@@ -204,6 +204,13 @@ const genUiSegments = computed(() => {
   const { segments } = renderGenUi(bodyText.value, Boolean(props.running));
   return segments.some((segment) => segment.kind !== "md") ? segments : null;
 });
+// 受众在开跑时就写上，只为把气泡收进派活卡片。@ 要等有回复再画，思考阶段正文还是空的。
+const internalReplyReady = computed(() =>
+  Boolean(bodyText.value.trim())
+  || Boolean(genUiSegments.value)
+  || questions.value.length > 0
+  || extracted.value.streaming,
+);
 const genUiSubmitted = computed(() =>
   genUiSegments.value
     ? genUiSubmissions(store.messages[props.message.sessionId] ?? [], props.message.id)
@@ -323,7 +330,7 @@ const outboundRecipient = computed(() => {
         <span v-if="message.failureReason" class="speaker-pill fail">{{ t("chat.failPill") }}</span>
       </div>
     </div>
-    <div v-if="isInternalReply" class="mention-line reply-text">
+    <div v-if="isInternalReply && internalReplyReady" class="mention-line reply-text">
       <span v-if="audienceLabel" class="at-name">@{{ audienceLabel }}</span>
       <template v-if="genUiSegments">
         <template v-for="(segment, index) in genUiSegments" :key="segment.kind === 'md' ? `reply-md-${index}` : `reply-ui-${segment.index}`">

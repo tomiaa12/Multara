@@ -17483,11 +17483,16 @@ body.is-dragging-terminal-tab * {
   position: absolute;
   inset: 0;
 }
-/* FitAddon 会扣除 .xterm 自身的 padding 计算行列数，所以内边距加在这里而不是外层容器 */
+/* FitAddon 会扣除 .xterm 自身的 padding 计算行列数，所以内边距加在这里而不是外层容器。
+   左侧 20px 是和 VS Code 一样的槽：文字从槽右边开始，图标用负边距放进槽里。 */
 .terminal-body .xterm {
   height: 100%;
   box-sizing: border-box;
-  padding: var(--spacing-1-5) 0 0 var(--spacing-3);
+  padding: var(--spacing-1-5) 0 0 20px;
+}
+.terminal-body .xterm .xterm-scrollable-element {
+  margin-left: -20px;
+  padding-left: 20px;
 }
 /* xterm.css 默认给 viewport 纯黑背景，会在底部露出一条黑边；背景统一由主题色接管 */
 .terminal-body .xterm-viewport { background-color: transparent !important; }
@@ -17600,18 +17605,21 @@ body.is-resizing-col .terminal-split-resize::before {
 }
 .bottom-panel.is-bell { outline: 2px solid var(--color-warning, #cca700); }
 .terminal-command-decoration {
-  position: absolute;
-  width: 8px !important;
-  margin-left: 2px;
-  border-radius: 8px;
+  width: 6px !important;
+  height: 6px !important;
+  margin-top: 4px;
+  margin-left: -18px;
+  border-radius: 50%;
+  pointer-events: none;
 }
 .terminal-command-decoration.success { background: #3fb950; }
 .terminal-command-decoration.error { background: #f14c4c; }
 .terminal-quick-fix {
-  position: absolute;
-  width: 14px !important;
-  height: 14px !important;
-  margin-left: 12px;
+  z-index: 7;
+  width: 8px !important;
+  height: 8px !important;
+  margin-top: 3px;
+  margin-left: -10px;
   background: var(--color-warning, #cca700);
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
   cursor: pointer;
