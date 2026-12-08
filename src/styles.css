@@ -15054,6 +15054,10 @@ button.runtime-key-toggle:hover {
   gap: var(--spacing-4);
   margin-bottom: var(--spacing-5);
 }
+.settings-heading > div:first-child {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
 .settings-heading h2 {
   margin: 0 0 var(--spacing-1);
   font-size: var(--font-size-xl);
@@ -15065,8 +15069,12 @@ button.runtime-key-toggle:hover {
 .settings-save {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--spacing-3);
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: end;
 }
 .settings-save span {
   color: var(--color-text-secondary);
@@ -15081,12 +15089,15 @@ button.runtime-key-toggle:hover {
 /* 左侧说明 + 右侧控件；控件列固定上限，说明列自适应，避免文字被挤成两三行 */
 .settings-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(14rem, 1fr) minmax(0, max-content);
   align-items: center;
   gap: var(--spacing-6);
   min-height: 64px;
   padding: var(--spacing-3) var(--spacing-4);
   border-top: 1px solid var(--color-border);
+}
+.settings-row > :first-child {
+  min-width: 14rem;
 }
 .settings-card > :first-child {
   border-top: 0;
@@ -15263,6 +15274,9 @@ label.settings-row:hover {
   .settings-row:not(label) {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--spacing-2);
+  }
+  .settings-row:not(label) > :first-child {
+    min-width: 0;
   }
   .settings-row .ui-input:not(.ui-checkbox),
   .settings-row .ds-select,
