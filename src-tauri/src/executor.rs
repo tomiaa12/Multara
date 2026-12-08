@@ -140,9 +140,11 @@ pub fn generate_chat_title(
 ) -> Result<String, String> {
     let clipped: String = prompt.chars().take(800).collect();
     let instruction = tr!(
-        "根据用户的第一句提问，生成一个简短对话标题。\
+        "下面是用户的提问，请生成对应的标题。\
          只输出标题本身，不要引号、句号、解释或 Markdown。\
-         中文不超过 16 个字，英文不超过 6 个单词。\n\n{clipped}",
+         中文不超过 16 个字，英文不超过 6 个单词。\
+         无法根据提问生成标题时，直接输出用户的提问。\n\n\
+         用户的提问：\n{clipped}",
         clipped = clipped
     );
     // 对话回合已经占着运行时，再拉起一次 CLI 经常超过 8 秒。
@@ -158,10 +160,41 @@ pub fn generate_chat_title(
             matches!(ch, '"' | '\'' | '“' | '”' | '‘' | '’' | '。' | '！' | '!')
         })
         .trim();
-    if title.is_empty() {
+    if title.is_empty() || title_echoes_instruction(title) {
         return Err(tr!("运行时没有生成对话标题"));
     }
     Ok(title.chars().take(24).collect())
+}
+
+/// 模型把「生成标题」这句说明复述出来时，不当成标题。调用方会退回用户的提问。
+fn title_echoes_instruction(title: &str) -> bool {
+    let folded: String = title
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect::<String>()
+        .replace('的', "")
+        .replace("一个", "")
+        .to_lowercase();
+    let mentions_title = folded.contains("标题") || folded.contains("title");
+    let mentions_generate = folded.contains("生成")
+        || folded.contains("產生")
+        || folded.contains("产生")
+        || folded.contains("generate");
+    mentions_title && mentions_generate && folded.chars().count() <= 24
+}
+
+#[cfg(test)]
+mod title_echo_tests {
+    use super::title_echoes_instruction;
+
+    #[test]
+    fn instruction_paraphrase_is_not_a_title() {
+        assert!(title_echoes_instruction("生成简短对话标题"));
+        assert!(title_echoes_instruction("请生成对应的标题"));
+        assert!(title_echoes_instruction("Generate a short title"));
+        assert!(!title_echoes_instruction("在"));
+        assert!(!title_echoes_instruction("开通后状态页误展示"));
+    }
 }
 
 /// 分支名 / Commit 生成：智能体或自定义 Chat Completions。

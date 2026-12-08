@@ -11,11 +11,11 @@
     "ja": "ランタイムが終了しました",
     "ko": "런타임이 종료되었습니다"
   },
-  "根据用户的第一句提问，生成一个简短对话标题。只输出标题本身，不要引号、句号、解释或 Markdown。中文不超过 16 个字，英文不超过 6 个单词。\n\n{clipped}": {
-    "en": "Based on the user's first question, write a short chat title. Output only the title itself: no quotes, trailing period, explanation, or Markdown. Use at most 16 characters for Chinese or at most 6 words for English, and write it in the same language as the question.\n\n{clipped}",
-    "zh-TW": "根據使用者的第一句提問，產生一個簡短的對話標題。只輸出標題本身，不要引號、句號、解釋或 Markdown。中文不超過 16 個字，英文不超過 6 個單字。\n\n{clipped}",
-    "ja": "ユーザーの最初の質問をもとに、短い会話タイトルを作成してください。タイトルだけを出力し、引用符・句点・説明・Markdown は付けないでください。日本語・中国語は 16 文字以内、英語は 6 単語以内にしてください。\n\n{clipped}",
-    "ko": "사용자의 첫 질문을 바탕으로 짧은 대화 제목을 만드세요. 제목만 출력하고 따옴표, 마침표, 설명, Markdown은 넣지 마세요. 한국어·중국어는 16자 이내, 영어는 6단어 이내로 작성하세요.\n\n{clipped}"
+  "下面是用户的提问，请生成对应的标题。只输出标题本身，不要引号、句号、解释或 Markdown。中文不超过 16 个字，英文不超过 6 个单词。无法根据提问生成标题时，直接输出用户的提问。\n\n用户的提问：\n{clipped}": {
+    "en": "Below is the user's question. Write a title for it. Output only the title: no quotes, trailing period, explanation, or Markdown. At most 16 Chinese characters or 6 English words, in the same language as the question. If you cannot write a title, output the user's question unchanged.\n\nUser's question:\n{clipped}",
+    "zh-TW": "下面是使用者的提問，請產生對應的標題。只輸出標題本身，不要引號、句號、解釋或 Markdown。中文不超過 16 個字，英文不超過 6 個單字。無法根據提問產生標題時，直接輸出使用者的提問。\n\n使用者的提問：\n{clipped}",
+    "ja": "以下はユーザーの質問です。対応するタイトルを作ってください。タイトルだけを出力し、引用符・句点・説明・Markdown は付けないでください。日本語・中国語は 16 文字以内、英語は 6 単語以内。タイトルを作れない場合は、ユーザーの質問をそのまま出力してください。\n\nユーザーの質問：\n{clipped}",
+    "ko": "아래는 사용자의 질문입니다. 그에 맞는 제목을 만드세요. 제목만 출력하고 따옴표, 마침표, 설명, Markdown은 넣지 마세요. 한국어·중국어는 16자 이내, 영어는 6단어 이내. 제목을 만들 수 없으면 사용자의 질문을 그대로 출력하세요.\n\n사용자의 질문:\n{clipped}"
   },
   "对话标题": {
     "en": "chat title",
