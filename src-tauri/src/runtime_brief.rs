@@ -830,13 +830,22 @@ multara project get <id>
 multara runtime list
 multara device list
 multara device boot <id>
+multara device snapshot <id> -i
 multara device screen <id> [file.png]
-multara device gesture <id> tap <x> <y>
-multara device gesture <id> swipe <x1> <y1> <x2> <y2>
-multara device gesture <id> scroll down|up
-multara device gesture <id> back|home
+multara device press <id> \"@eN\" [--settle]
+multara device fill <id> \"@eN\" \"<text>\" [--settle]
+multara device gesture <id> tap <x> <y> | swipe <x1> <y1> <x2> <y2> | scroll down|up | long-press <x> <y> | back | home
 multara device type <id> <text>
-Device ids come from `multara device list`. To drive a phone: `screen`, read that PNG and the element centres, then `gesture` or `type`, then `screen` again. Tap coordinates are the centres printed by `screen`.
+multara device open <id> <app> [--relaunch] [url]
+multara device install <id> <path-to-.app-or-.apk>
+multara device alert <id> accept|dismiss
+multara device settings <id> appearance light|dark | text-size small|default|large|extra-large | permission grant|revoke <name> <app>
+multara device record <id> start <file.mp4> | stop
+Device ids come from `multara device list`. `snapshot -i` is the accessibility tree with @eN refs. press \"@eN\" and fill \"@eN\" look that node up on a fresh tree and act on it; prefer refs over coordinates. `screen` is only for looking at the PNG. Read each PNG before the next action.
+When asked to test an app, write both files with the editor, not the shell:
+- `device-results/<device-id>/report.md`: a 5-line summary naming the device; issues most severe first, each with screenshot number(s), steps, actual result, expected result, and severity blocker|major|minor|cosmetic; shorter layout notes; a one-paragraph opinion and a score out of 10.
+- `device-results/<device-id>/findings.json`: {{\"score\": 7, \"issues\": [{{\"title\": \"...\", \"severity\": \"major\", \"screen\": \"Sign-up\", \"screens\": [\"01\", \"06\"]}}]}}
+Save screenshots as `device-results/<device-id>/01.png`, `02.png`, ... and a recording as `device-results/<device-id>/video/rec.mp4` when you record.
 {ui_commands}
 {cli_notes}
 

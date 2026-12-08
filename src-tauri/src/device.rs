@@ -1243,9 +1243,53 @@ pub fn cli(args: &[String]) -> Result<String, String> {
             let id = id.ok_or_else(|| "multara device screen <id> [file.png]".to_string())?;
             agent_screen(id, args.get(3).map(String::as_str))
         }
+        "snapshot" => {
+            let id = id.ok_or_else(|| "multara device snapshot <id> -i".to_string())?;
+            agent_snapshot(id)
+        }
         "gesture" => {
-            let id = id.ok_or_else(|| "multara device gesture <id> tap|swipe|scroll|back|home ...".to_string())?;
+            let id = id.ok_or_else(|| "multara device gesture <id> tap|press|swipe|scroll|back|home ...".to_string())?;
             agent_gesture(id, &args[3..])
+        }
+        "press" => {
+            let id = id.ok_or_else(|| "multara device press <id> \"@eN\" [--settle]".to_string())?;
+            let refer = unquote(args.get(3).map(String::as_str).unwrap_or(""));
+            tap_ref(id, &refer)?;
+            settle(&args[3..]);
+            Ok(format!("done: press {refer}"))
+        }
+        "fill" => {
+            let id = id.ok_or_else(|| "multara device fill <id> \"@eN\" <text> [--settle]".to_string())?;
+            let refer = unquote(args.get(3).map(String::as_str).unwrap_or(""));
+            tap_ref(id, &refer)?;
+            let text = args[4..].iter().filter(|arg| arg.as_str() != "--settle").cloned().collect::<Vec<_>>().join(" ");
+            let text = unquote(&text);
+            input(id, "text", None, None, None, None, Some(&text))?;
+            settle(&args[3..]);
+            Ok(format!("filled: {refer}"))
+        }
+        "open" => {
+            let id = id.ok_or_else(|| "multara device open <id> <app> [--relaunch] [url]".to_string())?;
+            open_app(id, &args[3..])
+        }
+        "install" => {
+            let id = id.ok_or_else(|| "multara device install <id> <path>".to_string())?;
+            let path = args.get(3).map(String::as_str).ok_or_else(|| "multara device install <id> <path>".to_string())?;
+            install_app(id, path)?;
+            Ok("installed".into())
+        }
+        "alert" => {
+            let id = id.ok_or_else(|| "multara device alert <id> accept|dismiss".to_string())?;
+            let which = args.get(3).map(String::as_str).unwrap_or("accept");
+            accept_alert(id, which)
+        }
+        "settings" => {
+            let id = id.ok_or_else(|| "multara device settings <id> appearance|text-size|permission ...".to_string())?;
+            apply_settings(id, &args[3..])
+        }
+        "record" => {
+            let id = id.ok_or_else(|| "multara device record <id> start <file>|stop".to_string())?;
+            record_device(id, &args[3..])
         }
         "type" | "text" => {
             let id = id.ok_or_else(|| "multara device type <id> <text>".to_string())?;
@@ -1266,7 +1310,7 @@ pub fn cli(args: &[String]) -> Result<String, String> {
             Ok(r#"{"ok":true}"#.into())
         }
         _ => Err(
-            "multara device list|boot <id>|screen <id> [file.png]|gesture <id> tap <x> <y>|gesture <id> swipe <x1> <y1> <x2> <y2>|gesture <id> scroll down|up|gesture <id> back|home|type <id> <text>"
+            "multara device list|boot <id>|screen <id> [file.png]|gesture <id> tap|press @eN|swipe|scroll|back|home|press <id> @eN|fill <id> @eN <text>|type <id> <text>|open <id> <app> [--relaunch] [url]|install <id> <path>|alert <id> accept|dismiss|settings <id> appearance|text-size|permission ...|record <id> start <file>|stop"
                 .into(),
         ),
     }
@@ -1287,8 +1331,9 @@ fn agent_screen(id: &str, file: Option<&str>) -> Result<String, String> {
     let (lines, note) = element_report(id, shot.width, shot.height).unwrap_or_else(|error| {
         (Vec::new(), format!("elements unavailable: {error}"))
     });
+    let lines = assign_refs(id, lines);
     let mut out = format!(
-        "screenshot: {} ({})\n{}",
+        "screenshot: {} ({})\nUse snapshot -i refs. press \"@eN\" and fill \"@eN\" hit that node on a fresh tree, not the old point.\n{}",
         path.display(),
         note,
         lines.join("\n")
@@ -1314,6 +1359,10 @@ fn agent_gesture(id: &str, args: &[String]) -> Result<String, String> {
     let number = |index: usize| args.get(index).and_then(|value| value.parse::<u32>().ok());
     match action {
         "tap" => input(id, "tap", number(1), number(2), None, None, None)?,
+        "press" => {
+            let refer = unquote(args.get(1).map(String::as_str).unwrap_or(""));
+            tap_ref(id, &refer)?;
+        }
         "swipe" => input(id, "swipe", number(1), number(2), number(3), number(4), None)?,
         "long-press" => input(id, "long-press", number(1), number(2), number(1), number(2), None)?,
         "scroll" => {
@@ -1335,9 +1384,271 @@ fn agent_gesture(id: &str, args: &[String]) -> Result<String, String> {
             }
         }
         "home" => input(id, "home", None, None, None, None, None)?,
-        _ => return Err("gesture: tap|swipe|long-press|scroll|back|home".into()),
+        _ => return Err("gesture: tap|press @eN|swipe|long-press|scroll|back|home".into()),
     }
     Ok(format!("done: {action}"))
+}
+
+fn assign_refs(id: &str, lines: Vec<String>) -> Vec<String> {
+    let mut saved = Vec::new();
+    let numbered = lines
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let refer = format!("@e{}", index + 1);
+            if let Some((x, y)) = centre_of(&line) {
+                saved.push(serde_json::json!({
+                    "ref": refer,
+                    "x": x,
+                    "y": y,
+                    "kind": element_kind(&line),
+                    "label": quoted_label(&line),
+                    "nodeId": element_node_id(&line),
+                }));
+            }
+            match line.strip_prefix("- ") {
+                Some(rest) => format!("- {refer} {rest}"),
+                None => line,
+            }
+        })
+        .collect();
+    if let Some(path) = refs_path(id) {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::write(path, serde_json::to_string(&saved).unwrap_or_else(|_| "[]".into()));
+    }
+    numbered
+}
+
+fn centre_of(line: &str) -> Option<(u32, u32)> {
+    let rest = line.split_once("centre=(")?.1;
+    let pair = rest.split_once(')')?.0;
+    let (x, y) = pair.split_once(',')?;
+    Some((x.parse().ok()?, y.parse().ok()?))
+}
+
+fn quoted_label(line: &str) -> String {
+    let Some((_, rest)) = line.split_once('"') else {
+        return String::new();
+    };
+    rest.split('"').next().unwrap_or("").to_string()
+}
+
+fn refs_path(id: &str) -> Option<PathBuf> {
+    let safe: String = id.chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' }).collect();
+    if safe.is_empty() {
+        return None;
+    }
+    Some(std::env::temp_dir().join("multara-device-refs").join(format!("{safe}.json")))
+}
+
+fn unquote(value: &str) -> String {
+    value.trim().trim_matches('"').to_string()
+}
+
+fn settle(args: &[String]) {
+    if args.iter().any(|arg| arg == "--settle") {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+fn agent_snapshot(id: &str) -> Result<String, String> {
+    let (lines, note) = element_report(id, u32::MAX, u32::MAX)?;
+    let lines = assign_refs(id, lines);
+    Ok(format!("snapshot -i ({note})\n{}", lines.join("\n")))
+}
+
+fn tap_ref(id: &str, refer: &str) -> Result<(), String> {
+    let (x, y) = live_ref_point(id, refer)?;
+    input(id, "tap", Some(x), Some(y), None, None, None)
+}
+
+fn live_ref_point(id: &str, refer: &str) -> Result<(u32, u32), String> {
+    let saved = saved_ref(id, refer)?;
+    let node_id = saved.get("nodeId").and_then(Value::as_str).unwrap_or("");
+    let kind = saved.get("kind").and_then(Value::as_str).unwrap_or("");
+    let label = saved.get("label").and_then(Value::as_str).unwrap_or("");
+    if let Ok((lines, _)) = element_report(id, u32::MAX, u32::MAX) {
+        let matches: Vec<_> = lines
+            .iter()
+            .filter(|line| {
+                if !node_id.is_empty() && element_node_id(line) == node_id {
+                    return true;
+                }
+                node_id.is_empty() && element_kind(line) == kind && quoted_label(line) == label
+            })
+            .collect();
+        if let Some(line) = matches.first() {
+            if let Some(point) = centre_of(line) {
+                return Ok(point);
+            }
+        }
+    }
+    let x = saved.get("x").and_then(Value::as_u64).ok_or_else(|| format!("unknown element {refer}; run snapshot -i again"))? as u32;
+    let y = saved.get("y").and_then(Value::as_u64).ok_or_else(|| format!("unknown element {refer}; run snapshot -i again"))? as u32;
+    Ok((x, y))
+}
+
+fn saved_ref(id: &str, refer: &str) -> Result<Value, String> {
+    let path = refs_path(id).ok_or_else(|| "device.unknown".to_string())?;
+    let text = fs::read_to_string(path).map_err(|_| "run snapshot -i before press @eN".to_string())?;
+    let items: Vec<Value> = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    items.into_iter().find(|item| item.get("ref").and_then(Value::as_str) == Some(refer))
+        .ok_or_else(|| format!("unknown element {refer}; run snapshot -i again"))
+}
+
+fn element_kind(line: &str) -> String {
+    line.trim_start_matches("- ").split_whitespace().next().unwrap_or("").to_string()
+}
+
+fn element_node_id(line: &str) -> String {
+    line.split_once(" id=").map(|(_, id)| id.trim().to_string()).unwrap_or_default()
+}
+
+fn open_app(id: &str, args: &[String]) -> Result<String, String> {
+    let app = args.first().map(String::as_str).ok_or_else(|| "multara device open <id> <app> [--relaunch] [url]".to_string())?;
+    let relaunch = args.iter().any(|arg| arg == "--relaunch");
+    let url = args.iter().map(String::as_str).find(|arg| arg.contains("://"));
+    if relaunch {
+        let _ = apply_action(id, "terminateApp", Some(app), Some(app), None, None, None, None);
+    }
+    if let Some(url) = url {
+        apply_action(id, "openUrl", Some(url), Some(app), None, None, None, None)?;
+        return Ok(format!("opened: {url}"));
+    }
+    apply_action(id, "launchApp", Some(app), Some(app), None, None, None, None)?;
+    Ok(format!("opened: {app}"))
+}
+
+fn install_app(id: &str, path: &str) -> Result<(), String> {
+    let (host, inner) = unprefix(id)?;
+    with_host(host, || {
+        let (kind, value) = split_id(&inner)?;
+        if kind == "ios" {
+            return simctl(&["install", value, path]).map(|_| ());
+        }
+        let serial = if kind == "avd" { serial_for_avd(value)? } else { value.to_string() };
+        adb(&[&serial, "install", "-r", path]).map(|_| ())
+    })
+}
+
+fn accept_alert(id: &str, which: &str) -> Result<String, String> {
+    let labels: &[&str] = if which == "dismiss" {
+        &["cancel", "don't allow", "dont allow", "not now", "no", "取消", "不允许", "不允許"]
+    } else {
+        &["ok", "allow", "allow paste", "continue", "yes", "确定", "允許", "允许", "好"]
+    };
+    let path = refs_path(id).ok_or_else(|| "run screen before alert".to_string())?;
+    let text = fs::read_to_string(&path).map_err(|_| "run screen before alert".to_string())?;
+    let items: Vec<Value> = serde_json::from_str(&text).unwrap_or_default();
+    let found = items.iter().rev().find(|item| {
+        let label = item.get("label").and_then(Value::as_str).unwrap_or("").to_lowercase();
+        labels.iter().any(|name| label == *name || label.contains(name))
+    });
+    let Some(found) = found else {
+        return Err(format!("no {which} button on the last screen; run screen and press the button"));
+    };
+    let refer = found.get("ref").and_then(Value::as_str).unwrap_or("@e");
+    tap_ref(id, refer)?;
+    Ok(format!("done: alert {which} {refer}"))
+}
+
+fn apply_settings(id: &str, args: &[String]) -> Result<String, String> {
+    let kind = args.first().map(String::as_str).unwrap_or("");
+    match kind {
+        "appearance" => {
+            let value = args.get(1).map(String::as_str).unwrap_or("light");
+            set_ui(id, "appearance", value)?;
+            Ok(format!("appearance: {value}"))
+        }
+        "text-size" => {
+            let value = args.get(1).map(String::as_str).unwrap_or("default");
+            set_ui(id, "text", value)?;
+            Ok(format!("text-size: {value}"))
+        }
+        "permission" => {
+            let decision = args.get(1).map(String::as_str).unwrap_or("grant");
+            let permission = args.get(2).map(String::as_str).ok_or_else(|| "settings permission grant|revoke <name> <app>".to_string())?;
+            let app = args.get(3).map(String::as_str).ok_or_else(|| "settings permission grant|revoke <name> <app>".to_string())?;
+            apply_action(id, "setPermission", None, Some(app), Some(permission), Some(decision), None, None)?;
+            Ok(format!("permission: {decision} {permission}"))
+        }
+        _ => Err("settings: appearance light|dark | text-size small|default|large|extra-large | permission grant|revoke <name> <app>".into()),
+    }
+}
+
+fn record_device(id: &str, args: &[String]) -> Result<String, String> {
+    let action = args.first().map(String::as_str).unwrap_or("");
+    match action {
+        "start" => {
+            let file = args.get(1).map(String::as_str).ok_or_else(|| "record start <file.mp4>".to_string())?;
+            record_start(id, file)
+        }
+        "stop" => record_stop(id),
+        _ => Err("record start <file.mp4> | stop".into()),
+    }
+}
+
+fn record_state_path(id: &str) -> Option<PathBuf> {
+    refs_path(id).map(|path| path.with_extension("record.json"))
+}
+
+fn record_start(id: &str, file: &str) -> Result<String, String> {
+    let (host, _) = unprefix(id)?;
+    if host.is_some() {
+        return Err("record works on this machine; a remote host is not recorded".into());
+    }
+    let (kind, value) = device_kind(id)?;
+    let path = screen_file(Some(file));
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+    }
+    let mut command = if kind == "ios" {
+        let bin = resolve_xcrun().ok_or_else(|| "device.noXcode".to_string())?;
+        let mut command = Command::new(bin);
+        command.args(["simctl", "io", &value, "recordVideo", "--codec=h264", "--force"]);
+        command.arg(&path);
+        command
+    } else {
+        let bin = resolve_adb().ok_or_else(|| "device.noAdb".to_string())?;
+        let mut command = Command::new(bin);
+        command.args(["-s", &value, "shell", "screenrecord", "/sdcard/multara-rec.mp4"]);
+        command
+    };
+    let child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let state = serde_json::json!({ "pid": child.id(), "path": path, "kind": kind, "serial": value });
+    let state_path = record_state_path(id).ok_or_else(|| "device.unknown".to_string())?;
+    if let Some(parent) = state_path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    fs::write(&state_path, state.to_string()).map_err(|error| error.to_string())?;
+    std::mem::forget(child);
+    Ok(format!("recording: {}", path.display()))
+}
+
+fn record_stop(id: &str) -> Result<String, String> {
+    let state_path = record_state_path(id).ok_or_else(|| "device.unknown".to_string())?;
+    let text = fs::read_to_string(&state_path).map_err(|_| "record start first".to_string())?;
+    let state: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    let pid = state.get("pid").and_then(Value::as_u64).ok_or_else(|| "record start first".to_string())?;
+    let _ = Command::new("kill").args(["-INT", &pid.to_string()]).status();
+    std::thread::sleep(Duration::from_millis(400));
+    let path = state.get("path").and_then(Value::as_str).unwrap_or("").to_string();
+    if state.get("kind").and_then(Value::as_str) != Some("ios") {
+        let serial = state.get("serial").and_then(Value::as_str).unwrap_or("");
+        adb(&[serial, "pull", "/sdcard/multara-rec.mp4", &path])?;
+        let _ = adb(&[serial, "shell", "rm", "-f", "/sdcard/multara-rec.mp4"]);
+    }
+    let _ = fs::remove_file(&state_path);
+    Ok(format!("recorded: {path}"))
 }
 
 fn device_kind(id: &str) -> Result<(String, String), String> {
@@ -1425,7 +1736,9 @@ fn android_elements(xml: &str, width: u32, height: u32) -> Vec<String> {
         };
         let label = if text.is_empty() { desc } else { text };
         let label: String = label.chars().take(70).collect();
-        lines.push(format!("- {kind} \"{label}\" centre=({cx},{cy})"));
+        let node_id = xml_attr(node, "resource-id").unwrap_or_default();
+        let id_suffix = if node_id.is_empty() { String::new() } else { format!(" id={node_id}") };
+        lines.push(format!("- {kind} \"{label}\" centre=({cx},{cy}){id_suffix}"));
     }
     lines
 }
@@ -1509,8 +1822,10 @@ fn walk_ios_tree(node: &Value, lines: &mut Vec<String>, points: &mut Option<(u32
             let shown = if label.is_empty() { value } else { label };
             let shown: String = shown.chars().take(70).collect();
             let name = if field { "field" } else if kind == "Button" { "button" } else { "text" };
+            let node_id = json_text(object.get("AXUniqueId")).unwrap_or_default();
+            let id_suffix = if node_id.is_empty() { String::new() } else { format!(" id={node_id}") };
             lines.push(format!(
-                "- {name} \"{shown}\" centre=({},{})",
+                "- {name} \"{shown}\" centre=({},{}){id_suffix}",
                 x + width / 2,
                 y + height / 2
             ));
@@ -1885,7 +2200,7 @@ pub async fn device_ui(id: String, action: String, value: String) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::{
-        android_elements, avdmanager_failure_note, emulator_failure, encode_adb_text, parse_adb,
+        android_elements, element_node_id, avdmanager_failure_note, emulator_failure, encode_adb_text, parse_adb,
         parse_avds, parse_simctl, png_size, simulator_plist_used, tool_note,
     };
 
@@ -1998,6 +2313,14 @@ FATAL        | Your device does not have enough disk space to run avd: `Pixel_9a
         let xml = r#"<hierarchy><node text="" content-desc="" class="android.widget.FrameLayout" bounds="[0,0][100,200]" clickable="false"><node text="Save" content-desc="" class="android.widget.Button" clickable="true" bounds="[10,20][90,60]" /></node></hierarchy>"#;
         let lines = android_elements(xml, 100, 200);
         assert_eq!(lines, vec!["- button \"Save\" centre=(50,40)".to_string()]);
+    }
+
+    #[test]
+    fn screen_elements_keep_the_node_id() {
+        let xml = r#"<hierarchy><node text="Save" resource-id="com.app:id/save" class="android.widget.Button" clickable="true" bounds="[10,20][90,60]" /></hierarchy>"#;
+        let lines = android_elements(xml, 100, 200);
+        assert_eq!(lines, vec!["- button \"Save\" centre=(50,40) id=com.app:id/save".to_string()]);
+        assert_eq!(element_node_id(&lines[0]), "com.app:id/save");
     }
 
     #[test]
