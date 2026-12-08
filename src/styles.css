@@ -678,6 +678,10 @@
   font-size: var(--font-size-sm);
   text-align: left;
   white-space: nowrap;
+  cursor: pointer;
+  /* 与编辑器标签、文件树一致：macOS 右键会划选光标下的词 */
+  user-select: none;
+  -webkit-user-select: none;
 }
 .chat-session-tab > svg {
   flex: 0 0 15px;

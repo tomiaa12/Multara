@@ -45,6 +45,8 @@ export interface HomeProject {
   idleLine: string;
   /** 空闲时列表旁文案：相对时间；进行中为空（由 AgentLiveStatus 播报动作） */
   activityLabel: string;
+  /** 最近一次跑完的时间；没有跑过则为空。 */
+  idleEndedAt: string | null;
   workers: HomeWorker[];
   /** 这个需求下所有会话；界面据此读实时 run 状态 */
   sessionIds: string[];
@@ -357,6 +359,7 @@ export function buildHomeProject(
     workerParts,
     idleLine,
     activityLabel,
+    idleEndedAt: idleEndedAt ?? null,
     workers,
     sessionIds: sessions.map((item) => item.id),
     unreadCount: projectUnreadCount(project.id, projectSessionIds, data.inbox, data.tasks),
@@ -400,6 +403,23 @@ export function workspaceKindLabel(gitCount: number, folderCount: number): strin
   if (gitCount) parts.push(t("projectHome.gitCount", { n: gitCount }));
   if (folderCount) parts.push(t("projectHome.folderCount", { n: folderCount }));
   return parts.join(t("projectHome.metaJoiner"));
+}
+
+const SWITCH_RECENT_MS = 60 * 60 * 1000;
+
+/** 面包屑切换下拉右侧：进行中始终显示；刚完成的保留一小时内的头像和时间。 */
+export function projectSwitchWorkers(row: HomeProject, now = Date.now()) {
+  if (row.filters.includes("running")) {
+    return { workers: homeWorkerItems(row), idleLabel: "" };
+  }
+  const ended = Date.parse(row.idleEndedAt ?? "");
+  if (!Number.isFinite(ended) || now - ended >= SWITCH_RECENT_MS) {
+    return { workers: [], idleLabel: "" };
+  }
+  return {
+    workers: homeWorkerItems(row).slice(0, 1),
+    idleLabel: row.activityLabel,
+  };
 }
 
 /** 需求列表 / 编码表：传给 AgentLiveStatus 的 fallback 头像 */

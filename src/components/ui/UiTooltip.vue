@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onDeactivated, ref } from "vue";
 import { useViewport } from "../../ui/viewport";
 import { vMotion } from "../../ui/motion";
 import { bindDismissableLayer } from "./dismissable-layer";
@@ -80,6 +80,9 @@ function closeNow() {
   unbindDismiss?.();
   unbindDismiss = undefined;
   window.clearTimeout(hideTimer);
+  window.clearTimeout(showTimer);
+  cancelAnimationFrame(positionFrame);
+  positionFrame = 0;
   open.value = false;
   ready.value = false;
 }
@@ -131,6 +134,8 @@ onBeforeUnmount(() => {
   window.clearTimeout(showTimer);
   cancelAnimationFrame(positionFrame);
 });
+// 页面在 keep-alive 里切走时不会卸载。提示 Teleport 到 body，触发器被藏起来也收不到 mouseleave。
+onDeactivated(closeNow);
 </script>
 
 <template>

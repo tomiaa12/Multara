@@ -7,7 +7,7 @@ import { useAppStore } from "../../stores/app";
 import {
   buildHomeIndex,
   buildHomeProject,
-  homeWorkerItems,
+  projectSwitchWorkers,
   type HomeProject,
 } from "../../views/dashboard/project-home";
 import RequirementProjectRow from "../dashboard/RequirementProjectRow.vue";
@@ -77,8 +77,8 @@ function switchWorkbenchProject(projectId: string) {
         :key="row.id"
         :name="row.name"
         :session-ids="row.sessionIds"
-        :workers="homeWorkerItems(row)"
-        :idle-label="row.activityLabel"
+        :workers="projectSwitchWorkers(row).workers"
+        :idle-label="projectSwitchWorkers(row).idleLabel"
         :unread-count="row.unreadCount"
         live-spinner
         :badge="row.archived ? t('dashboard.archivedBadge') : ''"

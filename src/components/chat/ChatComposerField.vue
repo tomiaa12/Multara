@@ -471,11 +471,57 @@ function clear() {
   emitChange();
 }
 
-function focus() {
-  editor.value?.focus();
+function ignorableCaretText(node: Node | null): node is Text {
+  if (node?.nodeType !== Node.TEXT_NODE) return false;
+  return !stripLineBreakPad(node.textContent ?? "").replace(/\u00a0/g, " ").trim();
+}
+
+/** 只有芯片时，WKWebView 会把光标画到这一行最右边。垫一个零宽字符，让光标贴在芯片后面。 */
+function placeCaretAfterTrailingChip(root: HTMLElement) {
+  const nodes = snapshot();
+  const hasText = nodes.some((node) =>
+    node.type === "text" && stripLineBreakPad(node.value.replace(/\u00a0/g, " ")).trim(),
+  );
+  if (hasText || !nodes.some((node) => node.type === "chip")) return false;
+
+  let anchor: ChildNode | null = root.lastChild;
+  while (anchor && ignorableCaretText(anchor)) anchor = anchor.previousSibling;
+  if (!isChipElement(anchor)) return false;
+
+  let pad: ChildNode | null = anchor.nextSibling;
+  if (!ignorableCaretText(pad)) {
+    const created = document.createTextNode(LINE_BREAK_PAD);
+    anchor.after(created);
+    pad = created;
+  }
   const selection = window.getSelection();
+  if (!selection) return false;
+  const range = document.createRange();
+  range.setStart(pad, pad.textContent?.length ?? 0);
+  range.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  return true;
+}
+
+function onFieldMouseUp(event: MouseEvent) {
+  if (event.button !== 0 || props.disabled || props.readonly) return;
   const root = editor.value;
-  if (!root || !selection) return;
+  if (!root) return;
+  // WebKit 在 mouseup 之后才把光标落到行尾，下一帧再拉回芯片后面。
+  requestAnimationFrame(() => {
+    if (editor.value !== root) return;
+    placeCaretAfterTrailingChip(root);
+  });
+}
+
+function focus() {
+  const root = editor.value;
+  if (!root) return;
+  root.focus();
+  if (placeCaretAfterTrailingChip(root)) return;
+  const selection = window.getSelection();
+  if (!selection) return;
   if (root.contains(selection.anchorNode)) return;
   const range = document.createRange();
   range.selectNodeContents(root);
@@ -488,13 +534,15 @@ function focusEnd() {
   const root = editor.value;
   if (!root) return;
   root.focus();
-  const selection = window.getSelection();
-  if (!selection) return;
-  const range = document.createRange();
-  range.selectNodeContents(root);
-  range.collapse(false);
-  selection.removeAllRanges();
-  selection.addRange(range);
+  if (!placeCaretAfterTrailingChip(root)) {
+    const selection = window.getSelection();
+    if (!selection) return;
+    const range = document.createRange();
+    range.selectNodeContents(root);
+    range.collapse(false);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
   root.scrollTop = root.scrollHeight;
 }
 
@@ -909,5 +957,6 @@ defineExpose({
     @cut="onCopy($event, true)"
     @paste="onPaste"
     @input="onInput"
+    @mouseup="onFieldMouseUp"
   />
 </template>

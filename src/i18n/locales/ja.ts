@@ -2649,7 +2649,7 @@ const catalog: MessageCatalog = {
   "scm.merge.pickPrompt": "Choose branches to merge into",
   "scm.merge.dragOrder": "Drag to reorder",
   "scm.merge.pickHint": "Check target branches on the left. Clean merges finish in the background; conflicts go to the end.",
-  "scm.merge.queueNote": "Clean branches merge in the background; each conflict branch opens a temporary workspace at the end of the queue. Your current workspace does not switch.",
+  "scm.merge.queueNote": "Clean branches merge in the background. Each conflict branch opens its own temporary workspace, and they can be resolved together in Source Control. Your current workspace does not switch.",
   "scm.merge.dirtyWarning": "Uncommitted changes will not be included in the merge.",
   "scm.merge.progressSummary": "{source} → {count} branches · {finished}/{total} done",
   "scm.merge.fileConflicts": "· {count} conflicting files",

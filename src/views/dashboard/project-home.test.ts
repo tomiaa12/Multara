@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BootstrapData, Project, RunEvent } from "../../domain/types";
-import { buildHomeProject, matchesHomeFilter, orderHomeProjects, type HomeProject } from "./project-home";
+import { buildHomeProject, matchesHomeFilter, orderHomeProjects, projectSwitchWorkers, type HomeProject } from "./project-home";
 
 function baseData(overrides: Partial<BootstrapData> = {}): BootstrapData {
   return {
@@ -499,6 +499,7 @@ function homeRow(patch: Partial<HomeProject>): HomeProject {
     workerParts: [],
     idleLine: "",
     activityLabel: "",
+    idleEndedAt: null,
     workers: [],
     sessionIds: [],
     unreadCount: 0,
@@ -508,6 +509,56 @@ function homeRow(patch: Partial<HomeProject>): HomeProject {
     ...patch,
   };
 }
+
+describe("projectSwitchWorkers", () => {
+  const miku = {
+    key: "agent:miku",
+    name: "Miku",
+    kind: "agent" as const,
+    initial: "M",
+    image: "",
+    title: "Miku",
+  };
+  const shown = { key: "agent:miku", name: "Miku", image: "", title: "Miku" };
+
+  it("进行中显示当前的人", () => {
+    const row = homeRow({
+      filters: ["running"],
+      activityLabel: "2 小时前",
+      workers: [miku],
+    });
+    expect(projectSwitchWorkers(row)).toEqual({
+      workers: [shown],
+      idleLabel: "",
+    });
+  });
+
+  it("一小时内完成的显示最近的头像和时间", () => {
+    const now = Date.parse("2026-01-02T03:00:00Z");
+    const row = homeRow({
+      idleEndedAt: "2026-01-02T02:20:00Z",
+      activityLabel: "40 分钟前",
+      workers: [miku, { ...miku, key: "agent:old", name: "Old" }],
+    });
+    expect(projectSwitchWorkers(row, now)).toEqual({
+      workers: [shown],
+      idleLabel: "40 分钟前",
+    });
+  });
+
+  it("超过一小时不显示头像和状态", () => {
+    const now = Date.parse("2026-01-02T03:00:00Z");
+    const row = homeRow({
+      idleEndedAt: "2026-01-02T01:00:00Z",
+      activityLabel: "2 小时前",
+      workers: [miku],
+    });
+    expect(projectSwitchWorkers(row, now)).toEqual({
+      workers: [],
+      idleLabel: "",
+    });
+  });
+});
 
 describe("matchesHomeFilter", () => {
   it("自定义阶段只留下指定了该状态、且未归档的需求", () => {

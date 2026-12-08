@@ -2648,7 +2648,7 @@ const catalog: MessageCatalog = {
   "scm.merge.pickPrompt": "选择要合并到的分支",
   "scm.merge.dragOrder": "拖动调整顺序",
   "scm.merge.pickHint": "从左侧勾选目标分支。无冲突的会直接完成，冲突留到最后处理。",
-  "scm.merge.queueNote": "无冲突的分支在后台直接完成；有冲突的分支会各开一个临时工作区，排在队列最后逐个处理。当前工作区不会切换。",
+  "scm.merge.queueNote": "无冲突的分支在后台直接完成；有冲突的分支各自打开临时工作区，可以在源代码管理里同时处理。当前工作区不会切换。",
   "scm.merge.dirtyWarning": "当前有未提交的改动，不会被合并。",
   "scm.merge.progressSummary": "{source} → {count} 个分支 · 已完成 {finished}/{total}",
   "scm.merge.fileConflicts": "· {count} 个文件冲突",

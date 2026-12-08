@@ -34,7 +34,7 @@ const emit = defineEmits<{
   close: [];
   merged: [];
   refresh: [];
-  /** 先去解决冲突，弹窗关掉；剩下的冲突分支等这次解决完再继续 */
+  /** 保留给中途离开；冲突分支不再排队，各自的临时目录会一起出现在源代码管理。 */
   defer: [payload: { workspaceId: string; pending: string[]; push: boolean }];
   /** 收件箱应切到合并会话聊天，并让右侧 Git 绑临时 Worktree */
   mergeFocus: [payload: { inboxItemId: string | null; workspaceId: string; sessionId: string }];
@@ -267,19 +267,6 @@ async function runTarget(name: string, skipVerify: boolean) {
   return outcome;
 }
 
-function deferAfter(name: string) {
-  const queue = outcomes.value;
-  const index = queue.findIndex((item) => item.name === name);
-  const pending = queue.slice(index + 1).filter((item) => item.status === "queued" || item.status === "pending" || item.status === "stopped");
-  for (const row of pending) patchOutcome(row.name, { status: "pending" });
-  emit("defer", {
-    workspaceId: props.workspace.id,
-    pending: pending.map((row) => row.name),
-    push: push.value && canPush.value,
-  });
-  emit("close");
-}
-
 function rowClass(row: { item: PickedTarget; outcome: MergeOutcome | null }) {
   const status = row.outcome?.status || row.item.preview?.plan;
   return [status ? `is-${status}` : "", row.outcome ? "is-reporting" : ""];
@@ -318,18 +305,6 @@ async function start() {
       const status = outcome.status === "conflict" ? "conflict" : outcome.status;
       patchOutcome(item.name, { status, result: outcome, error: "" });
       if (status === "merged" || status === "up_to_date") mergedAny = true;
-      if (outcome.status === "conflict" && outcome.mergeSession) {
-        for (const row of queue.slice(index + 1)) patchOutcome(row.name, { status: "pending" });
-        running.value = false;
-        if (mergedAny) emit("merged");
-        emit("defer", {
-          workspaceId: props.workspace.id,
-          pending: queue.slice(index + 1).map((row) => row.name),
-          push: pushRequested,
-        });
-        emit("close");
-        return;
-      }
     } catch (cause) {
       patchOutcome(item.name, {
         status: "error",
@@ -348,11 +323,7 @@ async function continueStopped() {
   const pending = outcomes.value.filter((item) => item.status === "stopped");
   for (const [index, item] of pending.entries()) {
     try {
-      const outcome = await runTarget(item.name, false);
-      if (outcome.status === "conflict" && outcome.mergeSession) {
-        deferAfter(item.name);
-        return;
-      }
+      await runTarget(item.name, false);
     } catch (cause) {
       patchOutcome(item.name, { status: "error", result: null, error: errorText(cause) });
       for (const row of pending.slice(index + 1)) patchOutcome(row.name, { status: "stopped" });
@@ -381,11 +352,7 @@ async function skipHooksOnce() {
   error.value = "";
   hookNotice.value = "";
   try {
-    const outcome = await runTarget(current.name, true);
-    if (outcome.status === "conflict" && outcome.mergeSession) {
-      deferAfter(current.name);
-      return;
-    }
+    await runTarget(current.name, true);
     await continueStopped();
   } catch (cause) {
     patchOutcome(current.name, { status: "error", result: null, error: errorText(cause) });
@@ -394,7 +361,13 @@ async function skipHooksOnce() {
   }
 }
 
-const mergeId = computed(() => conflictOutcome.value?.result?.mergeSession?.id ?? "");
+const conflictSessions = computed(() =>
+  outcomes.value.flatMap((item) => {
+    const session = item.status === "conflict" ? item.result?.mergeSession : null;
+    return session ? [session] : [];
+  }),
+);
+const mergeId = computed(() => conflictSessions.value[0]?.id ?? "");
 
 async function resolveWithAi() {
   if (!mergeId.value) return;
@@ -411,15 +384,16 @@ async function resolveWithAi() {
 }
 
 function resolveManually() {
-  if (!mergeId.value) return;
+  if (!conflictSessions.value.length) return;
   emit("close");
 }
 
 async function abort() {
-  if (!mergeId.value) return;
+  const ids = conflictSessions.value.map((item) => item.id);
+  if (!ids.length) return;
   running.value = true;
   try {
-    await store.abortMergeSession(mergeId.value);
+    for (const id of ids) await store.abortMergeSession(id);
     emit("close");
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause);
