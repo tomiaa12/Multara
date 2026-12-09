@@ -13,9 +13,9 @@ import { t } from "../../i18n";
 import { useAppStore } from "../../stores/app";
 import InboxToolRail from "../inbox/InboxToolRail.vue";
 import {
-  homeWorkerItems,
   matchesHomeFilter,
   orderHomeProjects,
+  projectSwitchWorkers,
   type HomeProject,
 } from "./project-home";
 import { RUN_RAIL_MAX, RUN_RAIL_MIN, readRunRail, writeRunRail } from "./requirement-home-mode";
@@ -298,8 +298,8 @@ onBeforeUnmount(() => {
           <RequirementProjectRow
             :name="row.name"
             :session-ids="row.sessionIds"
-            :workers="homeWorkerItems(row)"
-            :idle-label="row.activityLabel"
+            :workers="projectSwitchWorkers(row).workers"
+            :idle-label="projectSwitchWorkers(row).idleLabel"
             :unread-count="row.unreadCount"
           />
         </button>

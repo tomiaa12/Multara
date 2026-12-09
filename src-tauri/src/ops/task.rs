@@ -1156,7 +1156,8 @@ pub fn sync_from_run(
         "queued" | "running" => {
             // 子任务重新开跑：清掉上一次的汇总标记，收口后可以再次唤醒负责人。
             db.execute(
-                "UPDATE tasks SET status='in_progress', updated_at=?1, followup_reported_at=NULL
+                "UPDATE tasks SET status='in_progress', updated_at=?1, followup_reported_at=NULL,
+                        result_run_id=NULL, result_kind=NULL, result_reason=''
                  WHERE session_id=?2 AND status IN ('backlog', 'todo', 'done', 'blocked')",
                 params![now, session_id],
             )
@@ -1766,6 +1767,47 @@ mod tests {
             super::get(&db, &a.id).unwrap().result_kind.as_deref(),
             Some("success")
         );
+    }
+
+    #[test]
+    fn reopening_clears_the_previous_result() {
+        let mut db = Connection::open_in_memory().unwrap();
+        crate::database::migrate(&db).unwrap();
+        db.execute(
+            "INSERT INTO agents
+             (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
+             VALUES ('a1', '智能体', '', '', '', 'cursor', 'auto', 1)",
+            [],
+        )
+        .unwrap();
+        let task = create(
+            &mut db,
+            CreateTaskInput {
+                title: "再跑一次",
+                description: "",
+                agent_id: "a1",
+                project_id: None,
+                project_ids: &[],
+                source_session_id: None,
+                origin_agent_id: None,
+                status: Some("todo"),
+                parent_task_id: None,
+                requested_mode: RunMode::Auto,
+            },
+        )
+        .unwrap()
+        .task;
+        db.execute(
+            "UPDATE tasks SET status='done', result_kind='success', result_reason='ok', result_run_id='old'
+             WHERE id=?1",
+            [&task.id],
+        )
+        .unwrap();
+        super::sync_from_run(&db, &task.session_id, "running", "later").unwrap();
+        let again = super::get(&db, &task.id).unwrap();
+        assert_eq!(again.status, "in_progress");
+        assert_eq!(again.result_kind, None);
+        assert!(again.result_reason.is_empty());
     }
 
     #[test]

@@ -905,6 +905,11 @@ export const useAppStore = defineStore("app", () => {
     if (!next || next === task.status) return;
     // 后端 enqueue/finish 已落库；前端只同步本地看板，避免再打一枪 update_task_status。
     task.status = next;
+    if (next === "in_progress") {
+      task.resultKind = null;
+      task.resultReason = "";
+      task.resultRunId = null;
+    }
     task.updatedAt = new Date().toISOString();
   }
 
