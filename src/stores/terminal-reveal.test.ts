@@ -1,7 +1,12 @@
 // @vitest-environment node
 import { describe, expect, test } from "vitest";
 import type { TerminalTab } from "../components/workbench/TerminalPanel.vue";
-import { resolveTerminalRevealTab } from "./terminal-reveal";
+import {
+  allowTerminalFocus,
+  keepFocusOnTerminalReveal,
+  resolveTerminalRevealTab,
+  terminalRevealKeepsFocus,
+} from "./terminal-reveal";
 
 function tab(partial: Partial<TerminalTab> & Pick<TerminalTab, "id" | "workspaceId">): TerminalTab {
   return {
@@ -44,5 +49,16 @@ describe("resolveTerminalRevealTab", () => {
     expect(
       resolveTerminalRevealTab([offline, live], workspaces, { workspaceId: "ws-a" }),
     ).toBe(live);
+  });
+});
+
+describe("terminal reveal focus", () => {
+  test("AI reveal keeps the current focus until the user opens a terminal", () => {
+    allowTerminalFocus();
+    expect(terminalRevealKeepsFocus()).toBe(false);
+    keepFocusOnTerminalReveal();
+    expect(terminalRevealKeepsFocus()).toBe(true);
+    allowTerminalFocus();
+    expect(terminalRevealKeepsFocus()).toBe(false);
   });
 });

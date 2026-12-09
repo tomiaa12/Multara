@@ -5,6 +5,21 @@ export type TerminalRevealRequest = {
   terminalId?: string;
 };
 
+/** AI 拉起终端时为 true：面板可以展开，但不要把焦点从输入框挪走。用户自己打开终端时清掉。 */
+let revealKeepsFocus = false;
+
+export function keepFocusOnTerminalReveal() {
+  revealKeepsFocus = true;
+}
+
+export function allowTerminalFocus() {
+  revealKeepsFocus = false;
+}
+
+export function terminalRevealKeepsFocus() {
+  return revealKeepsFocus;
+}
+
 /** 把 reveal 请求解析成当前侧栏里能展示的终端；解析不到则不展开底栏。 */
 export function resolveTerminalRevealTab(
   sessions: TerminalTab[],

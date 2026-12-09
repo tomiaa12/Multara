@@ -192,7 +192,7 @@ import InboxBrowser from "../views/inbox/InboxBrowser.vue";
 import { forgetTerminal, runningTerminals, terminalFocus, trackTerminal } from "../stores/running-terminals";
 import { activeTerminalSessionId, terminalSessions } from "../stores/terminal-sessions";
 import { readProjectTerminalOpen, writeProjectTerminalOpen } from "../stores/terminal-layout";
-import { resolveTerminalRevealTab } from "../stores/terminal-reveal";
+import { allowTerminalFocus, resolveTerminalRevealTab } from "../stores/terminal-reveal";
 import { useAppStore } from "../stores/app";
 import { useRemoteStore } from "../stores/remote";
 import { gateMenuItems, type MenuGate } from "./remote/remote-gate";
@@ -4003,6 +4003,7 @@ function selectTerminal(id: string) {
 }
 
 async function openTerminalFor(workspace: Workspace, profile?: string) {
+  allowTerminalFocus();
   const reuse = terminalPickReuse.value;
   terminalPick.value = false;
   terminalPickReuse.value = false;
@@ -4036,6 +4037,7 @@ async function openTerminalFor(workspace: Workspace, profile?: string) {
 }
 
 async function openIntegratedTerminal(workspace: Workspace, relativeDir: string) {
+  allowTerminalFocus();
   terminalPick.value = false;
   terminalOpen.value = true;
   const cwd = joinWorkPath(workspace.workPath || workspace.sourcePath, relativeDir);
@@ -4267,7 +4269,6 @@ watch(() => store.terminalReveal?.nonce, () => {
   terminalOpen.value = true;
   activeTerminalId.value = tab.id;
   if (tab.pending) void materializeTerminal(tab);
-  else void nextTick(() => terminalPanel.value?.focus());
 });
 
 watch(terminalPick, (open) => {

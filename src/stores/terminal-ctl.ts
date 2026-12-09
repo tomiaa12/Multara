@@ -1,6 +1,7 @@
 import { onAppEvent, pushDevEvent } from "../dev/dev-events";
 import * as backend from "../services/backend";
 import { useAppStore } from "./app";
+import { keepFocusOnTerminalReveal } from "./terminal-reveal";
 import { trackTerminal } from "./running-terminals";
 import type { TerminalTab } from "../components/workbench/TerminalPanel.vue";
 import {
@@ -47,6 +48,7 @@ function showTerminalInBrowser(tab: ShownTerminal) {
 function revealIntegratedTerminal(tab: Pick<TerminalTab, "id" | "workspaceId"> | undefined) {
   if (!tab?.id || !tab.workspaceId) return;
   if (!terminalSessions.value.some((item) => item.id === tab.id)) return;
+  keepFocusOnTerminalReveal();
   useAppStore().revealTerminal(tab.workspaceId, tab.id);
 }
 

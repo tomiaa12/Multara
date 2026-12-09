@@ -1,6 +1,7 @@
 import { ref, watch } from "vue";
 import { onAppEvent } from "../dev/dev-events";
 import { terminalServices } from "../services/backend";
+import { allowTerminalFocus } from "./terminal-reveal";
 import { decodeTerminalChunk } from "../utils/terminal-decode";
 
 const PORT_POLL_INTERVAL_MS = 2000;
@@ -56,6 +57,7 @@ export function forgetTerminal(id: string) {
 }
 
 export function requestTerminalFocus(id: string) {
+  allowTerminalFocus();
   focusNonce += 1;
   terminalFocus.value = { id, nonce: focusNonce };
 }

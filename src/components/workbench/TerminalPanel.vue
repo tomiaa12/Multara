@@ -29,6 +29,7 @@ import {
   TERMINAL_SNAPSHOT_LINE_CAP,
 } from "./terminal-selection";
 import { subscribeTerminalOutput, unsubscribeTerminalOutput } from "../../stores/running-terminals";
+import { allowTerminalFocus, terminalRevealKeepsFocus } from "../../stores/terminal-reveal";
 import { useRemoteStore } from "../../stores/remote";
 import { ShellIntegration } from "./terminal-shell-integration";
 import { terminalCellSize, terminalScreenElement } from "./terminal-geometry";
@@ -315,7 +316,7 @@ function onTabMenu(action: string) {
   tabMenu.value = null;
   if (!id) return;
   const index = props.sessions.findIndex((item) => item.id === id);
-  if (action === "split") emit("split");
+  if (action === "split") requestSplit();
   if (action === "rename") startRename(id);
   if (action === "icon" && point) iconPicker.value = { x: point.x, y: point.y, id };
   if (action === "color" && point) colorPicker.value = { x: point.x, y: point.y, id };
@@ -337,7 +338,7 @@ function onTabMenu(action: string) {
 function onEmptyMenu(action: string) {
   const point = emptyMenu.value;
   emptyMenu.value = null;
-  if (action === "new") emit("new");
+  if (action === "new") requestNew();
   if (action === "profile" && point) newMenu.value = point;
 }
 
@@ -356,13 +357,13 @@ function onInstanceMenu(action: string) {
 
 function onNewMenu(action: string) {
   newMenu.value = null;
-  if (action === "split") emit("split");
+  if (action === "split") requestSplit();
   if (action === "run-file") emit("runFile");
   if (action === "run-selection") emit("runSelection");
   if (action.startsWith("profile:")) {
     const id = action.slice("profile:".length);
     emit("defaultProfile", id);
-    emit("new", id);
+    requestNew(id);
   }
 }
 
@@ -384,12 +385,27 @@ function commitRename() {
   emit("patch", id, { customTitle: value || undefined });
 }
 
+function requestNew(profile?: string) {
+  allowTerminalFocus();
+  emit("new", profile);
+}
+
+function requestSplit() {
+  allowTerminalFocus();
+  emit("split");
+}
+
+function requestSelect(id: string) {
+  allowTerminalFocus();
+  emit("select", id);
+}
+
 function onNewButton(event: MouseEvent) {
   if (event.altKey) {
-    emit("split");
+    requestSplit();
     return;
   }
-  emit("new");
+  requestNew();
 }
 
 function openNewMenu(event: MouseEvent) {
@@ -513,7 +529,7 @@ function onTabClick(id: string) {
     suppressTabClick = false;
     return;
   }
-  emit("select", id);
+  requestSelect(id);
 }
 
 function onTabDblClick(id: string) {
@@ -522,7 +538,7 @@ function onTabDblClick(id: string) {
 
 function onTabsDblClick(event: MouseEvent) {
   if ((event.target as HTMLElement | null)?.closest(".bottom-panel-tab")) return;
-  emit("new");
+  requestNew();
 }
 
 function onResize(event: PointerEvent) {
@@ -690,7 +706,7 @@ async function mount(session: TerminalTab) {
       term.dispose();
     },
   });
-  if (session.id === props.activeId) term.focus();
+  if (session.id === props.activeId) focusTerm(term);
 }
 
 function decorateCommand(term: Terminal, marker: IMarker | undefined, exitCode: number | undefined) {
@@ -776,6 +792,11 @@ function moveSuggestion(delta: number) {
   suggestIndex.value = (suggestIndex.value + delta + count) % count;
 }
 
+function focusTerm(term: Terminal) {
+  if (terminalRevealKeepsFocus()) return;
+  term.focus();
+}
+
 function restoreTerminalFocus(id: string) {
   const active = document.activeElement;
   if (active instanceof HTMLElement) {
@@ -783,7 +804,10 @@ function restoreTerminalFocus(id: string) {
       active.blur();
     }
   }
-  void nextTick(() => hosts.get(id)?.term.focus());
+  const term = hosts.get(id)?.term;
+  void nextTick(() => {
+    if (term) focusTerm(term);
+  });
 }
 
 function acceptSuggestion(id: string) {
@@ -852,7 +876,7 @@ async function runKeyCommand(id: string, command: ReturnType<typeof terminalKeyC
   if (command === "scrollPageDown") host.term.scrollPages(1);
   if (command === "scrollTop") host.term.scrollToTop();
   if (command === "scrollBottom") host.term.scrollToBottom();
-  if (command === "split") emit("split");
+  if (command === "split") requestSplit();
   if (command === "focusNext") focusGroup(1);
   if (command === "focusPrevious") focusGroup(-1);
   if (command === "recentCommand") openPalette("command");
@@ -864,7 +888,7 @@ function focusGroup(delta: number) {
   const ids = visibleSessions.value.map((item) => item.id);
   const index = ids.indexOf(props.activeId);
   if (index < 0 || ids.length < 2) return;
-  emit("select", ids[(index + delta + ids.length) % ids.length]!);
+  requestSelect(ids[(index + delta + ids.length) % ids.length]!);
 }
 
 function jumpCommand(id: string, delta: number) {
@@ -1310,7 +1334,7 @@ function fitVisible(shouldFocus = true) {
     if (sized.has(session.id)) continue;
     active.fit.fit();
     if (session.live) resizeBackend(session.id, active.term);
-    if (shouldFocus && session.id === props.activeId) active.term.focus();
+    if (shouldFocus && session.id === props.activeId) focusTerm(active.term);
     if (session.id === props.activeId) showOverlay(`${active.term.cols} × ${active.term.rows}`);
   }
 }
@@ -1435,7 +1459,10 @@ onBeforeUnmount(() => {
 });
 
 defineExpose({
-  focus: () => fitVisible(true),
+  focus: () => {
+    allowTerminalFocus();
+    fitVisible(true);
+  },
   fit: () => scheduleFit(false),
   write: writeText,
   clear: () => hosts.get(props.activeId)?.term.clear(),
@@ -1466,7 +1493,7 @@ defineExpose({
         <UiTooltip :content="t('terminal.newMenu')"><button type="button" :disabled="remote.locked('terminal')" @click="openNewMenu">
           <Codicon name="chevron-down" :size="12" />
         </button></UiTooltip>
-        <UiTooltip :content="t('terminal.splitTerminal')"><button type="button" :disabled="!activeId" @click="emit('split')">
+        <UiTooltip :content="t('terminal.splitTerminal')"><button type="button" :disabled="!activeId" @click="requestSplit">
           <Codicon name="split-horizontal" :size="16" />
         </button></UiTooltip>
         <UiTooltip :content="t('terminal.clearTerminal')"><button type="button" :disabled="!activeId" @click="hosts.get(activeId)?.term.clear()">
@@ -1532,7 +1559,7 @@ defineExpose({
             class="terminal-pane"
             :class="{ active: session.id === activeId }"
             :style="{ flex: paneWeight(session.id) }"
-            @mousedown="emit('select', session.id)"
+            @mousedown="requestSelect(session.id)"
             @contextmenu="onTerminalContextMenu(session.id, $event)"
           >
             <div class="terminal-host" :data-terminal-id="session.id" />

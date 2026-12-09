@@ -54,7 +54,7 @@ import {
   terminalSessions,
 } from "../../stores/terminal-sessions";
 import { readProjectTerminalOpen, writeProjectTerminalOpen } from "../../stores/terminal-layout";
-import { resolveTerminalRevealTab } from "../../stores/terminal-reveal";
+import { allowTerminalFocus, resolveTerminalRevealTab } from "../../stores/terminal-reveal";
 import { inboxBrowserLinks } from "./inbox-browser-links";
 import { placeEditorTab } from "./editor-tabs";
 import DevicePanel from "../../components/workbench/DevicePanel.vue";
@@ -644,6 +644,7 @@ function toggleFiles() {
 }
 
 async function toggleTerminal() {
+  allowTerminalFocus();
   terminalOpen.value = !terminalOpen.value;
   writeLayout();
   const current = workspace.value;
