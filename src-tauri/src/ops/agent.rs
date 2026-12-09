@@ -78,7 +78,13 @@ pub fn list(db: &Connection) -> Result<Vec<Agent>, String> {
             }
         }
     }
+    agents.extend(crate::extension::contributed_agents(db));
     Ok(agents)
+}
+
+/// 扩展智能体不写入 agents 表，列表时现算。
+pub fn sync_extension_agents(_db: &Connection) -> Result<(), String> {
+    Ok(())
 }
 
 pub fn get(db: &Connection, agent_id: &str) -> Result<Agent, String> {
@@ -206,6 +212,9 @@ pub fn save(
         .id
         .clone()
         .unwrap_or_else(|| Uuid::new_v4().to_string());
+    if crate::extension::is_extension_agent(&id) {
+        return Err(tr!("这个智能体来自扩展。名称和补充说明在扩展的覆盖层里改；要改原始指令请先复制为我的扩展"));
+    }
     if id == MIKU_SYSTEM_KEY && input.id.is_none() {
         return Err(tr!("不能创建与总管相同的标识"));
     }

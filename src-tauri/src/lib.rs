@@ -18,6 +18,7 @@ pub mod conversation;
 pub mod ctl;
 pub mod cursor_mcp_state;
 pub mod database;
+pub mod extension;
 pub mod device;
 pub mod device_hub;
 pub mod diag;
@@ -360,6 +361,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_devtools,
             bootstrap,
+            extension::commands::list_extensions,
+            extension::commands::preview_extension,
+            extension::commands::commit_extension,
+            extension::commands::set_extension_enabled,
+            extension::commands::uninstall_extension,
+            extension::commands::fork_extension,
+            extension::commands::extension_views,
+            extension::commands::scaffold_extension,
             sync_app_locale,
             workflow::commands::list_workflows,
             workflow::commands::get_workflow,

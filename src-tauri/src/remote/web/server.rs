@@ -303,6 +303,18 @@ fn route(ctx: &WebCtx, request: &Request, host: &str, peer: SocketAddr) -> Respo
                 session::logout(ctx, request)
             }
         }
+        _ if path.starts_with("/ext/") => match crate::extension::site::proxy(
+            &request.method,
+            path,
+            &request.body,
+        ) {
+            Some((status, content_type, body)) => Response {
+                content_type: Some(content_type),
+                body,
+                ..Response::status(status)
+            },
+            None => Response::status(STATUS_NOT_FOUND),
+        },
         _ if path.starts_with(API_PREFIX) => Response::status(STATUS_NOT_FOUND),
         _ if is_read => frontend(ctx, request),
         _ => Response::status(STATUS_METHOD_NOT_ALLOWED),

@@ -414,6 +414,16 @@ fn reply_style(locale: &str) -> &'static str {
 }
 
 /// `multara-ui` 速查：只给最小写法和分界线，字段细节在 skill 里。
+fn extensions_section(locale: &str) -> &'static str {
+    match locale {
+        "en" => "\n\n## Extensions\nUser extensions live in `~/.multara/extensions`. Create or change one with `multara ext scaffold` / `multara ext dev`. Do not write inside an installed extension directory; put user edits in the override layer, or fork it first. Read skill `multara-extensions`.",
+        "zh-TW" => "\n\n## 擴充\n使用者擴充在 `~/.multara/extensions`。用 `multara ext scaffold` / `multara ext dev` 建立或修改。不要改已安裝目錄；使用者修改寫覆蓋層，或先複製成自己的擴充。細節見 skill `multara-extensions`。",
+        "ja" => "\n\n## 拡張\nユーザー拡張は `~/.multara/extensions` にあります。`multara ext scaffold` / `multara ext dev` で作成・変更します。インストール済みディレクトリは書き換えず、上書き層かフォークを使います。詳細は skill `multara-extensions`。",
+        "ko" => "\n\n## 확장\n사용자 확장은 `~/.multara/extensions`에 있습니다. `multara ext scaffold` / `multara ext dev`로 만들거나 고칩니다. 설치된 디렉터리는 쓰지 말고, 덮어쓰기 층이나 복제를 사용합니다. 자세한 내용은 skill `multara-extensions`.",
+        _ => "\n\n## 扩展\n用户扩展在 `~/.multara/extensions`。用 `multara ext scaffold` / `multara ext dev` 创建或修改。不要改已安装目录；用户修改写覆盖层，或先「复制为我的扩展」。细节见 skill `multara-extensions`。",
+    }
+}
+
 fn genui_section(locale: &str) -> &'static str {
     match locale {
         "en" => "\
@@ -869,7 +879,7 @@ Save screenshots as `device-results/<device-id>/01.png`, `02.png`, ... and a rec
 
 {reply_style}
 
-{asking}{genui}",
+{asking}{genui}{extensions}",
         intro = text.intro,
         name = brief.agent_name,
         asking = text.asking,
@@ -883,6 +893,7 @@ Save screenshots as `device-results/<device-id>/01.png`, `02.png`, ... and a rec
         } else {
             String::new()
         },
+        extensions = extensions_section(brief.locale),
         id = brief.agent_id,
         identity = brief.identity_block.trim(),
         workspace = workspace,

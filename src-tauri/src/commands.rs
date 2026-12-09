@@ -690,6 +690,60 @@ pub async fn git_commit_files(
     .await
 }
 
+/// 一个需求常挂多个大仓库。串行 `git status` 会把切换拖到全部跑完；最多同时跑这么多个。
+const GIT_STATUS_PARALLELISM: usize = 4;
+
+fn git_status_for_workspaces(
+    git_command: &str,
+    workspaces: Vec<crate::models::Workspace>,
+) -> Result<Vec<GitRepositoryStatus>, String> {
+    let jobs: Vec<_> = workspaces
+        .into_iter()
+        .filter(|workspace| {
+            // 当前分支（direct）和独立 Worktree 都在 work_path 上读状态。
+            workspace.kind == "git"
+                && (workspace.isolation_mode == "worktree" || workspace.isolation_mode == "direct")
+        })
+        .collect();
+    let count = jobs.len();
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let width = GIT_STATUS_PARALLELISM.min(count);
+    let pending = std::sync::Mutex::new(jobs.into_iter().enumerate());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        for _ in 0..width {
+            let tx = tx.clone();
+            let pending = &pending;
+            scope.spawn(move || {
+                loop {
+                    let next = pending.lock().ok().and_then(|mut guard| guard.next());
+                    let Some((index, workspace)) = next else { break };
+                    let status = git_manager::status(
+                        &workspace.id,
+                        &workspace.name,
+                        &workspace.work_path,
+                        git_command,
+                    );
+                    if tx.send((index, status)).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(tx);
+        let mut ordered = vec![None; count];
+        for (index, status) in rx {
+            ordered[index] = Some(status);
+        }
+        ordered
+            .into_iter()
+            .map(|status| status.unwrap_or_else(|| Err("git status worker stopped".to_string())))
+            .collect()
+    })
+}
+
 #[tauri::command]
 pub async fn list_project_git_status(
     project_id: String,
@@ -705,23 +759,7 @@ pub async fn list_project_git_status(
                 list_project_workspaces(&db, &project_id)?,
             )
         };
-        workspaces
-            .into_iter()
-            .filter(|workspace| {
-                // 当前分支（direct）和独立 Worktree 都在 work_path 上读状态。
-                workspace.kind == "git"
-                    && (workspace.isolation_mode == "worktree"
-                        || workspace.isolation_mode == "direct")
-            })
-            .map(|workspace| {
-                git_manager::status(
-                    &workspace.id,
-                    &workspace.name,
-                    &workspace.work_path,
-                    &git_command,
-                )
-            })
-            .collect()
+        git_status_for_workspaces(&git_command, workspaces)
     })
     .await
     .map_err(|error| error.to_string())?

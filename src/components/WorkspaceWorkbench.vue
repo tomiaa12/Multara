@@ -20,6 +20,7 @@ import { isApplePlatform } from "../utils/platform";
 import { confirmDialog } from "./ui/confirm-dialog";
 import { registerCloseSurface } from "./close-surface";
 import { t } from "../i18n";
+import ExtensionSlot from "../extensions/ExtensionSlot.vue";
 import { titlebarDetail } from "../stores/titlebar";
 import { recordComposerRecent } from "../stores/composer-recent-paths";
 import { composerOpenEditorsKey } from "./chat/composer-attach-sources";
@@ -6036,6 +6037,35 @@ function layoutEditor() {
 let stopThemeWatch: (() => void) | undefined;
 const navigationOwner = {};
 let stopNavigation: (() => void) | undefined;
+/** 切需求先把文件树和聊天画出来，代码索引（拆掉旧模型、建新模型）等浏览器空闲再做。 */
+const CODE_INDEX_IDLE_TIMEOUT_MS = 400;
+let codeIndexSchedule = 0;
+let codeIndexScheduleKind: "idle" | "timeout" | "" = "";
+
+function cancelCodeIndexSchedule() {
+  if (!codeIndexSchedule) return;
+  if (codeIndexScheduleKind === "idle") cancelIdleCallback(codeIndexSchedule);
+  else window.clearTimeout(codeIndexSchedule);
+  codeIndexSchedule = 0;
+  codeIndexScheduleKind = "";
+}
+
+function scheduleCodeIndex() {
+  cancelCodeIndexSchedule();
+  const roots = workspacePathRoots();
+  const run = () => {
+    codeIndexSchedule = 0;
+    codeIndexScheduleKind = "";
+    setNavigationWorkspaces(navigationOwner, roots);
+  };
+  if (typeof requestIdleCallback === "function") {
+    codeIndexScheduleKind = "idle";
+    codeIndexSchedule = requestIdleCallback(run, { timeout: CODE_INDEX_IDLE_TIMEOUT_MS });
+    return;
+  }
+  codeIndexScheduleKind = "timeout";
+  codeIndexSchedule = window.setTimeout(run, 0);
+}
 
 function startCodeNavigation() {
   if (props.preview) return;
@@ -6056,6 +6086,7 @@ function startCodeNavigation() {
   stopNavigation = () => {
     opener.dispose();
     stopOpenChecker();
+    cancelCodeIndexSchedule();
     releaseNavigationWorkspaces(navigationOwner);
   };
 }
@@ -6398,7 +6429,7 @@ watch(
   (ids, previous) => {
     if (ids !== previous) {
       expandedWorkspaces.value = new Set(workspaces.value.map((item) => item.id));
-      if (!props.preview) setNavigationWorkspaces(navigationOwner, workspacePathRoots());
+      if (!props.preview) scheduleCodeIndex();
       void loadWorkspaceRoots();
       void refreshGitStatuses();
       for (const workspace of workspaces.value) {
@@ -6552,6 +6583,7 @@ defineExpose({
       :terminal="remote.can('terminal')"
       @update:model-value="workbenchView.setView"
     />
+    <ExtensionSlot v-if="isSingle" location="workbench.tab" />
     <aside
       ref="sidebarEl"
       class="workspace-sidebar"
@@ -7505,8 +7537,8 @@ defineExpose({
     />
 
     <aside class="project-chat" :class="{ 'is-active': chatActive }">
+      <!-- 不按需求重建。ChatPanel 已跟着 projectId 换会话；整块销毁会在切换时同步拆掉消息树。 -->
       <ChatPanel
-        :key="preview ? 'preview' : projectId"
         ref="chatPanel"
         :project-id="preview ? PREVIEW_PROJECT_ID : projectId"
         compact

@@ -12,6 +12,7 @@ import {
   type ExplorerSettings,
 } from "../components/workbench/explorer/explorer-settings";
 import { appVersion, checkGitExecutable, exportRecentErrorLog, saveLogFile } from "../services/backend";
+import ExtensionSlot from "../extensions/ExtensionSlot.vue";
 import { saveFile } from "../services/save-file";
 import { setUpdateProxy } from "../services/update";
 import { useAppStore } from "../stores/app";
@@ -557,6 +558,7 @@ onBeforeUnmount(() => {
             <div><strong>{{ t("settings.wordWrap") }}</strong><p>{{ t("settings.wordWrapHint") }}</p></div>
             <UiInput v-model="form.wordWrap" class="ds-switch" type="checkbox" />
           </label>
+          <ExtensionSlot location="settings.section" />
         </section>
 
         <section v-else-if="section === 'dictation'" v-motion="{ enter: 'page' }" class="settings-card">

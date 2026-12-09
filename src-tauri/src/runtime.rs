@@ -302,11 +302,15 @@ pub fn detect() -> Vec<Runtime> {
             .iter()
             .map(|spec| scope.spawn(move || detect_spec(spec)))
             .collect();
-        handles
+        let mut found: Vec<Runtime> = handles
             .into_iter()
             .zip(runtime_specs())
             .map(|(handle, spec)| handle.join().unwrap_or_else(|_| missing_runtime(spec)))
-            .collect()
+            .collect();
+        if let Ok(db) = crate::extension::open_db() {
+            found.extend(crate::extension::contributed_runtimes(&db));
+        }
+        found
     })
 }
 

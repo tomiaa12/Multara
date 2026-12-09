@@ -21,6 +21,7 @@ import { readStorage, writeStorage } from "./utils/safe-storage";
 import {
   BarChart3,
   Bot,
+  Blocks,
   Boxes,
   FolderKanban,
   Inbox,
@@ -534,6 +535,7 @@ const config = computed(() => [
   { to: "/runtimes", label: t("nav.runtimes"), icon: Boxes },
   { to: "/skills", label: t("nav.skills"), icon: Sparkles },
   { to: "/mcp", label: t("nav.mcp"), icon: Network },
+  { to: "/extensions", label: t("nav.extensions"), icon: Blocks },
   ...(import.meta.env.DEV
     ? [{ to: "/preview", label: t("nav.preview"), icon: Palette }]
     : []),

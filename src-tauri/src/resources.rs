@@ -187,6 +187,9 @@ fn scan_uncached() -> Vec<GlobalResource> {
     for owner in mcp_owners() {
         scan_mcp(&owner, &mut resources);
     }
+    if let Ok(db) = crate::extension::open_db() {
+        resources.extend(crate::extension::contributed_resources(&db));
+    }
     resources.sort_by(|left, right| {
         (&left.kind, &left.owner, &left.name).cmp(&(&right.kind, &right.owner, &right.name))
     });
@@ -1199,6 +1202,13 @@ fn transfer_mcp(resource: &GlobalResource, target_owner: &str, copy: bool) -> Re
 }
 
 pub(crate) fn read_mcp_entry(owner: &str, name: &str) -> Result<Value, String> {
+    if owner == "extension" {
+        let (ext_id, server) = name
+            .split_once('/')
+            .ok_or_else(|| tr!("MCP 资源 ID 无效"))?;
+        let db = crate::extension::open_db()?;
+        return crate::extension::mcp_launch_entry(&db, ext_id, server);
+    }
     let path = mcp_path(owner).ok_or_else(|| tr!("来源不支持 MCP"))?;
     mcp_entries(owner, &path)
         .into_iter()

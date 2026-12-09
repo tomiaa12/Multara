@@ -15867,7 +15867,7 @@ label.settings-row:hover {
 }
 .ds-select-option .req-project-row-workers,
 .req-run .req-project-row-workers {
-  max-width: min(50%, 180px);
+  max-width: 260px;
   justify-self: end;
 }
 /* 无人可展示时不占位（只有「—」）；运行中 / 空闲头像+相对时间都保留 */

@@ -93,6 +93,14 @@ pub const ALL: &[BuiltinSkill] = &[
         ko: include_str!("../skills/multara-skill-importing/SKILL.ko.md"),
     },
     BuiltinSkill {
+        name: "multara-extensions",
+        zh_cn: include_str!("../skills/multara-extensions/SKILL.md"),
+        en: include_str!("../skills/multara-extensions/SKILL.en.md"),
+        zh_tw: include_str!("../skills/multara-extensions/SKILL.zh-TW.md"),
+        ja: include_str!("../skills/multara-extensions/SKILL.ja.md"),
+        ko: include_str!("../skills/multara-extensions/SKILL.ko.md"),
+    },
+    BuiltinSkill {
         name: GENUI_SKILL,
         zh_cn: include_str!("../skills/multara-ui/SKILL.md"),
         en: include_str!("../skills/multara-ui/SKILL.en.md"),

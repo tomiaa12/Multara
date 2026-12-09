@@ -67,6 +67,7 @@ export const router = createRouter({
       meta: { titleKey: "route.skillDetail", parent: "/skills" },
     },
     { path: "/mcp", component: () => import("./views/McpView.vue"), meta: { titleKey: "nav.mcp" } },
+    { path: "/extensions", component: () => import("./views/ExtensionsView.vue"), meta: { titleKey: "nav.extensions" } },
     { path: "/settings", component: () => import("./views/SettingsView.vue"), meta: { titleKey: "nav.settings", keepTrail: true } },
     { path: "/preview", component: () => import("./views/ChatPreviewView.vue"), meta: { titleKey: "nav.preview" } },
   ],

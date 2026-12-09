@@ -71,7 +71,7 @@ pub fn open_file_light(path: &Path) -> Result<Connection, String> {
 }
 
 /// 每次给 `migrate` 加了结构变化都要加一，否则 CLI 的轻量打开会跳过新迁移。
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// 负数表示 KiB。
 const CACHE_SIZE_KIB: i64 = 16 * 1024;
@@ -897,7 +897,34 @@ pub(crate) fn migrate(db: &Connection) -> rusqlite::Result<()> {
          CREATE INDEX IF NOT EXISTS idx_tasks_status_updated ON tasks(status, updated_at);
          CREATE INDEX IF NOT EXISTS idx_inbox_archived_created ON inbox_items(archived_at, created_at);
          CREATE INDEX IF NOT EXISTS idx_chat_sessions_updated_project
-           ON chat_sessions(updated_at, project_id);",
+           ON chat_sessions(updated_at, project_id);
+         CREATE TABLE IF NOT EXISTS extensions (
+           id TEXT PRIMARY KEY,
+           version TEXT NOT NULL,
+           state TEXT NOT NULL,
+           dir TEXT NOT NULL,
+           enabled INTEGER NOT NULL DEFAULT 1,
+           source_url TEXT,
+           ref TEXT,
+           resolved_commit TEXT,
+           sha256 TEXT,
+           pinned INTEGER NOT NULL DEFAULT 1,
+           previous_dir TEXT,
+           previous_version TEXT,
+           granted_permissions_json TEXT NOT NULL DEFAULT '[]',
+           disabled_items_json TEXT NOT NULL DEFAULT '[]',
+           installed_at TEXT NOT NULL,
+           updated_at TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS extension_overrides (
+           ext_id TEXT NOT NULL,
+           item_kind TEXT NOT NULL,
+           item_id TEXT NOT NULL,
+           patch_json TEXT NOT NULL,
+           stale INTEGER NOT NULL DEFAULT 0,
+           updated_at TEXT NOT NULL,
+           PRIMARY KEY (ext_id, item_kind, item_id)
+         );",
     )?;
     db.execute(
         "INSERT OR IGNORE INTO session_projects (session_id, project_id, sort_order)

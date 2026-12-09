@@ -36,6 +36,7 @@ multara — Multara 内置 CLI
   session      history|reply|resume
   terminal     list|read|open|run|write|focus
   device       list|boot|tap|text|home
+  ext          list|get|install|dev|scaffold|export
   workflow     list|get|draft|create|rename|delete|enable|disable|publish|duplicate|node|edge|input|runs|run
   node         status|next|fail
 
@@ -83,6 +84,7 @@ pub fn should_run_as_cli(args: &[String]) -> bool {
             | "session"
             | "terminal"
             | "device"
+            | "ext"
             | "surface"
             | "canvas"
             | "node"
@@ -99,7 +101,7 @@ pub fn run_args(
     // canvas / terminal 有自己的 --help。
     let owns_help = matches!(
         args.first().map(String::as_str),
-        Some("canvas") | Some("terminal") | Some("surface")
+        Some("canvas") | Some("terminal") | Some("surface") | Some("ext")
     );
     if args.is_empty() || args[0] == "-h" || (!owns_help && args.iter().any(|arg| arg == "--help"))
     {
@@ -129,6 +131,16 @@ pub fn run_args(
             let _ = writeln!(stderr, "{error}");
             return Err(1);
         }
+    }
+    if args.first().map(String::as_str) == Some("ext") {
+        let output = crate::extension::cli::run(args);
+        for line in output.stderr.lines() {
+            let _ = writeln!(stderr, "{line}");
+        }
+        if !output.stdout.is_empty() {
+            let _ = write!(stdout, "{}", output.stdout);
+        }
+        return if output.code == 0 { Ok(()) } else { Err(output.code) };
     }
     if args.first().map(String::as_str) == Some("canvas") {
         let output = crate::canvas_cli::run(args, &mut db);

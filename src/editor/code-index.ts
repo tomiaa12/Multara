@@ -11,6 +11,8 @@ const MAX_INDEXED_SOURCE_BYTES = 32 * 1024 * 1024;
 const MAX_INDEXED_SOURCE_FILES = 3_000;
 const MAX_INDEXED_TYPING_BYTES = 32 * 1024 * 1024;
 const MAX_INDEXED_TYPING_FILES = 4_000;
+/** 切需求时一次 dispose 上千个模型会卡住主线程，拆成小批让出一次事件循环。 */
+const MODEL_DISPOSE_BATCH = 40;
 
 type WorkspaceEntry = {
   mtimes: Map<string, number>;
@@ -98,9 +100,38 @@ class WorkspaceCodeIndex {
     const entry = this.workspaces.get(workspaceId);
     if (!entry) return;
     this.workspaces.delete(workspaceId);
-    for (const path of entry.mtimes.keys()) this.removeSource(workspaceId, entry, path);
+    const paths = [...entry.mtimes.keys()];
+    for (const path of paths) this.dropSourceBudget(entry, path);
     this.applyExtraLibs();
     this.applyCompilerOptions();
+    this.disposeModelsLater(workspaceId, paths);
+  }
+
+  /** 额度马上还回去，模型本体下一批再拆，避免和切需求的首帧抢主线程。 */
+  private dropSourceBudget(entry: WorkspaceEntry, path: string) {
+    const size = entry.sourceBytes.get(path);
+    if (size != null) {
+      this.indexedSourceBytes -= size;
+      this.indexedSourceFiles--;
+    }
+    entry.sourceBytes.delete(path);
+    entry.mtimes.delete(path);
+  }
+
+  private disposeModelsLater(workspaceId: string, paths: string[]) {
+    const pending = paths.slice();
+    const step = () => {
+      const live = this.workspaces.get(workspaceId);
+      const batch = pending.splice(0, MODEL_DISPOSE_BATCH);
+      for (const path of batch) {
+        if (live?.mtimes.has(path)) continue;
+        if (!this.isOpen(workspaceId, path)) {
+          monaco.editor.getModel(workspaceModelUri(workspaceId, path))?.dispose();
+        }
+      }
+      if (pending.length) setTimeout(step, 0);
+    };
+    setTimeout(step, 0);
   }
 
   private refresh(workspaceId: string): Promise<void> {
