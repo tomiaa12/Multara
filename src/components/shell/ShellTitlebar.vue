@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { ChevronLeft, ChevronRight, Copy, Minus, Moon, Square, Sun, X } from "@lucide/vue";
 import { t } from "../../i18n";
@@ -6,7 +7,7 @@ import type { Crumb } from "../../stores/breadcrumbs";
 import BrandLogo from "../BrandLogo.vue";
 import ShellProjectSwitch from "./ShellProjectSwitch.vue";
 
-defineProps<{
+const props = defineProps<{
   crumbs: Crumb[];
   backCrumb: Crumb | null;
   projectId: string | null;
@@ -15,6 +16,13 @@ defineProps<{
   windowControls: boolean;
   maximized: boolean;
 }>();
+
+/** 工作台页用需求下拉表示当前页，不再单独显示「工作台」 */
+const visibleCrumbs = computed(() => {
+  if (!props.projectId) return props.crumbs;
+  const workbench = `/projects/${props.projectId}`;
+  return props.crumbs.filter((crumb) => crumb.path !== workbench);
+});
 
 const emit = defineEmits<{
   back: [];
@@ -45,14 +53,14 @@ const emit = defineEmits<{
         >
           <ChevronLeft :size="16" />
         </button></UiTooltip>
-        <template v-for="(crumb, index) in crumbs" :key="crumb.path">
+        <template v-for="(crumb, index) in visibleCrumbs" :key="crumb.path">
           <ChevronRight v-if="index > 0" class="titlebar-crumb-sep" :size="13" aria-hidden="true" />
-          <span v-if="index === crumbs.length - 1" class="titlebar-crumb is-current" aria-current="page">{{ crumb.label }}</span>
+          <span v-if="!projectId && index === visibleCrumbs.length - 1" class="titlebar-crumb is-current" aria-current="page">{{ crumb.label }}</span>
           <RouterLink v-else :to="crumb.fullPath" class="titlebar-crumb">{{ crumb.label }}</RouterLink>
         </template>
       </nav>
       <template v-if="projectId">
-        <ChevronRight class="titlebar-crumb-sep" :size="13" aria-hidden="true" />
+        <ChevronRight v-if="visibleCrumbs.length" class="titlebar-crumb-sep" :size="13" aria-hidden="true" />
         <ShellProjectSwitch :project-id="projectId" />
       </template>
     </div>
