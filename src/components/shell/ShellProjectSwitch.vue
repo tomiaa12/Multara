@@ -39,8 +39,6 @@ const projectSwitchOptions = computed(() =>
   projectSwitchRows.value.map((row) => ({
     value: row.id,
     label: row.name || t("workbench.projectFallback"),
-    // 占位以启用双行样式；实际内容由 option 插槽里的 RequirementProjectRow 渲染
-    description: row.activityLabel || row.workingMeta || row.workerSentence || "\u00a0",
     keywords: row.workers.map((worker) => worker.name),
   })),
 );

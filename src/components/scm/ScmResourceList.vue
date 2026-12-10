@@ -305,7 +305,6 @@ function onRowMenu(group: ScmGroupId, row: Row, event: MouseEvent) {
         <Codicon name="chevron-down" class="tree-chevron" :class="{ 'is-open': isGroupOpen(group.id) }" :size="16" />
         {{ SCM_GROUP_LABEL[group.id] }}
       </button>
-      <small class="scm-group-count">{{ group.files.length }}</small>
       <div v-if="!readonly" class="scm-group-actions">
         <UiButton
           v-if="group.id !== 'staged'"
@@ -338,6 +337,7 @@ function onRowMenu(group: ScmGroupId, row: Row, event: MouseEvent) {
           <Codicon name="add" :size="12" />
         </UiButton>
       </div>
+      <small class="scm-group-count">{{ group.files.length }}</small>
     </header>
     <template v-if="isGroupOpen(group.id)">
       <template v-for="row in rowsByGroup.get(group.id) ?? []" :key="row.kind === 'dir' ? `d:${row.path}` : `f:${row.file.path}`">

@@ -407,7 +407,7 @@ export function workspaceKindLabel(gitCount: number, folderCount: number): strin
 
 const SWITCH_RECENT_MS = 60 * 60 * 1000;
 
-/** 面包屑切换下拉右侧：进行中始终显示；刚完成的保留一小时内的头像和时间。 */
+/** 对话模式列表和面包屑切换下拉：进行中始终显示；刚完成的保留一小时内的头像和时间。 */
 export function projectSwitchWorkers(row: HomeProject, now = Date.now()) {
   if (row.filters.includes("running")) {
     return { workers: homeWorkerItems(row), idleLabel: "" };

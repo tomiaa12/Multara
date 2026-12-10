@@ -6095,6 +6095,8 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
   height: 22px;
   min-height: 22px;
   padding: 0 0 0 2px;
+  overflow: hidden;
+  white-space: nowrap;
   border: 0;
   background: transparent;
   color: inherit;
@@ -6109,32 +6111,22 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
 }
 .scm-group-count {
   flex: 0 0 auto;
-  margin-left: 6px;
+  margin-left: auto;
   color: var(--color-text);
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-regular);
   letter-spacing: 0;
 }
-.scm-group > header:hover .scm-group-count,
-.scm-group > header:focus-within .scm-group-count {
-  visibility: hidden;
+.scm-group-actions + .scm-group-count {
+  margin-left: 6px;
 }
 .scm-group-actions {
-  position: absolute;
-  top: 0;
-  right: 8px;
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   height: 22px;
+  margin-left: auto;
   gap: 0;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--motion-duration-fast) var(--motion-ease);
-}
-.scm-group > header:hover .scm-group-actions,
-.scm-group > header:focus-within .scm-group-actions {
-  opacity: 1;
-  pointer-events: auto;
 }
 .scm-group > header .ui-button,
 .scm-group > header .ui-button[data-size="icon"],
@@ -15834,23 +15826,33 @@ label.settings-row:hover {
   grid-row: 1 / span 2;
   align-self: center;
 }
-.ds-select-option .req-project-row,
 .inbox-list button > span.req-project-row:not(.agent-avatar):not(.inbox-meta):not(.ds-tooltip-trigger) {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--spacing-2);
 }
-/* 切换需求下拉：名称和右侧同一行，只限制右侧宽度 */
-.ds-select-option .req-project-row {
+/* 对话模式列表和切换需求下拉：名称在左并省略，头像和状态靠右。 */
+.ds-select-option .req-project-row,
+.req-run .inbox-list button > span.req-project-row:not(.agent-avatar):not(.inbox-meta):not(.ds-tooltip-trigger) {
   display: flex;
   flex-flow: row nowrap;
   align-items: center;
+  justify-content: flex-start;
   gap: var(--spacing-2);
   width: 100%;
+  min-width: 0;
+  text-align: start;
 }
-.ds-select-option .req-project-row-title {
+.ds-select-option .ds-select-option-body:has(> .req-project-row) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.ds-select-option .req-project-row-title,
+.req-run .req-project-row-title {
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 .req-project-row-name {
   min-width: 0;
@@ -15865,10 +15867,32 @@ label.settings-row:hover {
   min-width: 0;
   max-width: 100%;
 }
+.ds-select-option .req-project-row-title .ds-badge,
+.req-run .req-project-row-title .inbox-unread-dot,
+.req-run .req-project-row-title .ds-badge {
+  flex: 0 0 auto;
+}
+.ds-select-option .req-project-row-name,
+.req-run .req-project-row-name {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .ds-select-option .req-project-row-workers,
 .req-run .req-project-row-workers {
-  max-width: 260px;
-  justify-self: end;
+  flex: 0 0 auto;
+  max-width: none;
+  margin-left: auto;
+}
+.req-run .req-project-row-unread {
+  grid-column: auto;
+  grid-row: auto;
+  flex: 0 0 auto;
+}
+.ds-select-option .req-project-row .agent-avatar {
+  width: 16px;
+  height: 16px;
+  font-size: 8px;
 }
 /* 无人可展示时不占位（只有「—」）；运行中 / 空闲头像+相对时间都保留 */
 .req-project-row-workers:has(> .avatar-stack-empty) {
