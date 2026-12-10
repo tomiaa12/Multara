@@ -15,4 +15,7 @@ description: Multara 사용자 확장을 만들고, 고치고, 설치한다.
 ```bash
 multara ext scaffold --id publisher.name --template view --dir <빈 디렉터리> --title 이름
 multara ext dev <디렉터리>
+multara ext restore-example
 ```
+
+`multara.example` 이 기본으로 들어 있고, 각 확장 지점에 예시가 있으며 처음에는 꺼져 있습니다. 제거한 뒤에는 자동으로 돌아오지 않습니다. `ext restore-example` 로 꺼진 상태 그대로 되돌립니다.

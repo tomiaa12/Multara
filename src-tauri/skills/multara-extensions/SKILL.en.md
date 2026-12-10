@@ -23,7 +23,10 @@ multara ext install github:owner/repo@tag --yes
 multara ext list
 multara ext override <id> agent <item> --json '{"userInstructions":"..."}'
 multara ext fork <id>
+multara ext restore-example
 ```
+
+The app ships `multara.example` with a sample at every extension point. It starts off. You can enable, disable, or uninstall it. After uninstall it stays gone until `ext restore-example` or Restore example extension on the Extensions page, which puts it back off.
 
 Templates: `view`, `renderer`, `mcp`, `hook`, `command`, `agent-pack`, `workflow-node`, `runtime`.
 

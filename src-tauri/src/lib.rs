@@ -329,6 +329,7 @@ pub fn run() {
             })?;
             let startup_theme = state.lock_db().ok().map(|db| {
                 app_locale::refresh_from_db(&db);
+                let _ = extension::example::ensure(&db);
                 commands::setting_value(&db, "theme", "dark")
             });
             reveal_main_window(app, startup_theme.as_deref())?;
@@ -369,6 +370,7 @@ pub fn run() {
             extension::commands::fork_extension,
             extension::commands::extension_views,
             extension::commands::scaffold_extension,
+            extension::commands::restore_example_extension,
             sync_app_locale,
             workflow::commands::list_workflows,
             workflow::commands::get_workflow,

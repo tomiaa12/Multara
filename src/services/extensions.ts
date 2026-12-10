@@ -8,6 +8,7 @@ export type ExtensionRow = {
   problems?: { path: string; message: string }[];
   pendingPermissions?: string[];
   runsProcesses?: boolean;
+  builtinExample?: boolean;
   row: {
     id: string;
     version: string;
@@ -44,4 +45,8 @@ export function forkExtension(id: string) {
 
 export function extensionViews(location: string) {
   return invoke<ExtensionView[]>("extension_views", { location });
+}
+
+export function restoreExampleExtension() {
+  return invoke<ExtensionRow>("restore_example_extension");
 }

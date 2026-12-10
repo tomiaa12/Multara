@@ -61,6 +61,7 @@ multara ext
   mcp-launch --id <id> --name <server>
   runtime-launch --id <id> --name <runtime>
   secret set|get --id <id> --name <name> [--value <值>]
+  restore-example
 "
         .into(),
     }
@@ -79,10 +80,17 @@ pub fn run(args: &[String]) -> Output {
         Err(error) => return fail(error),
     };
     match verb {
-        "list" => ok(json!(super::load_all(&db)
-            .iter()
-            .map(|item| super::describe(&db, item))
-            .collect::<Vec<_>>())),
+        "list" => {
+            let _ = super::example::ensure(&db);
+            ok(json!(super::load_all(&db)
+                .iter()
+                .map(|item| super::describe(&db, item))
+                .collect::<Vec<_>>()))
+        }
+        "restore-example" => match super::example::restore(&db) {
+            Ok(loaded) => ok(super::describe(&db, &loaded)),
+            Err(error) => fail(error),
+        },
         "get" => {
             let Some(id) = args.get(2) else {
                 return fail(tr!("缺少扩展 id"));

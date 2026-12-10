@@ -9,6 +9,7 @@
 pub mod caps;
 pub mod cli;
 pub mod commands;
+pub mod example;
 pub mod export;
 pub mod host;
 pub mod install;
@@ -234,6 +235,7 @@ pub fn describe(db: &Connection, loaded: &Loaded) -> Value {
         "requestedPermissions": requested,
         "pendingPermissions": pending,
         "runsProcesses": loaded.manifest.as_ref().is_some_and(Manifest::runs_processes),
+        "builtinExample": example::is_example(&loaded.row.id),
         "dataDir": data_dir(&loaded.row.id).map(|p| p.to_string_lossy().to_string()),
     })
 }

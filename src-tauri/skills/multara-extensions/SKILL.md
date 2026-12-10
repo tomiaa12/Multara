@@ -23,7 +23,10 @@ multara ext install github:owner/repo@tag --yes
 multara ext list
 multara ext override <id> agent <item> --json '{"userInstructions":"..."}'
 multara ext fork <id>
+multara ext restore-example
 ```
+
+应用会内置 `multara.example`，每个扩展点都有一份示例，默认关闭。可以手动开关或卸载。卸掉后不会自动装回，用上面的命令或扩展页的「恢复示例扩展」装回，并保持关闭。
 
 模板：`view`、`renderer`、`mcp`、`hook`、`command`、`agent-pack`、`workflow-node`、`runtime`。
 

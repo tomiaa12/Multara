@@ -7,6 +7,7 @@ import {
   forkExtension,
   listExtensions,
   previewExtension,
+  restoreExampleExtension,
   setExtensionEnabled,
   uninstallExtension,
   type ExtensionRow,
@@ -73,12 +74,31 @@ async function fork(row: ExtensionRow) {
   await forkExtension(row.row.id);
   await reload();
 }
+
+async function restore() {
+  error.value = "";
+  const ok = await confirmDialog(t("ext.restoreExample"), {
+    detail: t("ext.restoreExampleDetail"),
+    type: "warning",
+  });
+  if (!ok) return;
+  busy.value = true;
+  try {
+    await restoreExampleExtension();
+    await reload();
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : String(reason);
+  } finally {
+    busy.value = false;
+  }
+}
 </script>
 
 <template>
   <main class="extensions-page">
     <header>
       <h1>{{ t("nav.extensions") }}</h1>
+      <button type="button" :disabled="busy" @click="restore">{{ t("ext.restoreExample") }}</button>
     </header>
     <form class="extensions-install" @submit.prevent="install">
       <input v-model="source" :placeholder="t('ext.source')" :disabled="busy" />
@@ -90,7 +110,9 @@ async function fork(row: ExtensionRow) {
       <li v-for="row in rows" :key="row.row.id">
         <div>
           <strong>{{ row.name || row.row.id }}</strong>
+          <span v-if="row.builtinExample" class="extensions-badge">{{ t("ext.example") }}</span>
           <span>{{ row.row.id }} · {{ row.row.version }} · {{ row.row.state }}</span>
+          <p v-if="row.builtinExample" class="extensions-note">{{ t("ext.exampleHint") }}</p>
           <p v-if="row.problems?.length">{{ t("ext.problems") }}</p>
         </div>
         <div class="extensions-actions">
@@ -111,6 +133,21 @@ async function fork(row: ExtensionRow) {
 .extensions-page {
   padding: 24px 28px;
   max-width: 880px;
+}
+.extensions-page header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.extensions-badge {
+  margin-left: 8px;
+  font-size: 12px;
+  opacity: 0.7;
+}
+.extensions-note {
+  margin: 4px 0 0;
+  opacity: 0.7;
 }
 .extensions-install {
   display: flex;

@@ -7,6 +7,7 @@ use crate::database::AppState;
 #[tauri::command]
 pub fn list_extensions(state: State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
     let db = state.lock_db()?;
+    let _ = super::example::ensure(&db);
     Ok(super::load_all(&db)
         .iter()
         .map(|item| super::describe(&db, item))
@@ -48,6 +49,13 @@ pub fn fork_extension(id: String, state: State<'_, AppState>) -> Result<serde_js
 pub fn extension_views(location: String, state: State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
     let db = state.lock_db()?;
     super::site::views(&db, &location)
+}
+
+#[tauri::command]
+pub fn restore_example_extension(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let db = state.lock_db()?;
+    let loaded = super::example::restore(&db)?;
+    Ok(super::describe(&db, &loaded))
 }
 
 #[tauri::command]
