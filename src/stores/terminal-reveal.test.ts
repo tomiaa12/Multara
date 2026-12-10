@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import type { TerminalTab } from "../components/workbench/TerminalPanel.vue";
 import {
   allowTerminalFocus,
+  consumeTerminalFocus,
   keepFocusOnTerminalReveal,
   resolveTerminalRevealTab,
   terminalRevealKeepsFocus,
@@ -58,7 +59,10 @@ describe("terminal reveal focus", () => {
     expect(terminalRevealKeepsFocus()).toBe(false);
     keepFocusOnTerminalReveal();
     expect(terminalRevealKeepsFocus()).toBe(true);
+    expect(consumeTerminalFocus()).toBe(false);
     allowTerminalFocus();
     expect(terminalRevealKeepsFocus()).toBe(false);
+    expect(consumeTerminalFocus()).toBe(true);
+    expect(consumeTerminalFocus()).toBe(false);
   });
 });

@@ -29,7 +29,7 @@ import {
   TERMINAL_SNAPSHOT_LINE_CAP,
 } from "./terminal-selection";
 import { subscribeTerminalOutput, unsubscribeTerminalOutput } from "../../stores/running-terminals";
-import { allowTerminalFocus, terminalRevealKeepsFocus } from "../../stores/terminal-reveal";
+import { allowTerminalFocus, consumeTerminalFocus } from "../../stores/terminal-reveal";
 import { useRemoteStore } from "../../stores/remote";
 import { ShellIntegration } from "./terminal-shell-integration";
 import { terminalCellSize, terminalScreenElement } from "./terminal-geometry";
@@ -792,8 +792,8 @@ function moveSuggestion(delta: number) {
   suggestIndex.value = (suggestIndex.value + delta + count) % count;
 }
 
-function focusTerm(term: Terminal) {
-  if (terminalRevealKeepsFocus()) return;
+function focusTerm(term: Terminal, force = false) {
+  if (!force && !consumeTerminalFocus()) return;
   term.focus();
 }
 
@@ -806,7 +806,7 @@ function restoreTerminalFocus(id: string) {
   }
   const term = hosts.get(id)?.term;
   void nextTick(() => {
-    if (term) focusTerm(term);
+    if (term) focusTerm(term, true);
   });
 }
 
