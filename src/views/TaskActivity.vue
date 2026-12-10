@@ -2,9 +2,9 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, provide, ref, watch } from "vue";
 import { vMotion } from "../ui/motion";
 import { chatMessagesKey } from "../components/chat/context-usage";
-import { ArrowUp, ChevronDown, LoaderCircle, Pencil, Plus, Trash2, X } from "@lucide/vue";
+import { ArrowUp, ChevronDown, Pencil, Plus, Trash2, X } from "@lucide/vue";
 import type { ChatMessage, EditorSelectionContext, MessageAttachmentInput } from "../domain/types";
-import AgentAvatar from "../components/AgentAvatar.vue";
+import AgentLiveStatus from "../components/AgentLiveStatus.vue";
 import AssistantMessage from "../components/chat/AssistantMessage.vue";
 import ChatComposer from "../components/chat/ChatComposer.vue";
 import ChatStopButton from "../components/chat/ChatStopButton.vue";
@@ -26,7 +26,7 @@ import {
 import { scrollListToMessage } from "../components/chat/scroll-to-message";
 import {
   assignmentReplies,
-  cardRunningAgentIds,
+  cardLiveAgentId,
   foldedAssignmentReplyIds,
   openAssignmentAssigneeIds,
   sessionCardOwnerId,
@@ -35,14 +35,7 @@ import {
   subtaskEmbedForMessage,
 } from "../components/chat/message-speaker";
 import AssignmentStack from "../components/chat/AssignmentStack.vue";
-import {
-  liveCapacity,
-  liveRunMessage,
-  pickSessionLiveRun,
-  resolveSessionLiveWorkStatus,
-  retryItemFromRun,
-} from "../components/agent-live-status";
-import { latestRetrySignal, liveWorkParts, type RetrySignal } from "../components/chat/timeline-display";
+import { collectLiveRuns } from "../components/agent-live-status";
 import {
   classifyClipboardEntry,
   type OsDroppedEntry,
@@ -112,9 +105,6 @@ const pasteError = ref("");
 const pastes = ref<Array<MessageAttachmentInput & { previewUrl: string }>>([]);
 const contexts = ref<EditorSelectionContext[]>([]);
 const emptyNodes: ComposerNode[] = [{ type: "text", value: "" }];
-const liveClock = ref(Date.now());
-const liveAnchorFallback = ref<number | null>(null);
-let liveTimer = 0;
 const pageActive = ref(true);
 
 const messages = computed(() => store.messages[props.sessionId] ?? []);
@@ -207,66 +197,6 @@ const lastUserMessageId = computed(() => {
   }
   return "";
 });
-const workingAgents = computed(() => {
-  const seen = new Set<string>();
-  const agents: Array<{ id: string; name: string; avatar: string }> = [];
-  for (const event of Object.values(store.runStates)) {
-    if (event.sessionId !== props.sessionId) continue;
-    if (event.status !== "queued" && event.status !== "running") continue;
-    if (!event.agentId || seen.has(event.agentId)) continue;
-    seen.add(event.agentId);
-    const found = store.data?.agents.find((item) => item.id === event.agentId);
-    agents.push({
-      id: event.agentId,
-      name: found?.name ?? agent.value?.name ?? t("inbox.agentFallback"),
-      avatar: found?.avatar ?? agent.value?.avatar ?? "M",
-    });
-  }
-  if (!agents.length && agent.value) {
-    agents.push({ id: agent.value.id, name: agent.value.name, avatar: agent.value.avatar });
-  }
-  return agents;
-});
-const currentTurnAssistant = computed(() => {
-  const list = messages.value;
-  let lastUser = -1;
-  for (let index = list.length - 1; index >= 0; index -= 1) {
-    if (list[index]?.role === "user") {
-      lastUser = index;
-      break;
-    }
-  }
-  const afterUser = lastUser >= 0 ? list.slice(lastUser + 1) : list;
-  for (let index = afterUser.length - 1; index >= 0; index -= 1) {
-    if (afterUser[index]?.role === "assistant") return afterUser[index];
-  }
-  return null;
-});
-const liveRunStatus = computed(() => resolveSessionLiveWorkStatus({
-  runStates: store.runStates,
-  sessionId: props.sessionId,
-  processing: sessionProcessing.value,
-  capacity: liveCapacity(store.data),
-}));
-const liveRun = computed(() => pickSessionLiveRun(store.runStates, props.sessionId));
-const liveIdleSeconds = computed(() => {
-  const at = liveRun.value?.lastEventAtMs;
-  if (!at) return undefined;
-  return Math.max(0, (liveClock.value - at) / 1000);
-});
-function retryFor(runId: string | null | undefined): RetrySignal | null {
-  const item = retryItemFromRun(store.runStates, runId);
-  return item ? latestRetrySignal([item]) : null;
-}
-const liveRetry = computed<RetrySignal | null>(() => (
-  retryFor(liveRun.value?.runId)
-  ?? latestRetrySignal(currentTurnAssistant.value?.timeline ?? [])
-));
-const liveAnchor = computed(() => {
-  const created = Date.parse(currentTurnAssistant.value?.createdAt ?? "");
-  if (Number.isFinite(created) && created > 0 && created <= liveClock.value + 1000) return created;
-  return liveAnchorFallback.value ?? liveClock.value;
-});
 const cardOwnerId = computed(() => {
   const session = store.data?.sessions.find((item) => item.id === props.sessionId);
   return sessionCardOwnerId(session, store.data?.squads ?? []) ?? props.agentId;
@@ -274,76 +204,22 @@ const cardOwnerId = computed(() => {
 const assignmentReplyMap = computed(() => assignmentReplies(messages.value, cardOwnerId.value));
 const foldedReplyIds = computed(() => foldedAssignmentReplyIds(messages.value, cardOwnerId.value));
 const cardAssigneeIds = computed(() => openAssignmentAssigneeIds(messages.value, cardOwnerId.value));
-const footerWorkingAgents = computed(() =>
-  workingAgents.value.filter((item) => !cardAssigneeIds.value.has(item.id)),
-);
-const showWorking = computed(() =>
-  !props.historyViewOnly && sessionProcessing.value && footerWorkingAgents.value.length > 0,
-);
+const footerSessionIds = computed(() => [props.sessionId]);
+const footerExcludeAgentIds = computed(() => [...cardAssigneeIds.value]);
+const showFooterStatus = computed(() => {
+  if (props.historyViewOnly) return false;
+  const excluded = new Set(footerExcludeAgentIds.value);
+  return collectLiveRuns(store.runStates, footerSessionIds.value)
+    .some((run) => !excluded.has(run.agentId));
+});
 
 function repliesOf(message: ChatMessage) {
   return assignmentReplyMap.value.get(message.id) ?? [];
 }
 
-function cardWorking(message: ChatMessage) {
-  const replies = repliesOf(message);
-  const participants = cardRunningAgentIds(message, replies);
-  if (!participants.length) return null;
-  const running = Object.values(store.runStates).find((event) =>
-    event.sessionId === props.sessionId
-    && event.agentId
-    && participants.includes(event.agentId)
-    && (event.status === "queued" || event.status === "running"),
-  );
-  if (!running) return null;
-  const memberReply = [...replies].reverse().find((item) => item.agentId === running.agentId);
-  if (memberReply?.runId && memberReply.runId !== running.runId) return null;
-  const found = store.data?.agents.find((item) => item.id === running.agentId);
-  const elapsed = Math.max(0, Math.floor((liveClock.value - liveAnchor.value) / 1000));
-  const idleSeconds = Math.max(0, (liveClock.value - (running.lastEventAtMs ?? liveAnchor.value)) / 1000);
-  // 卡片里要显示队员正在做什么（跑命令 / 读文件），不能只拿空时间线一直停在「启动中」。
-  const live = liveRunMessage(store.messages, running);
-  const timeline = live?.timeline.length
-    ? live.timeline
-    : running.timelineItem ? [running.timelineItem] : [];
-  const line = liveWorkParts(timeline, elapsed, {
-    language: store.data?.settings.language,
-    status: running.status === "queued" ? "queued" : "running",
-    idleSeconds,
-    retrying: retryFor(running.runId),
-  })[0];
-  if (!line) return null;
-  return {
-    name: found?.name ?? t("inbox.agentFallback"),
-    avatar: found?.avatar ?? "M",
-    label: line.label,
-    elapsed: line.elapsed,
-  };
+function cardWorkingAgentId(message: ChatMessage) {
+  return cardLiveAgentId(message, repliesOf(message), store.runStates, props.sessionId);
 }
-const workingLines = computed(() => liveWorkParts(
-  currentTurnAssistant.value?.timeline ?? [],
-  Math.max(0, Math.floor((liveClock.value - liveAnchor.value) / 1000)),
-  {
-    language: store.data?.settings.language,
-    status: liveRunStatus.value,
-    idleSeconds: liveIdleSeconds.value,
-    retrying: liveRetry.value,
-  },
-));
-watch([sessionProcessing, pageActive], ([active, visible]) => {
-  window.clearInterval(liveTimer);
-  if (!active) {
-    liveAnchorFallback.value = null;
-    return;
-  }
-  if (liveAnchorFallback.value == null) liveAnchorFallback.value = Date.now();
-  liveClock.value = Date.now();
-  // keep-alive 缓存在后台时不走秒表，回到前台再续上
-  if (!visible) return;
-  liveTimer = window.setInterval(() => {
-    liveClock.value = Date.now();
-  }, 1000);
-}, { immediate: true });
 onActivated(() => {
   pageActive.value = true;
 });
@@ -354,7 +230,6 @@ onBeforeUnmount(() => {
   detachDetailScroll?.();
   unregisterFiller?.();
   window.removeEventListener(BROWSER_ATTACH_IMAGE, onBrowserAttachImage);
-  window.clearInterval(liveTimer);
   for (const image of pastes.value) URL.revokeObjectURL(image.previewUrl);
 });
 const canSend = computed(() => !draftEmpty.value || pastes.value.length > 0);
@@ -861,7 +736,11 @@ watch(
             @start-reask="startReask"
             @stop="stop"
           />
-          <AssignmentStack v-else-if="assignmentReplyMap.has(message.id)" :working="cardWorking(message)">
+          <AssignmentStack
+            v-else-if="assignmentReplyMap.has(message.id)"
+            :session-id="sessionId"
+            :agent-id="cardWorkingAgentId(message)"
+          >
             <AssistantMessage
               :data-message-id="message.id"
               :message="message"
@@ -898,41 +777,25 @@ watch(
         </template>
         <div
           v-motion="{ enter: 'fade' }"
-          v-if="showWorking && group.id === lastGroupId"
+          v-if="showFooterStatus && group.id === lastGroupId"
           class="assistant-working"
           aria-live="polite"
         >
-          <LoaderCircle :size="12" />
-          <AgentAvatar
-            v-for="item in footerWorkingAgents"
-            :key="item.id"
-            :value="item.avatar"
-            :name="item.name"
+          <AgentLiveStatus
+            :session-ids="footerSessionIds"
+            :exclude-agent-ids="footerExcludeAgentIds"
             :size="14"
           />
-          <span class="assistant-working-lines">
-            <span v-for="(line, index) in workingLines" :key="index" class="assistant-working-line">
-              <UiShimmerText :text="line.label" rotate />
-            </span>
-          </span>
         </div>
       </section>
     </div>
-    <p v-else-if="showWorking" class="task-activity-empty">
+    <p v-else-if="showFooterStatus" class="task-activity-empty">
       <span class="assistant-working" aria-live="polite">
-        <LoaderCircle :size="12" />
-        <AgentAvatar
-          v-for="item in workingAgents"
-          :key="item.id"
-          :value="item.avatar"
-          :name="item.name"
+        <AgentLiveStatus
+          :session-ids="footerSessionIds"
+          :exclude-agent-ids="footerExcludeAgentIds"
           :size="14"
         />
-        <span class="assistant-working-lines">
-          <span v-for="(line, index) in workingLines" :key="index" class="assistant-working-line">
-            <UiShimmerText :text="line.label" rotate />
-          </span>
-        </span>
       </span>
     </p>
     <p v-else class="task-activity-empty">{{ t('tasks.activityEmpty') }}</p>

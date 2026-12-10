@@ -92,7 +92,7 @@ function onStatusChange(id: string, event: Event) {
               </select>
             </td>
             <td>
-              <AgentLiveStatus :session-ids="[task.sessionId]" :fallback="[agentItem(task.agentId)]" show-name :size="16" />
+              <AgentLiveStatus :session-ids="[task.sessionId]" :fallback="[agentItem(task.agentId)]" show-name stage-only :size="16" />
             </td>
             <td>{{ relativeTime(task.updatedAt) }}</td>
           </tr>

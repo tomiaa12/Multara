@@ -75,7 +75,7 @@ function resultTone(task: Task) {
             <span v-if="task.resultKind" class="ds-badge" :data-tone="resultTone(task)">{{ t(`tasks.result.${task.resultKind}`) }}</span>
           </div>
           <p class="task-card-meta">
-            <AgentLiveStatus :session-ids="[task.sessionId]" :fallback="[agentItem(task.agentId)]" show-name :size="16" />
+            <AgentLiveStatus :session-ids="[task.sessionId]" :fallback="[agentItem(task.agentId)]" show-name stage-only :size="16" />
             <small>{{ t("tasks.updatedAt", { time: relativeTime(task.updatedAt) }) }}</small>
           </p>
         </div>

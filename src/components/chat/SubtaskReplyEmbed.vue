@@ -48,6 +48,7 @@ const statusLabel = computed(() => {
         :session-ids="sessionId ? [sessionId] : []"
         :fallback="fallback"
         show-name
+        stage-only
         :size="18"
         :dialog-title="subtask.title"
       />

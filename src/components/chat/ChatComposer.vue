@@ -89,6 +89,8 @@ const props = withDefaults(defineProps<{
   recentPlace?: ComposerRecentPlace;
   /** 关联项目；用于工作区根列表与 workbench 最近隔离。 */
   projectId?: string | null;
+  /** 这份输入框对应的草稿键。切走后父组件的当前键会变，卸载时仍写回这一份。 */
+  draftKey?: string;
   /** 传入会话 id 时显示模式选择与计划提示行（只读 / 预览场景不传）。 */
   modeSessionId?: string;
   /** 主输入框开启系统听写；历史气泡等不要传。 */
@@ -121,7 +123,7 @@ const props = withDefaults(defineProps<{
 });
 
 const emit = defineEmits<{
-  change: [nodes: ComposerNode[]];
+  change: [nodes: ComposerNode[], draftKey?: string];
   submit: [];
   "paste-image": [files: File[]];
   "paste-os-files": [entries: OsDroppedEntry[]];
@@ -735,7 +737,7 @@ function trailingText(nodes: ComposerNode[]) {
 }
 
 function onComposerChange(nodes: ComposerNode[]) {
-  emit("change", nodes);
+  emit("change", nodes, props.draftKey);
   suggestFromAttach.value = false;
   suggestTrigger.value = activeComposerTrigger(trailingText(nodes));
   void refreshSuggestAnchor();
@@ -753,7 +755,7 @@ function stripSuggestTrigger() {
   const next = removeComposerTrigger(nodes, trigger);
   if (next === nodes) return;
   field.value?.restore(next);
-  emit("change", next);
+  emit("change", next, props.draftKey);
 }
 
 async function onSuggestSelect(item: ComposerSuggestItem) {
@@ -808,7 +810,7 @@ async function onSuggestSelect(item: ComposerSuggestItem) {
     };
     const next = replaceTriggerWithChip(field.value?.snapshot() ?? [], trigger, chip);
     field.value?.restore(next);
-    emit("change", next);
+    emit("change", next, props.draftKey);
     closeSuggest();
     await nextTick();
     field.value?.focusEnd();
@@ -841,7 +843,7 @@ async function onSuggestSelect(item: ComposerSuggestItem) {
     ? replaceSlashToken(field.value?.snapshot() ?? [], item.label.slice(1))
     : replaceTriggerWithReference(field.value?.snapshot() ?? [], trigger, entity);
   field.value?.restore(next);
-  emit("change", next);
+  emit("change", next, props.draftKey);
   closeSuggest();
   await nextTick();
   field.value?.focusEnd();

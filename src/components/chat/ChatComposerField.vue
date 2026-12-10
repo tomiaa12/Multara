@@ -67,6 +67,8 @@ const chipText = new Map<string, string>();
 const contextById = computed(() => new Map(props.contexts.map((item) => [item.id, item])));
 const ime = createComposerIme();
 let trackedContextIds = new Set<string>();
+let closing = false;
+let lastEmitted: ComposerNode[] = [];
 
 const boundChipRemoves = new WeakSet<HTMLElement>();
 
@@ -382,8 +384,13 @@ function refreshEmpty(nodes = snapshot()) {
   editor.value?.classList.toggle("is-empty", !hasFieldContent(nodes));
 }
 
+function nodesText(nodes: ComposerNode[]) {
+  return nodes.map((node) => (node.type === "text" ? node.value : " ")).join("");
+}
+
 function emitChange() {
   const nodes = snapshot();
+  lastEmitted = nodes;
   refreshEmpty(nodes);
   emit("change", nodes);
 }
@@ -890,14 +897,29 @@ function onBeforeInput(event: InputEvent) {
   event.preventDefault();
 }
 
+function keepUncommitted() {
+  if (ime.isComposing() || closing || !editor.value || document.activeElement === editor.value) return false;
+  if (nodesText(snapshot()).length >= nodesText(lastEmitted)) return false;
+  restore(lastEmitted);
+  return true;
+}
+
 function onInput() {
-  if (props.readonly) return;
+  if (closing || props.readonly) return;
   if (externalDropHtml !== null) {
     restoreExternalDrop();
     return;
   }
+  // 失焦取消输入法时，浏览器会把未上屏的字抹掉再触发 input。留下上屏前的全文。
+  if (keepUncommitted()) return;
   // 撤回会把卸掉图标的芯片原样放回来，这里补上类型图标和移除按钮。
   if (editor.value) hydrateChips(editor.value);
+  emitChange();
+}
+
+function onCompositionEnd() {
+  ime.compositionEnd();
+  if (closing || props.readonly || keepUncommitted()) return;
   emitChange();
 }
 
@@ -915,6 +937,8 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  closing = true;
+  if (!props.readonly && editor.value) emitChange();
   ime.dispose();
   if (!editor.value) return;
   for (const chip of editor.value.querySelectorAll<HTMLElement>(".composer-chip")) unmountChip(chip);
@@ -951,7 +975,8 @@ defineExpose({
     spellcheck="false"
     @keydown="onKeydown"
     @compositionstart="ime.compositionStart"
-    @compositionend="ime.compositionEnd"
+    @compositionupdate="onInput"
+    @compositionend="onCompositionEnd"
     @beforeinput="onBeforeInput"
     @copy="onCopy($event)"
     @cut="onCopy($event, true)"

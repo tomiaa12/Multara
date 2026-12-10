@@ -296,6 +296,7 @@ const outboundRecipient = computed(() => {
         :session-ids="assignedSessionIds"
         :fallback="assignedFallback"
         show-name
+        stage-only
         :size="16"
         :dialog-title="assignmentSubtask.title"
       />

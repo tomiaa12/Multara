@@ -1,4 +1,4 @@
-import type { Agent, ChatMessage, ChatSession, Squad, Task } from "../../domain/types";
+import type { Agent, ChatMessage, ChatSession, RunEvent, Squad, Task } from "../../domain/types";
 import { isWorkflowRunSession } from "../../domain/workflow";
 import { t } from "../../i18n";
 
@@ -206,6 +206,27 @@ export function cardRunningAgentIds(card: ChatMessage, replies: ChatMessage[]): 
     }
   }
   return ids;
+}
+
+/** 卡片底部该显示谁：队员还在这张卡片的同一轮里跑。换了一轮就不再挂在这里。 */
+export function cardLiveAgentId(
+  card: ChatMessage,
+  replies: ChatMessage[],
+  runStates: Record<string, RunEvent>,
+  sessionId: string,
+): string {
+  const participants = cardRunningAgentIds(card, replies);
+  if (!participants.length) return "";
+  const running = Object.values(runStates).find((event) =>
+    event.sessionId === sessionId
+    && event.agentId
+    && participants.includes(event.agentId)
+    && (event.status === "queued" || event.status === "running"),
+  );
+  if (!running?.agentId) return "";
+  const memberReply = [...replies].reverse().find((item) => item.agentId === running.agentId);
+  if (memberReply?.runId && memberReply.runId !== running.runId) return "";
+  return running.agentId;
 }
 
 /** 这一轮已经派出去的队员。他们的进行中状态画在各自卡片里，不再堆到列表最下面。 */

@@ -21,6 +21,7 @@ import { useCanvasStore } from "../stores/canvas";
 import ComposerPasteImages from "./chat/ComposerPasteImages.vue";
 import { buildChatTargetOptions, defaultChatTargetValue } from "./chat/chat-target-options";
 import type { ComposerNode } from "./chat/composer-content";
+import { readComposerDraft, sealComposerDraft, writeComposerDraft } from "../stores/composer-drafts";
 import { feishuRecipients, formatAgentPrompt, isPastedImage, parseUserPromptNodes, visiblePromptText } from "./chat/composer-content";
 import ReshuffleModal from "./chat/ReshuffleModal.vue";
 import { countMessagesFrom, reaskTouchesFiles } from "../stores/reask";
@@ -30,10 +31,11 @@ import {
   listDirtyEditorPaths,
 } from "./workbench/unsaved-editor";
 import ChatMessageItem from "./ChatMessageItem.vue";
+import AgentLiveStatus from "./AgentLiveStatus.vue";
 import AssignmentStack from "./chat/AssignmentStack.vue";
 import {
   assignmentReplies,
-  cardRunningAgentIds,
+  cardLiveAgentId,
   foldedAssignmentReplyIds,
   openAssignmentAssigneeIds,
   sessionCardOwnerId,
@@ -46,8 +48,8 @@ import { findOpenEmptyChatSession, sessionHasSentMessage } from "../stores/chat-
 import { loadSessionListPrefs, saveSessionListPrefs } from "../stores/chat-session-list";
 import { exportChatDiagnostics } from "./chat/export-session-diagnostics";
 import { openSessionRawData } from "./session-raw/raw-data-state";
-import { liveCapacity, liveRunMessage, pickSessionLiveRun, resolveSessionLiveWorkStatus, retryItemFromRun } from "./agent-live-status";
-import { latestRetrySignal, liveWorkParts, type RetrySignal } from "./chat/timeline-display";
+import { collectLiveRuns } from "./agent-live-status";
+import { liveWorkParts } from "./chat/timeline-display";
 import ContextMenu, { type ContextMenuItem } from "./ui/ContextMenu.vue";
 import { useAppStore } from "../stores/app";
 import { recordComposerRecent } from "../stores/composer-recent-paths";
@@ -175,6 +177,18 @@ const canvasModalTitle = computed(() => {
   return canvas.listFor(target.sessionId).find((item) => item.instanceId === target.instanceId)?.title ?? target.instanceId;
 });
 const drafts = ref<Record<string, ComposerNode[]>>({});
+
+function putDraft(key: string, nodes: ComposerNode[]) {
+  writeComposerDraft(key, nodes);
+  drafts.value = { ...drafts.value, [key]: readComposerDraft(key) };
+}
+
+function draftNodes(key: string) {
+  if (Object.prototype.hasOwnProperty.call(drafts.value, key)) return drafts.value[key] ?? [];
+  const stored = readComposerDraft(key);
+  if (stored.length) drafts.value = { ...drafts.value, [key]: stored };
+  return drafts.value[key] ?? stored;
+}
 const pendingAttachments = ref<Record<string, MessageAttachmentInput[]>>({});
 const pendingPastes = ref<Record<string, Array<MessageAttachmentInput & { previewUrl: string }>>>({});
 const messageList = ref<HTMLElement | null>(null);
@@ -429,35 +443,9 @@ const targetAvatar = computed(() =>
 function composerStateKey() {
   return session.value?.id ?? `pending:${props.projectId ?? "global"}`;
 }
-const workingAgents = computed(() => {
-  if (props.preview) {
-    return props.previewBusy
-      ? [{ id: "preview", name: targetLabel.value, avatar: targetAvatar.value }]
-      : [];
-  }
-  if (!session.value) return [];
-  const seen = new Set<string>();
-  const agents: Array<{ id: string; name: string; avatar: string }> = [];
-  for (const event of Object.values(store.runStates)) {
-    if (event.sessionId !== session.value.id) continue;
-    if (event.status !== "queued" && event.status !== "running") continue;
-    if (!event.agentId || seen.has(event.agentId)) continue;
-    seen.add(event.agentId);
-    const agent = store.data?.agents.find((item) => item.id === event.agentId);
-    agents.push({
-      id: event.agentId,
-      name: agent?.name ?? targetLabel.value,
-      avatar: agent?.avatar ?? targetAvatar.value,
-    });
-  }
-  return agents;
-});
 const sessionProcessing = computed(() =>
   props.preview ? props.previewBusy : Boolean(session.value && store.sessionProcessing(session.value.id)),
 );
-const liveClock = ref(Date.now());
-const liveAnchorFallback = ref<number | null>(null);
-let liveTimer = 0;
 const currentTurnAssistant = computed(() => {
   const messages = displayMessages.value;
   let lastUser = -1;
@@ -473,44 +461,26 @@ const currentTurnAssistant = computed(() => {
   }
   return null;
 });
-const liveRunStatus = computed(() => {
-  if (props.preview) return props.previewBusy ? "running" as const : null;
-  return resolveSessionLiveWorkStatus({
-    runStates: store.runStates,
-    sessionId: session.value?.id,
-    processing: sessionProcessing.value,
-    capacity: liveCapacity(store.data),
-  });
-});
-const liveRun = computed(() => (
-  props.preview ? null : pickSessionLiveRun(store.runStates, session.value?.id)
-));
-const liveIdleSeconds = computed(() => {
-  const at = liveRun.value?.lastEventAtMs;
-  if (!at) return undefined;
-  return Math.max(0, (liveClock.value - at) / 1000);
-});
-function retryFor(runId: string | null | undefined): RetrySignal | null {
-  const item = retryItemFromRun(store.runStates, runId);
-  return item ? latestRetrySignal([item]) : null;
-}
-const liveRetry = computed<RetrySignal | null>(() => (
-  retryFor(liveRun.value?.runId)
-  ?? latestRetrySignal(currentTurnAssistant.value?.timeline ?? [])
-));
-const liveAnchor = computed(() => {
-  const created = Date.parse(currentTurnAssistant.value?.createdAt ?? "");
-  if (Number.isFinite(created) && created > 0 && created <= liveClock.value + 1000) return created;
-  return liveAnchorFallback.value ?? liveClock.value;
+/** 样式回放没有 run 记录，底部状态直接吃当前这条时间线。 */
+const previewWorkLabel = computed(() => {
+  if (!props.preview || !props.previewBusy) return "";
+  return liveWorkParts(currentTurnAssistant.value?.timeline ?? [], 0, {
+    language: store.data?.settings.language,
+    status: "running",
+  })[0]?.label ?? "";
 });
 const cardOwnerId = computed(() => sessionCardOwnerId(session.value, store.data?.squads ?? []));
 const assignmentReplyMap = computed(() => assignmentReplies(displayMessages.value, cardOwnerId.value));
 const foldedReplyIds = computed(() => foldedAssignmentReplyIds(displayMessages.value, cardOwnerId.value));
 const cardAssigneeIds = computed(() => openAssignmentAssigneeIds(displayMessages.value, cardOwnerId.value));
-const footerWorkingAgents = computed(() =>
-  workingAgents.value.filter((item) => !cardAssigneeIds.value.has(item.id)),
-);
-const showWorking = computed(() => sessionProcessing.value && footerWorkingAgents.value.length > 0);
+const footerSessionIds = computed(() => (session.value ? [session.value.id] : []));
+const footerExcludeAgentIds = computed(() => [...cardAssigneeIds.value]);
+const showFooterStatus = computed(() => {
+  if (props.preview) return false;
+  const excluded = new Set(footerExcludeAgentIds.value);
+  return collectLiveRuns(store.runStates, footerSessionIds.value)
+    .some((run) => !excluded.has(run.agentId));
+});
 
 function questionAnswerFor(message: ChatMessage) {
   if (questionStates.value.get(message.id) !== "answered") return "";
@@ -521,68 +491,12 @@ function repliesOf(message: ChatMessage) {
   return assignmentReplyMap.value.get(message.id) ?? [];
 }
 
-function cardWorking(message: ChatMessage) {
-  const replies = repliesOf(message);
-  const participants = cardRunningAgentIds(message, replies);
-  if (!participants.length) return null;
-  const running = Object.values(store.runStates).find((event) =>
-    event.sessionId === message.sessionId
-    && event.agentId
-    && participants.includes(event.agentId)
-    && (event.status === "queued" || event.status === "running"),
-  );
-  if (!running) return null;
-  const memberReply = [...replies].reverse().find((item) => item.agentId === running.agentId);
-  // 中途回报之后队员还在同一轮里跑：工作行留在这张卡片底部。负责人插话不把卡片标成结束。
-  if (memberReply?.runId && memberReply.runId !== running.runId) return null;
-  const found = store.data?.agents.find((item) => item.id === running.agentId);
-  const elapsed = Math.max(0, Math.floor((liveClock.value - liveAnchor.value) / 1000));
-  const idleSeconds = Math.max(0, (liveClock.value - (running.lastEventAtMs ?? liveAnchor.value)) / 1000);
-  // 卡片里要显示队员正在做什么（跑命令 / 读文件），不能只拿空时间线一直停在「启动中」。
-  const live = liveRunMessage(store.messages, running);
-  const timeline = live?.timeline.length
-    ? live.timeline
-    : running.timelineItem ? [running.timelineItem] : [];
-  const line = liveWorkParts(timeline, elapsed, {
-    language: store.data?.settings.language,
-    status: running.status === "queued" ? "queued" : "running",
-    idleSeconds,
-    retrying: retryFor(running.runId),
-  })[0];
-  if (!line) return null;
-  return {
-    name: found?.name ?? t("inbox.agentFallback"),
-    avatar: found?.avatar ?? "M",
-    label: line.label,
-    elapsed: line.elapsed,
-  };
+function cardWorkingAgentId(message: ChatMessage) {
+  return cardLiveAgentId(message, repliesOf(message), store.runStates, message.sessionId);
 }
-const workingLines = computed(() => liveWorkParts(
-  currentTurnAssistant.value?.timeline ?? [],
-  Math.max(0, Math.floor((liveClock.value - liveAnchor.value) / 1000)),
-  {
-    language: store.data?.settings.language,
-    status: liveRunStatus.value,
-    idleSeconds: liveIdleSeconds.value,
-    retrying: liveRetry.value,
-  },
-));
-watch(sessionProcessing, (active) => {
-  window.clearInterval(liveTimer);
-  if (!active) {
-    liveAnchorFallback.value = null;
-    return;
-  }
-  if (liveAnchorFallback.value == null) liveAnchorFallback.value = Date.now();
-  liveClock.value = Date.now();
-  liveTimer = window.setInterval(() => {
-    // 窗口不可见时不推进，避免依赖它的计算属性每秒白算；回到前台下一秒自然追上
-    if (!document.hidden) liveClock.value = Date.now();
-  }, 1000);
-}, { immediate: true });
 
 const canCreateSession = computed(() => !props.sessionId);
-const composerDraft = computed(() => drafts.value[composerStateKey()] ?? []);
+const composerDraft = computed(() => draftNodes(composerStateKey()));
 const composerLocked = computed(() =>
   reshuffleOpen.value || dirtyRollbackOpen.value || rollbackFailureOpen.value,
 );
@@ -678,11 +592,11 @@ async function ensureSession() {
 function currentComposerNodes(): ComposerNode[] {
   const live = composerInput.value?.snapshot();
   if (live) return live.map((node) => ({ ...node }));
-  return (drafts.value[composerStateKey()] ?? []).map((node) => ({ ...node }));
+  return draftNodes(composerStateKey()).map((node) => ({ ...node }));
 }
 
 function keepComposerDraft(sessionId: string, nodes: ComposerNode[]) {
-  drafts.value[sessionId] = nodes.map((node) => ({ ...node }));
+  putDraft(sessionId, nodes);
 }
 
 async function createSession(options?: { copyDraft?: boolean }) {
@@ -1111,7 +1025,7 @@ async function submit() {
   const draftKey = composerStateKey();
   const targetForSend = targetValue.value || preferredTargetValue();
   composerInput.value?.clear();
-  drafts.value[draftKey] = [];
+  putDraft(draftKey, []);
   pendingAttachments.value[draftKey] = [];
   pendingPastes.value[draftKey] = [];
   seenChipIds.value = new Set();
@@ -1360,8 +1274,10 @@ async function attachOsFiles(entries: OsDroppedEntry[]) {
   }
 }
 
-function onComposerChange(nodes: ComposerNode[]) {
-  if (session.value || !props.sessionId) drafts.value[composerStateKey()] = nodes;
+function onComposerChange(nodes: ComposerNode[], draftKey?: string) {
+  const key = draftKey || composerStateKey();
+  if (draftKey || session.value || !props.sessionId) putDraft(key, nodes);
+  if (draftKey && draftKey !== composerStateKey()) return;
   composerEmpty.value = !nodes.some((node) =>
     node.type === "chip" || (node.type === "text" && node.value.replace(/\u00a0/g, " ").trim()),
   );
@@ -1573,7 +1489,7 @@ async function applyFailedDraft(failure: { content: string; attachments: Message
     });
   }
   const nodes = parseUserPromptNodes(failure.content);
-  drafts.value[session.value.id] = nodes;
+  putDraft(session.value.id, nodes);
   const pastes: Array<MessageAttachmentInput & { previewUrl: string }> = [];
   const files: MessageAttachmentInput[] = [];
   failure.attachments.forEach((item, index) => {
@@ -1728,6 +1644,16 @@ watch(
   },
 );
 watch(
+  () => composerStateKey(),
+  (next, prev) => {
+    if (!prev || prev === next) return;
+    const nodes = composerInput.value?.snapshot();
+    if (!nodes) return;
+    sealComposerDraft(prev);
+    putDraft(prev, nodes);
+  },
+);
+watch(
   () => session.value?.id,
   (sessionId, previousId) => {
     if (previousId && previousId !== sessionId) rememberSessionScroll(previousId);
@@ -1735,7 +1661,7 @@ watch(
     reaskTarget.value = null;
     reshuffleOpen.value = false;
     seenChipIds.value = new Set(
-      (sessionId ? drafts.value[sessionId] ?? [] : [])
+      (sessionId ? draftNodes(sessionId) : [])
         .filter((node) => node.type === "chip")
         .map((node) => node.id),
     );
@@ -1961,7 +1887,6 @@ onBeforeUnmount(() => {
   cancelStickFollowRelease = null;
   panelResize?.disconnect();
   panelResize = null;
-  window.clearInterval(liveTimer);
   sessionTabs.value?.removeEventListener("wheel", onTabsWheel);
 });
 watch(
@@ -1988,7 +1913,7 @@ watch(
   async (value) => {
     if (!props.preview || props.previewInteractive) return;
     const nodes: ComposerNode[] = value ? [{ type: "text", value }] : [];
-    drafts.value.preview = nodes;
+    putDraft("preview", nodes);
     composerEmpty.value = !value.trim();
     await nextTick();
     composerInput.value?.restore(nodes);
@@ -2036,7 +1961,7 @@ function clearComposerPreview() {
   pendingAttachments.value[session.value.id] = [];
   pendingPastes.value[session.value.id] = [];
   localContexts.value = [];
-  drafts.value[session.value.id] = [];
+  putDraft(session.value.id, []);
   composerEmpty.value = true;
 }
 
@@ -2187,7 +2112,11 @@ defineExpose({
             >
               <span>{{ t("chat.newMessagesDivider") }}</span>
             </div>
-            <AssignmentStack v-if="assignmentReplyMap.has(message.id)" :working="cardWorking(message)">
+            <AssignmentStack
+              v-if="assignmentReplyMap.has(message.id)"
+              :session-id="message.sessionId"
+              :agent-id="cardWorkingAgentId(message)"
+            >
               <ChatMessageItem
                 :data-message-id="message.id"
                 :message="message"
@@ -2278,24 +2207,30 @@ defineExpose({
               @pick-action="sendStarter"
             />
           </template>
-          <div v-motion="{ enter: 'fade' }"
-            v-if="showWorking && group.id === lastGroupId"
+          <div
+            v-motion="{ enter: 'fade' }"
+            v-if="preview && previewBusy && previewWorkLabel && group.id === lastGroupId"
             class="assistant-working"
             aria-live="polite"
           >
-            <LoaderCircle :size="12" />
-            <AgentAvatar
-              v-for="agent in footerWorkingAgents"
-              :key="agent.id"
-              :value="agent.avatar"
-              :name="agent.name"
-              :size="14"
-            />
+            <AgentAvatar :value="targetAvatar" :name="targetLabel" :size="14" />
             <span class="assistant-working-lines">
-              <span v-for="(line, index) in workingLines" :key="index" class="assistant-working-line">
-                <UiShimmerText :text="line.label" rotate />
+              <span class="assistant-working-line">
+                <UiShimmerText :text="previewWorkLabel" rotate />
               </span>
             </span>
+          </div>
+          <div
+            v-motion="{ enter: 'fade' }"
+            v-else-if="showFooterStatus && group.id === lastGroupId"
+            class="assistant-working"
+            aria-live="polite"
+          >
+            <AgentLiveStatus
+              :session-ids="footerSessionIds"
+              :exclude-agent-ids="footerExcludeAgentIds"
+              :size="14"
+            />
           </div>
         </section>
       </div>
@@ -2379,6 +2314,7 @@ defineExpose({
         v-if="!hideComposer"
         :key="composerStateKey()"
         ref="composerInput"
+        :draft-key="composerStateKey()"
         dictation
         allow-file-picker
         :allow-feishu="!embedded && !preview"

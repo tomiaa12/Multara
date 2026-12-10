@@ -28,10 +28,14 @@ const props = withDefaults(defineProps<{
   max?: number;
   size?: number;
   dialogTitle?: string;
-  /** 运行中时在头像左侧转圈。工作台切换需求的下拉用。 */
+  /** 运行中时在头像左侧转圈。默认关；工作台切换需求的下拉单独打开。 */
   liveSpinner?: boolean;
-  /** 只显示阶段说明，不带具体命令或文件名。需求列表和切换下拉用。 */
+  /** 只显示阶段说明，不带具体命令或文件名。任务列表、看板、表格、派活子任务和需求列表用。 */
   stageOnly?: boolean;
+  /** 只看这个智能体。派活卡片底部用。 */
+  onlyAgentId?: string;
+  /** 这些智能体的状态已经画在卡片里，这里跳过。 */
+  excludeAgentIds?: string[];
 }>(), {
   fallback: () => [],
   idleLabel: "",
@@ -41,11 +45,20 @@ const props = withDefaults(defineProps<{
   dialogTitle: "",
   liveSpinner: false,
   stageOnly: false,
+  onlyAgentId: "",
+  excludeAgentIds: () => [],
 });
 
 const store = useAppStore();
 
-const liveRuns = computed(() => collectLiveRuns(store.runStates, props.sessionIds));
+const liveRuns = computed(() => {
+  const only = props.onlyAgentId;
+  const excluded = new Set(props.excludeAgentIds);
+  return collectLiveRuns(store.runStates, props.sessionIds).filter((run) => {
+    if (only && run.agentId !== only) return false;
+    return !excluded.has(run.agentId);
+  });
+});
 const liveItems = computed<AvatarStackItem[]>(() =>
   liveRuns.value.map((run) => {
     const agent = store.data?.agents.find((item) => item.id === run.agentId);

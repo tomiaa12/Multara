@@ -1,23 +1,22 @@
 <script setup lang="ts">
-import { LoaderCircle } from "@lucide/vue";
-import AgentAvatar from "../AgentAvatar.vue";
+import AgentLiveStatus from "../AgentLiveStatus.vue";
 
 defineProps<{
-  working: { name: string; avatar: string; label: string; elapsed: string } | null;
+  sessionId?: string;
+  /** 这张卡片里正在跑的人；空则不画底部状态。 */
+  agentId?: string;
 }>();
 </script>
 
 <template>
   <div class="assignment-stack">
     <slot />
-    <div v-if="working" class="assignment-card-working">
-      <AgentAvatar class="assistant-avatar" :value="working.avatar" :name="working.name" :size="16" />
-      <span class="assistant-working-lines">
-        <span class="assistant-working-line">
-          <LoaderCircle :size="12" />
-          <UiShimmerText :text="working.label" rotate />
-        </span>
-      </span>
+    <div v-if="agentId && sessionId" class="assignment-card-working">
+      <AgentLiveStatus
+        :session-ids="[sessionId]"
+        :only-agent-id="agentId"
+        :size="16"
+      />
     </div>
   </div>
 </template>

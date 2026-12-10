@@ -817,6 +817,7 @@ function onColumnMenu(id: string) {
                 :session-ids="[task.sessionId]"
                 :fallback="[taskAgentItem(task.agentId)]"
                 show-name
+                stage-only
                 :size="18"
               />
               <small>{{ t("tasks.updatedAt", { time: relativeTime(task.updatedAt) }) }}</small>
