@@ -61,6 +61,23 @@ function avcCodecString(bytes: Uint8Array): string {
   return `avc1.${hex(bytes[1]!)}${hex(bytes[2]!)}${hex(bytes[3]!)}`;
 }
 
+const SEMU_MAGIC = 0x53454d55;
+const SEMU_HEADER_V1 = 16;
+const SEMU_HEADER_V2 = 24;
+
+/** serve-emu 的 SEMU 头：v1 为 16 字节，v2 在后面多 8 字节发送时间。头没剥掉时 Annex-B 解不出来。 */
+function semuPayload(raw: ArrayBuffer): { data: Uint8Array; isKey: boolean | null } {
+  const bytes = new Uint8Array(raw);
+  if (bytes.byteLength <= SEMU_HEADER_V1) return { data: bytes, isKey: null };
+  const view = new DataView(raw);
+  if (view.getUint32(0, false) !== SEMU_MAGIC) return { data: bytes, isKey: null };
+  const version = view.getUint8(4);
+  const headerByVersion: Record<number, number> = { 1: SEMU_HEADER_V1, 2: SEMU_HEADER_V2 };
+  const header = headerByVersion[version] ?? 0;
+  if (!header || bytes.byteLength <= header) return { data: bytes, isKey: null };
+  return { data: bytes.subarray(header), isKey: (view.getUint8(5) & 1) !== 0 };
+}
+
 function scanAccessUnit(buf: Uint8Array): { isKey: boolean; sps: Uint8Array | null } {
   let isKey = false;
   let sps: Uint8Array | null = null;
@@ -184,6 +201,8 @@ function createSession(
   let peer: RTCPeerConnection | null = null;
   let videoEl: HTMLVideoElement | null = null;
   let decoder: VideoDecoder | null = null;
+  let decoderEpoch = 0;
+  let configuring = false;
   let awaitingKeyframe = true;
   let timestamp = 0;
   let controller: AbortController | null = null;
@@ -242,6 +261,7 @@ function createSession(
   };
 
   const closeDecoder = () => {
+    decoderEpoch += 1;
     try { decoder?.close(); } catch { /* already closed */ }
     decoder = null;
     awaitingKeyframe = true;
@@ -335,6 +355,11 @@ function createSession(
     }
   };
 
+  const requestKeyframe = () => {
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ type: "reset-video", ack: false }));
+  };
+
   const decode = (isKey: boolean, data: Uint8Array) => {
     if (!decoder || decoder.state !== "configured") return;
     if (awaitingKeyframe) {
@@ -346,7 +371,50 @@ function createSession(
       timestamp += 16_667;
     } catch {
       if (platform === "ios") fallBackToMjpeg();
-      else closeDecoder();
+      else {
+        closeDecoder();
+        requestKeyframe();
+      }
+    }
+  };
+
+  const openDecoder = () => {
+    const current = new VideoDecoder({
+      output: (frame) => {
+        try {
+          if (decoder === current && paint(frame, frame.displayWidth, frame.displayHeight)) frameReceived();
+        } finally {
+          frame.close();
+        }
+      },
+      error: () => {
+        if (stopped || decoder !== current) return;
+        if (platform === "ios") fallBackToMjpeg();
+        else {
+          closeDecoder();
+          requestKeyframe();
+        }
+      },
+    });
+    decoder = current;
+  };
+
+  // 安卓 Annex-B 只认编码串。配置是异步的，读到 SPS 的这一帧丢掉，配好后再要一张关键帧。
+  const configureCodec = async (codec: string, epoch: number, isCurrent: () => boolean) => {
+    const config: VideoDecoderConfig = { codec, optimizeForLatency: true };
+    const support = await VideoDecoder.isConfigSupported(config).catch(() => ({ supported: false }));
+    if (!isCurrent() || epoch !== decoderEpoch) return false;
+    if (!support.supported) {
+      fail("device.noWebCodecs");
+      return false;
+    }
+    try {
+      if (!decoder || decoder.state === "closed") openDecoder();
+      decoder?.configure(config);
+      return true;
+    } catch {
+      fail("device.noWebCodecs");
+      return false;
     }
   };
 
@@ -355,22 +423,8 @@ function createSession(
     const config = { codec, description, optimizeForLatency: true };
     const support = await VideoDecoder.isConfigSupported(config).catch(() => ({ supported: false }));
     if (stopped || !support.supported) return false;
-    if (!decoder || decoder.state === "closed") {
-      const current = new VideoDecoder({
-        output: (frame) => {
-          try {
-            if (decoder === current && paint(frame, frame.displayWidth, frame.displayHeight)) frameReceived();
-          } finally {
-            frame.close();
-          }
-        },
-        error: () => {
-          if (!stopped && decoder === current && platform === "ios") fallBackToMjpeg();
-        },
-      });
-      decoder = current;
-    }
-    decoder.configure(config);
+    if (!decoder || decoder.state === "closed") openDecoder();
+    decoder?.configure(config);
     awaitingKeyframe = true;
     return true;
   };
@@ -440,28 +494,47 @@ function createSession(
     androidInput = ws;
     connecting();
     ws.onmessage = (event) => {
-      if (stopped || socket !== ws || typeof event.data === "string" || !(event.data instanceof ArrayBuffer)) return;
-      const bytes = new Uint8Array(event.data);
-      let data = bytes;
-      let isKey: boolean | null = null;
-      if (bytes.byteLength > 16) {
-        const view = new DataView(event.data, 0, 16);
-        if (view.getUint32(0, false) === 0x53454d55 && view.getUint8(4) === 1) {
-          isKey = (view.getUint8(5) & 1) !== 0;
-          data = bytes.subarray(16);
-        }
-      }
-      const scanned = isKey === null || (isKey && (!decoder || decoder.state !== "configured")) ? scanAccessUnit(data) : null;
-      const key = isKey ?? scanned?.isKey ?? false;
-      if (scanned?.sps && (!decoder || decoder.state !== "configured")) {
-        void configure(scanned.sps);
+      if (stopped || socket !== ws) return;
+      if (typeof event.data === "string") {
+        try {
+          const message = JSON.parse(event.data) as { type?: string };
+          if (message.type === "video-session") {
+            configuring = false;
+            closeDecoder();
+            requestKeyframe();
+          }
+        } catch { /* 非视频控制消息 */ }
         return;
       }
-      if (decoder?.state === "configured") decode(key, data);
+      if (!(event.data instanceof ArrayBuffer)) return;
+      const packet = semuPayload(event.data);
+      const needsScan = packet.isKey === null || (packet.isKey && (!decoder || decoder.state !== "configured"));
+      const scanned = needsScan ? scanAccessUnit(packet.data) : null;
+      const key = packet.isKey ?? scanned?.isKey ?? false;
+      if (scanned?.sps && (!decoder || decoder.state !== "configured")) {
+        if (configuring) return;
+        configuring = true;
+        const epoch = decoderEpoch;
+        const isCurrent = () => !stopped && socket === ws;
+        void configureCodec(avcCodecString(scanned.sps), epoch, isCurrent).then((configured) => {
+          if (!isCurrent() || epoch !== decoderEpoch) return;
+          configuring = false;
+          awaitingKeyframe = true;
+          if (configured) requestKeyframe();
+        });
+        return;
+      }
+      if (!decoder || decoder.state !== "configured") {
+        if (!key) requestKeyframe();
+        return;
+      }
+      decode(key, packet.data);
     };
     ws.onclose = () => {
       if (socket !== ws || stopped) return;
       socket = null;
+      configuring = false;
+      closeDecoder();
       window.setTimeout(() => { if (!stopped) connectSemu(); }, 1000);
     };
   };
