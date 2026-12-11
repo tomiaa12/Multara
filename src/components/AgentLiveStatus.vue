@@ -28,9 +28,9 @@ const props = withDefaults(defineProps<{
   max?: number;
   size?: number;
   dialogTitle?: string;
-  /** 运行中时在头像左侧转圈。默认关；工作台切换需求的下拉单独打开。 */
+  /** 运行中时在头像左侧转圈。默认关。 */
   liveSpinner?: boolean;
-  /** 只显示阶段说明，不带具体命令或文件名。任务列表、看板、表格、派活子任务和需求列表用。 */
+  /** 只显示阶段说明，不带具体命令或文件名。任务列表、看板、表格、派活子任务、需求列表和底栏右下角用。 */
   stageOnly?: boolean;
   /** 只看这个智能体。派活卡片底部用。 */
   onlyAgentId?: string;

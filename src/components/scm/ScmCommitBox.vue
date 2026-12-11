@@ -123,6 +123,7 @@ onMounted(() => void nextTick(syncInputHeight));
         @click="emit('submit')"
       >
         <Codicon v-if="busy.startsWith(`commit:${workspaceId}`) || busy === `push:${workspaceId}` || busy === `sync:${workspaceId}`" name="loading" class="codicon-modifier-spin" />
+        <Codicon v-else-if="action === 'sync'" name="sync" />
         <Codicon v-else name="check" />
         {{ primaryLabel() }}
         <template v-if="action === 'sync'">

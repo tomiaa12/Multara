@@ -79,7 +79,6 @@ function switchWorkbenchProject(projectId: string) {
         :workers="projectSwitchWorkers(row).workers"
         :idle-label="projectSwitchWorkers(row).idleLabel"
         :unread-count="row.unreadCount"
-        live-spinner
         :badge="row.archived ? t('dashboard.archivedBadge') : ''"
       />
     </template>

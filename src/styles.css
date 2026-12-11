@@ -6068,8 +6068,12 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
   color: var(--color-text);
 }
 .scm-commit-go.ui-button:hover:not(:disabled),
-.scm-commit-more.ui-button:hover:not(:disabled) {
+.scm-commit-more.ui-button:hover:not(:disabled),
+.scm-commit-go.ui-button:active:not(:disabled),
+.scm-commit-more.ui-button:active:not(:disabled) {
+  transform: none;
   background: var(--color-surface-active);
+  background-clip: border-box;
 }
 .scm-group > header {
   position: relative;
@@ -6119,6 +6123,11 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
 }
 .scm-group-actions + .scm-group-count {
   margin-left: 6px;
+}
+.scm-group > header:hover > .scm-group-count,
+.scm-group > header:focus-within > .scm-group-count {
+  visibility: visible;
+  opacity: 1;
 }
 .scm-group-actions {
   display: flex;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 底栏右下角：没人跑时是「0 个运行中」；有人跑时交给 AgentLiveStatus（头像 + 具体命令）。
+// 底栏右下角：有人跑时只显示阶段，不带命令或文件名；没人跑时不占位。
 import { computed } from "vue";
 import { t } from "../i18n";
 import { useAppStore } from "../stores/app";
@@ -13,18 +13,14 @@ const sessionIds = computed(() => [
 </script>
 
 <template>
-  <span class="running-status" :class="{ 'is-live': sessionIds.length }" aria-live="polite">
+  <span v-if="sessionIds.length" class="running-status is-live" aria-live="polite">
     <AgentLiveStatus
-      v-if="sessionIds.length"
       :session-ids="sessionIds"
       :max="3"
       :size="14"
+      stage-only
       :dialog-title="t('dashboard.col.workers')"
     />
-    <template v-else>
-      <i class="ds-dot" />
-      {{ t("app.runningCount", { n: 0 }) }}
-    </template>
   </span>
 </template>
 
