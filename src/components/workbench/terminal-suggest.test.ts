@@ -5,6 +5,7 @@ import {
   suggestionInsertText,
   terminalCompletionDirectory,
   terminalInputToken,
+  terminalSuggestAction,
 } from "./terminal-suggest";
 
 describe("terminalInputToken", () => {
@@ -62,6 +63,37 @@ describe("terminalCompletionDirectory", () => {
     expect(terminalCompletionDirectory("C:\\work\\", "src/", true)).toBe("C:\\work\\src\\");
     expect(terminalCompletionDirectory("/home/me", "src/", false)).toBe("/home/me/src/");
     expect(terminalCompletionDirectory("C:\\work", "D:\\x\\", true)).toBe("D:\\x\\");
+  });
+});
+
+function key(partial: Partial<KeyboardEvent>): KeyboardEvent {
+  return {
+    key: "",
+    shiftKey: false,
+    metaKey: false,
+    ctrlKey: false,
+    altKey: false,
+    ...partial,
+  } as KeyboardEvent;
+}
+
+describe("terminalSuggestAction", () => {
+  test("tab accepts the open list and shift tab stays with the shell", () => {
+    expect(terminalSuggestAction(key({ key: "Tab" }), { open: true, navigated: false })).toBe("accept");
+    expect(terminalSuggestAction(key({ key: "Tab", shiftKey: true }), { open: true, navigated: false })).toBe("shift-tab");
+    expect(terminalSuggestAction(key({ key: "Tab", shiftKey: true }), { open: false, navigated: false })).toBe("shift-tab");
+  });
+
+  test("up leaves an untouched list for history, down moves inside it", () => {
+    expect(terminalSuggestAction(key({ key: "ArrowUp" }), { open: true, navigated: false })).toBe("history");
+    expect(terminalSuggestAction(key({ key: "ArrowDown" }), { open: true, navigated: false })).toBe("next");
+    expect(terminalSuggestAction(key({ key: "ArrowUp" }), { open: true, navigated: true })).toBe("previous");
+  });
+
+  test("plain arrows outside the list are history, modified arrows are not", () => {
+    expect(terminalSuggestAction(key({ key: "ArrowUp" }), { open: false, navigated: false })).toBe("history");
+    expect(terminalSuggestAction(key({ key: "ArrowDown" }), { open: false, navigated: false })).toBe("history");
+    expect(terminalSuggestAction(key({ key: "ArrowUp", metaKey: true }), { open: false, navigated: false })).toBe("pass");
   });
 });
 

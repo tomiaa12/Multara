@@ -87,6 +87,40 @@ export function rankTerminalSuggestions<T extends string | TerminalSuggestion>(c
   return [...starts.sort(byName), ...contains.sort(byName)].slice(0, MAX_SUGGESTIONS);
 }
 
+export type TerminalSuggestAction =
+  | "pass"
+  | "shift-tab"
+  | "accept"
+  | "next"
+  | "previous"
+  | "dismiss"
+  | "history";
+
+/**
+ * 补全列表打开时的按键，对齐 VS Code 终端 suggest。
+ * Tab 接受当前项。Shift+Tab 仍发给 shell，调用方要 preventDefault，避免浏览器把焦点移走。
+ * 列表还停在第一项时，上键关掉列表并交给 shell 翻历史；已经下移过则在列表里上移。
+ * 上下键翻历史时返回 history，调用方不要因为 shell 回显再弹出列表。
+ */
+export function terminalSuggestAction(
+  event: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean },
+  state: { open: boolean; navigated: boolean },
+): TerminalSuggestAction {
+  const unmodified = !event.metaKey && !event.ctrlKey && !event.altKey;
+  if (event.key === "Tab" && event.shiftKey && unmodified) return "shift-tab";
+  const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
+  if (!state.open) {
+    if (vertical && unmodified) return "history";
+    return "pass";
+  }
+  if (!unmodified) return "pass";
+  if (event.key === "ArrowDown") return "next";
+  if (event.key === "ArrowUp") return state.navigated ? "previous" : "history";
+  if (event.key === "Escape") return "dismiss";
+  if (event.key === "Tab") return "accept";
+  return "pass";
+}
+
 /** 接受补全时要发给 shell 的文本：退格删掉已输入的部分，再写入完整名字。 */
 export function suggestionInsertText(typed: string, pick: TerminalSuggestion, windows: boolean) {
   const suffix = pick.kind === "folder" ? (windows ? "\\" : "/") : "";

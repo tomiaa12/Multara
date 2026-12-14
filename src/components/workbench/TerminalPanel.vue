@@ -38,6 +38,7 @@ import {
   suggestionInsertText,
   terminalCompletionDirectory,
   terminalInputToken,
+  terminalSuggestAction,
   type TerminalSuggestion,
 } from "./terminal-suggest";
 import {
@@ -147,6 +148,8 @@ type Host = {
 
 const hosts = new Map<string, Host>();
 let suggestNonce = 0;
+let suggestNavigated = false;
+let lastTerminalInput: "history" | "typing" = "typing";
 let commandNames: TerminalSuggestion[] | null = null;
 const publishTimers = new Map<string, number>();
 let pointerSelecting = false;
@@ -784,6 +787,7 @@ function clearSuggestions() {
   suggestions.value = [];
   suggestIndex.value = 0;
   suggestTokenName.value = "";
+  suggestNavigated = false;
 }
 
 function moveSuggestion(delta: number) {
@@ -823,23 +827,40 @@ function acceptSuggestion(id: string) {
 
 function onTerminalKey(id: string, event: KeyboardEvent) {
   if (event.type !== "keydown") return true;
-  if (id === props.activeId && suggestions.value.length) {
-    if (event.key === "ArrowDown") {
-      moveSuggestion(1);
-      return false;
-    }
-    if (event.key === "ArrowUp") {
-      moveSuggestion(-1);
-      return false;
-    }
-    if (event.key === "Escape") {
-      clearSuggestions();
-      return false;
-    }
-    if (event.key === "Tab" && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      acceptSuggestion(id);
-      return false;
-    }
+  const open = id === props.activeId && suggestions.value.length > 0;
+  const action = terminalSuggestAction(event, { open, navigated: suggestNavigated });
+  if (action === "shift-tab") {
+    // xterm 不取消 Shift+Tab，不 preventDefault 的话浏览器会把焦点移到下一个控件。
+    event.preventDefault();
+    lastTerminalInput = "typing";
+    return true;
+  }
+  if (action === "history") {
+    lastTerminalInput = "history";
+    clearSuggestions();
+    return true;
+  }
+  if (action === "accept") {
+    event.preventDefault();
+    event.stopPropagation();
+    acceptSuggestion(id);
+    return false;
+  }
+  if (action === "next" || action === "previous") {
+    event.preventDefault();
+    event.stopPropagation();
+    moveSuggestion(action === "next" ? 1 : -1);
+    if (suggestIndex.value !== 0) suggestNavigated = true;
+    return false;
+  }
+  if (action === "dismiss") {
+    event.preventDefault();
+    event.stopPropagation();
+    clearSuggestions();
+    return false;
+  }
+  if (event.key !== "Shift" && event.key !== "Control" && event.key !== "Alt" && event.key !== "Meta") {
+    lastTerminalInput = "typing";
   }
   const term = hosts.get(id)?.term;
   const command = terminalKeyCommand(event, { hasSelection: Boolean(term?.getSelection()?.trim()) });
@@ -945,6 +966,7 @@ function scheduleSuggest(id: string) {
 }
 
 async function refreshSuggestions(id: string, nonce: number, forced: boolean) {
+  if (!forced && lastTerminalInput === "history") return;
   const mounted = hosts.get(id);
   const session = props.sessions.find((item) => item.id === id);
   if (!mounted || !session?.live || id !== props.activeId) {
@@ -977,6 +999,7 @@ async function refreshSuggestions(id: string, nonce: number, forced: boolean) {
   suggestions.value = next;
   suggestIndex.value = 0;
   suggestTokenName.value = name;
+  suggestNavigated = false;
 }
 
 async function loadCommandNames() {
