@@ -996,6 +996,10 @@ watch(
 watch(leftTab, (tab) => {
   if (sidebarActive.value) workbenchView.setView(viewForSidebarTab(tab));
 });
+watch(sidebarActive, (active, was) => {
+  if (!active || was !== false || leftTab.value !== "git") return;
+  void sourceControlPanel.value?.refresh();
+});
 // 区域从 display:none 显示出来后尺寸才可量，Monaco 与 xterm 要重新排版
 watch([activeView, workbenchView.layout], () =>
   void nextTick(() => {

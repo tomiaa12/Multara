@@ -254,6 +254,10 @@ const uncommittedChanges = ref<GitRefreshable | null>(null);
 function bindSourceControlPanel(el: unknown) {
   sourceControlPanel.value = (el as GitRefreshable | null) ?? null;
 }
+watch(gitBarOpen, (open, was) => {
+  if (!open || was !== false) return;
+  void sourceControlPanel.value?.refresh();
+});
 function bindUncommittedChanges(el: unknown) {
   uncommittedChanges.value = (el as GitRefreshable | null) ?? null;
 }
@@ -1776,7 +1780,7 @@ onBeforeUnmount(() => {
               />
             </div>
             <aside
-              v-if="gitBarOpen || !gitPreview"
+              v-show="gitBarOpen || !gitPreview"
               class="inbox-git-bar"
               :style="{ width: `${filesWidth}px` }"
             >

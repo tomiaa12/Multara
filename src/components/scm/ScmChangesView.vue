@@ -42,7 +42,6 @@ const props = defineProps<{
   workspace: Workspace;
   repository: GitRepositoryStatus | null;
   busy: string;
-  loading: boolean;
   viewMode: "list" | "tree";
   compact: boolean;
   selected: boolean;
@@ -591,7 +590,6 @@ function onPrimary() {
             @attach="emit('attach', $event)"
           />
         </template>
-        <p v-else-if="loading" class="tree-empty">{{ t("scm.loadingRepo") }}</p>
       </div>
     </UiCollapse>
 

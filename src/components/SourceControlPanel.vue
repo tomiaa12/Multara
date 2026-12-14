@@ -6,6 +6,7 @@ import UiButton from "./ui/UiButton.vue";
 import UiModal from "./ui/UiModal.vue";
 import UiPane from "./ui/UiPane.vue";
 import UiPaneView from "./ui/UiPaneView.vue";
+import ProgressBar from "./ui/ProgressBar.vue";
 import ScmChangesView from "./scm/ScmChangesView.vue";
 import ScmGraphView from "./scm/ScmGraphView.vue";
 import ScmHistoryListView from "./scm/ScmHistoryListView.vue";
@@ -227,8 +228,7 @@ async function performRefresh() {
   const ticket = ++refreshTicket;
   const bumpHistory = refreshHistoryPending;
   refreshHistoryPending = false;
-  const showLoading = repositories.value.length === 0;
-  if (showLoading) loading.value = true;
+  loading.value = true;
   if (!hookFailure.value) error.value = "";
   try {
     if (props.projectId === PREVIEW_PROJECT_ID) {
@@ -254,7 +254,7 @@ async function performRefresh() {
       error.value = cause instanceof Error ? cause.message : String(cause);
     }
   } finally {
-    if (showLoading) loading.value = false;
+    if (ticket === refreshTicket) loading.value = false;
   }
 }
 
@@ -635,6 +635,7 @@ defineExpose({ refresh, revealCommit });
 
 <template>
   <UiPaneView class="source-control-panel">
+    <ProgressBar :active="loading" />
     <UiPane class="scm-changes-pane" :title="t('scm.changes')" fill actions-visible storage-key="multara.scm.changesCollapsed" :min-body="120">
       <template #actions>
         <UiButton
@@ -663,8 +664,7 @@ defineExpose({ refresh, revealCommit });
     </div>
     <UiNotice v-else-if="error" class="scm-error" tone="error" sticky :message="error" @close="error = ''" />
     <UiNotice v-else-if="notice" class="scm-notice" :message="notice" @close="notice = ''" />
-    <p v-if="loading && !items.length" class="tree-empty">{{ t("scm.loadingStatus") }}</p>
-    <p v-else-if="!items.length" class="tree-empty">{{ t("scm.addFirst") }}</p>
+    <p v-if="!loading && !items.length" class="tree-empty">{{ t("scm.addFirst") }}</p>
 
     <ScmChangesView
       v-for="item in items"
@@ -674,7 +674,6 @@ defineExpose({ refresh, revealCommit });
       :workspace="item.workspace"
       :repository="item.repository"
       :busy="workspaceBusyKey(busyKeys, item.workspace.id)"
-      :loading="loading"
       :view-mode="viewMode"
       :compact="items.length === 1"
       :readonly="readonly"

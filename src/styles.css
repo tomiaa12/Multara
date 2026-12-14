@@ -5112,12 +5112,16 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
   padding: 0 0 20px;
 }
 .source-control-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
   overflow: hidden;
   padding-bottom: 0;
+}
+.source-control-panel > .ui-progress + .ui-pane {
+  border-top: 0;
 }
 .scm-hook {
   display: grid;
