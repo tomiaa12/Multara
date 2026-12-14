@@ -186,6 +186,18 @@ fn prepare_cursor(
         &project_data.join("mcp-approvals.json"),
         &serde_json::to_vec_pretty(&approvals).map_err(|error| error.to_string())?,
     )?;
+    // Cursor 对远程 MCP 会自己做 OAuth 动态注册，不认配置里的 Authorization。
+    // 把 Multara 已保存的 client_id 和 token 写进这次的数据目录，注册会被跳过。
+    // 配置文件在临时 --add-dir 里，授权文件要同时放到工作区和这个临时目录对应的项目下。
+    let auth = cursor_auth_document(servers);
+    if auth.as_object().is_some_and(|entries| !entries.is_empty()) {
+        let bytes = serde_json::to_vec_pretty(&auth).map_err(|error| error.to_string())?;
+        for folder in [&project, root.as_path()] {
+            let data = cursor_data.join("projects").join(slugify(folder));
+            fs::create_dir_all(&data).map_err(|error| error.to_string())?;
+            write_private(&data.join("mcp-auth.json"), &bytes)?;
+        }
+    }
     let trust = serde_json::json!({
         "trustedAt": "1970-01-01T00:00:00Z",
         "workspacePath": project.display().to_string(),
@@ -200,6 +212,39 @@ fn prepare_cursor(
         .push(("CURSOR_DATA_DIR".into(), cursor_data.display().to_string()));
     launch.temps.push(data_dir.keep());
     Ok(())
+}
+
+/// Cursor `mcp-auth.json`：每个服务器 `{ tokens, clientInfo }`。
+/// 没有 client_id 时 Cursor 仍会动态注册，那种条目不写。
+fn cursor_auth_document(servers: &Map<String, Value>) -> Value {
+    let mut entries = Map::new();
+    let mut names: Vec<&String> = servers.keys().collect();
+    names.sort();
+    for name in names {
+        let Some(grant) = crate::mcp_oauth::stored_grant(name) else {
+            continue;
+        };
+        if grant.access_token.is_empty() || grant.client_id.is_empty() {
+            continue;
+        }
+        let mut tokens = Map::new();
+        tokens.insert("access_token".into(), Value::String(grant.access_token));
+        tokens.insert("token_type".into(), Value::String(grant.token_type));
+        if !grant.refresh_token.is_empty() {
+            tokens.insert("refresh_token".into(), Value::String(grant.refresh_token));
+        }
+        if let Some(expires_in) = grant.expires_in {
+            tokens.insert("expires_in".into(), Value::Number(expires_in.into()));
+        }
+        let mut entry = Map::new();
+        entry.insert("tokens".into(), Value::Object(tokens));
+        entry.insert(
+            "clientInfo".into(),
+            serde_json::json!({ "client_id": grant.client_id }),
+        );
+        entries.insert(name.clone(), Value::Object(entry));
+    }
+    Value::Object(entries)
 }
 
 const LEGACY_PROJECT_MCP_BACKUP_NAME: &str = "mcp.json.multara-bak";
@@ -569,7 +614,7 @@ mod tests {
         restore_mcp_from_bak, write_private, HOME_CURSOR_MCP_BACKUP_NAME,
     };
     use serde_json::json;
-    use std::fs;
+    use std::{fs, path::PathBuf};
 
     static HOME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -599,6 +644,204 @@ mod tests {
             Some(value) => std::env::set_var("HOME", value),
             None => std::env::remove_var("HOME"),
         }
+    }
+
+    #[test]
+    fn cursor_run_copies_the_stored_grant_into_its_temp_auth_file() {
+        let _guard = HOME_LOCK.lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HOME");
+        std::env::set_var("HOME", home.path());
+        let user_mcp = home.path().join(".cursor").join("mcp.json");
+        let original = br#"{"mcpServers":{"keep-me":{"command":"echo"}}}"#;
+        write_private(&user_mcp, original).unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let grant = serde_json::json!({
+            "access_token": "access-1",
+            "refresh_token": "refresh-1",
+            "expires_in": 3600,
+            "token_type": "Bearer",
+            "client_id": "client-1",
+            "obtained_at": now,
+        });
+        let grant_path = crate::mcp_oauth::token_path("feishu-project").unwrap();
+        write_private(
+            &grant_path,
+            serde_json::to_vec_pretty(&grant).unwrap().as_slice(),
+        )
+        .unwrap();
+        let config = tempfile::NamedTempFile::new().unwrap();
+        fs::write(
+            config.path(),
+            br#"{"mcpServers":{"feishu-project":{"type":"http","url":"https://project.feishu.cn/mcp_server/v1","headers":{"Authorization":"Bearer access-1"}},"local":{"command":"echo"}}}"#,
+        )
+        .unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let launch = prepare("cursor", work.path(), Some(config.path())).unwrap();
+        let added = launch
+            .args
+            .windows(2)
+            .find(|pair| pair[0] == "--add-dir")
+            .unwrap()[1]
+            .clone();
+        let mcp =
+            fs::read_to_string(PathBuf::from(&added).join(".cursor").join("mcp.json")).unwrap();
+        assert!(mcp.contains("Bearer access-1"));
+        let data = launch
+            .env
+            .iter()
+            .find(|(key, _)| key == "CURSOR_DATA_DIR")
+            .map(|(_, value)| value.clone())
+            .unwrap();
+        let files: Vec<_> = walk_auth(&PathBuf::from(&data));
+        assert_eq!(files.len(), 2);
+        for file in files {
+            let parsed: serde_json::Value =
+                serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+            assert!(parsed.get("local").is_none());
+            assert_eq!(
+                parsed["feishu-project"]["clientInfo"]["client_id"],
+                "client-1"
+            );
+            assert_eq!(
+                parsed["feishu-project"]["tokens"]["access_token"],
+                "access-1"
+            );
+            assert_eq!(
+                parsed["feishu-project"]["tokens"]["refresh_token"],
+                "refresh-1"
+            );
+            assert_eq!(parsed["feishu-project"]["tokens"]["token_type"], "Bearer");
+        }
+        assert_eq!(fs::read(&user_mcp).unwrap(), original);
+        drop(launch);
+        match previous {
+            Some(value) => std::env::set_var("HOME", value),
+            None => std::env::remove_var("HOME"),
+        }
+    }
+
+    #[test]
+    fn stored_grant_replaces_a_stale_authorization_header() {
+        let _guard = HOME_LOCK.lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let previous = std::env::var_os("HOME");
+        std::env::set_var("HOME", home.path());
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let grant_path = crate::mcp_oauth::token_path("feishu-project").unwrap();
+        write_private(
+            &grant_path,
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "access_token": "access-1",
+                "refresh_token": "refresh-1",
+                "expires_in": 3600,
+                "token_type": "Bearer",
+                "client_id": "client-1",
+                "obtained_at": now,
+            }))
+            .unwrap()
+            .as_slice(),
+        )
+        .unwrap();
+        let prepared = crate::mcp_vars::prepare(
+            "feishu-project",
+            &json!({
+                "type": "http",
+                "url": "https://project.feishu.cn/mcp_server/v1",
+                "headers": { "authorization": "Bearer stale" }
+            }),
+        );
+        assert_eq!(
+            prepared.entry["headers"]["Authorization"],
+            "Bearer access-1"
+        );
+        assert!(prepared.entry["headers"].get("authorization").is_none());
+        let local = crate::mcp_vars::prepare("echo", &json!({ "command": "echo" }));
+        assert!(local.entry.get("headers").is_none());
+        match previous {
+            Some(value) => std::env::set_var("HOME", value),
+            None => std::env::remove_var("HOME"),
+        }
+    }
+
+    #[test]
+    fn every_cli_launch_keeps_the_authorization_header() {
+        let config = tempfile::NamedTempFile::new().unwrap();
+        fs::write(
+            config.path(),
+            br#"{"mcpServers":{"feishu-project":{"type":"http","url":"https://project.feishu.cn/mcp_server/v1","headers":{"Authorization":"Bearer access-1"}}}}"#,
+        )
+        .unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let path = config.path();
+        for provider in ["claude", "codebuddy", "qwen", "copilot", "omp"] {
+            let launch = prepare(provider, work.path(), Some(path)).unwrap();
+            let protocol = serde_json::to_string(&launch.protocol_servers).unwrap();
+            assert!(
+                protocol.contains("Bearer access-1"),
+                "{provider} protocol dropped the header"
+            );
+        }
+        let codex = prepare("codex", work.path(), Some(path)).unwrap();
+        let home = codex
+            .env
+            .iter()
+            .find(|(key, _)| key == "CODEX_HOME")
+            .map(|(_, value)| value.clone())
+            .unwrap();
+        let toml = fs::read_to_string(PathBuf::from(home).join("config.toml")).unwrap();
+        assert!(toml.contains("http_headers"));
+        assert!(toml.contains("Bearer access-1"));
+        for (provider, key) in [
+            ("opencode", "OPENCODE_CONFIG_CONTENT"),
+            ("codearts", "OPENCODE_CONFIG_CONTENT"),
+            ("deveco", "DEVECO_CONFIG_CONTENT"),
+        ] {
+            let launch = prepare(provider, work.path(), Some(path)).unwrap();
+            let content = launch
+                .env
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value.clone())
+                .unwrap();
+            assert!(content.contains("Bearer access-1"), "{provider}");
+        }
+        let pi = prepare("pi", work.path(), Some(path)).unwrap();
+        let extension = pi
+            .args
+            .windows(2)
+            .find(|pair| pair[0] == "--extension")
+            .unwrap()[1]
+            .clone();
+        assert!(fs::read_to_string(extension)
+            .unwrap()
+            .contains("Bearer access-1"));
+    }
+
+    fn walk_auth(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut found = Vec::new();
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.file_name().and_then(|name| name.to_str()) == Some("mcp-auth.json") {
+                    found.push(path);
+                }
+            }
+        }
+        found.sort();
+        found
     }
 
     #[test]

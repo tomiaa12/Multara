@@ -36,6 +36,50 @@ pub fn sign_out(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) struct StoredGrant {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub client_id: String,
+    pub expires_in: Option<u64>,
+    pub token_type: String,
+}
+
+/// 已授权的会话。临近过期时先走和 `access_token` 相同的刷新，再把 client 和 refresh token 一起返回。
+pub(crate) fn stored_grant(name: &str) -> Option<StoredGrant> {
+    let access_token = access_token(name)?;
+    let stored = read_token(&token_path(name)?)?;
+    let text = |key: &str| {
+        stored
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let token_type = text("token_type");
+    Some(StoredGrant {
+        access_token,
+        refresh_token: text("refresh_token"),
+        client_id: text("client_id"),
+        expires_in: remaining_lifetime(&stored),
+        token_type: if token_type.is_empty() {
+            "Bearer".into()
+        } else {
+            token_type
+        },
+    })
+}
+
+fn remaining_lifetime(stored: &Value) -> Option<u64> {
+    let expires_in = stored.get("expires_in").and_then(Value::as_u64)?;
+    let obtained = stored
+        .get("obtained_at")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    let expiry = obtained.saturating_add(expires_in);
+    (expiry > now).then_some(expiry - now)
+}
+
 /// 读取已保存的 access token；快过期且有 refresh token 时先刷新再返回。
 /// 刷新串行进行：刷新令牌可能是一次性轮换的，并发刷新会让其中一方拿到 `invalid_grant`。
 pub fn access_token(name: &str) -> Option<String> {
@@ -405,7 +449,7 @@ fn write_token(
     Ok(())
 }
 
-fn token_path(name: &str) -> Option<PathBuf> {
+pub(crate) fn token_path(name: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     let digest = Sha256::digest(name.as_bytes());
     let file = digest

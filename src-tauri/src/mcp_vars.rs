@@ -115,21 +115,15 @@ pub fn prepare(server: &str, entry: &Value) -> Prepared {
                 }
             }
         }
+        // 远程 MCP：Multara 里已有授权会话时，用这份 token 覆盖 Authorization。
+        // Claude、Codex、Copilot、OpenCode、Pi 等都读这次准备好的配置，不读用户自己的 mcp 文件。
         let remote = object
             .get("url")
             .and_then(Value::as_str)
             .is_some_and(|url| !url.is_empty());
-        if remote && !has_authorization(object.get("headers")) {
-            if let Some(token) = crate::mcp_oauth::access_token(server) {
-                let headers = object
-                    .entry("headers")
-                    .or_insert_with(|| Value::Object(Map::new()));
-                if let Some(headers) = headers.as_object_mut() {
-                    headers.insert(
-                        "Authorization".into(),
-                        Value::String(format!("Bearer {token}")),
-                    );
-                }
+        if remote {
+            if let Some(grant) = crate::mcp_oauth::stored_grant(server) {
+                apply_bearer(object, &grant.access_token);
             }
         }
     }
@@ -139,12 +133,25 @@ pub fn prepare(server: &str, entry: &Value) -> Prepared {
     }
 }
 
-fn has_authorization(headers: Option<&Value>) -> bool {
-    headers.and_then(Value::as_object).is_some_and(|object| {
-        object
-            .keys()
-            .any(|key| key.eq_ignore_ascii_case("authorization"))
-    })
+fn apply_bearer(object: &mut Map<String, Value>, token: &str) {
+    let headers = object
+        .entry("headers")
+        .or_insert_with(|| Value::Object(Map::new()));
+    let Some(headers) = headers.as_object_mut() else {
+        return;
+    };
+    let stale: Vec<String> = headers
+        .keys()
+        .filter(|key| key.eq_ignore_ascii_case("authorization"))
+        .cloned()
+        .collect();
+    for key in stale {
+        headers.remove(&key);
+    }
+    headers.insert(
+        "Authorization".into(),
+        Value::String(format!("Bearer {token}")),
+    );
 }
 
 fn read_env_file(path: &str) -> Vec<(String, String)> {
