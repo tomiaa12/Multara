@@ -399,7 +399,7 @@ function createSession(
     decoder = current;
   };
 
-  // 安卓 Annex-B 只认编码串。配置是异步的，读到 SPS 的这一帧丢掉，配好后再要一张关键帧。
+  // 安卓 Annex-B 只认编码串。description 要 avcC，塞裸 SPS 时 WebKit 会解码失败。
   const configureCodec = async (codec: string, epoch: number, isCurrent: () => boolean) => {
     const config: VideoDecoderConfig = { codec, optimizeForLatency: true };
     const support = await VideoDecoder.isConfigSupported(config).catch(() => ({ supported: false }));
@@ -516,16 +516,20 @@ function createSession(
         configuring = true;
         const epoch = decoderEpoch;
         const isCurrent = () => !stopped && socket === ws;
-        void configureCodec(avcCodecString(scanned.sps), epoch, isCurrent).then((configured) => {
+        const codec = avcCodecString(scanned.sps);
+        // 连上时服务端已经发过一张带 SPS 的关键帧。配解码器是异步的，配好后直接解这张。
+        // 再要一张会被 500ms 冷却合并掉，下一次自然关键帧可能要几分钟，15 秒就会判没画面。
+        const accessUnit = packet.data.slice();
+        void configureCodec(codec, epoch, isCurrent).then((configured) => {
           if (!isCurrent() || epoch !== decoderEpoch) return;
           configuring = false;
           awaitingKeyframe = true;
-          if (configured) requestKeyframe();
+          if (configured) decode(true, accessUnit);
         });
         return;
       }
       if (!decoder || decoder.state !== "configured") {
-        if (!key) requestKeyframe();
+        if (!key && !configuring) requestKeyframe();
         return;
       }
       decode(key, packet.data);
