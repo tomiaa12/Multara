@@ -139,12 +139,16 @@ pub fn run_inherit(
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
         .spawn()
-        .map_err(|error| tr!("启动 {program} 失败：{error}", program = program, error = error))?;
+        .map_err(|error| {
+            tr!(
+                "启动 {program} 失败：{error}",
+                program = program,
+                error = error
+            )
+        })?;
     let pid = child.id();
     track(ext_id, pid);
-    let status = child
-        .wait()
-        .map_err(|error| error.to_string());
+    let status = child.wait().map_err(|error| error.to_string());
     untrack(ext_id, pid);
     Ok(status?.code().unwrap_or(1))
 }
@@ -165,7 +169,13 @@ pub fn run_handler(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| tr!("启动 {program} 失败：{error}", program = program, error = error))?;
+        .map_err(|error| {
+            tr!(
+                "启动 {program} 失败：{error}",
+                program = program,
+                error = error
+            )
+        })?;
     let pid = child.id();
     track(ext_id, pid);
     if let Some(mut stdin) = child.stdin.take() {
@@ -173,10 +183,7 @@ pub fn run_handler(
     }
     let started = Instant::now();
     let status = loop {
-        if let Some(status) = child
-            .try_wait()
-            .map_err(|error| error.to_string())?
-        {
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
             break status;
         }
         if started.elapsed() > timeout {
@@ -246,7 +253,11 @@ pub fn secret_get(ext_id: &str, name: &str) -> Result<String, String> {
 }
 
 /// 把清单里的 `${setting:key}` 换成当前值。`${secret:}` 不放进环境变量。
-pub fn resolve_env_value(db: &rusqlite::Connection, loaded: &super::Loaded, raw: &str) -> Result<String, String> {
+pub fn resolve_env_value(
+    db: &rusqlite::Connection,
+    loaded: &super::Loaded,
+    raw: &str,
+) -> Result<String, String> {
     if let Some(key) = raw
         .strip_prefix("${setting:")
         .and_then(|rest| rest.strip_suffix('}'))

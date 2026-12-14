@@ -21,26 +21,33 @@ pub fn templates() -> &'static [&'static str] {
 
 pub fn scaffold(dir: &Path, id: &str, template: &str, title: &str) -> Result<(), String> {
     if !TEMPLATES.contains(&template) {
-        return Err(tr!(
-            "模板应为 {list}",
-            list = TEMPLATES.join("、")
-        ));
+        return Err(tr!("模板应为 {list}", list = TEMPLATES.join("、")));
     }
     if !super::manifest::valid_id(id) {
         return Err(tr!("id 应为 publisher.name，只含小写字母、数字、- 和 ."));
     }
-    if dir.exists() && dir.read_dir().map(|mut entries| entries.next().is_some()).unwrap_or(true) {
+    if dir.exists()
+        && dir
+            .read_dir()
+            .map(|mut entries| entries.next().is_some())
+            .unwrap_or(true)
+    {
         return Err(tr!("目录不是空的：{path}", path = dir.display()));
     }
     fs::create_dir_all(dir).map_err(|error| error.to_string())?;
-    let name = if title.is_empty() { id.to_string() } else { title.to_string() };
+    let name = if title.is_empty() {
+        id.to_string()
+    } else {
+        title.to_string()
+    };
     let prefix = id.rsplit('.').next().unwrap_or(id);
     let mut contributes = serde_json::Map::new();
     let mut permissions = vec!["process".to_string()];
     match template {
         "view" => {
             fs::create_dir_all(dir.join("ui")).map_err(|error| error.to_string())?;
-            fs::write(dir.join("ui/panel.html"), view_html(&name)).map_err(|error| error.to_string())?;
+            fs::write(dir.join("ui/panel.html"), view_html(&name))
+                .map_err(|error| error.to_string())?;
             contributes.insert(
                 "views".into(),
                 serde_json::json!([{ "id": "main", "title": name, "location": "workbench.tab", "entry": "ui/panel.html", "remote": true }]),
@@ -49,7 +56,8 @@ pub fn scaffold(dir: &Path, id: &str, template: &str, title: &str) -> Result<(),
         }
         "renderer" => {
             fs::create_dir_all(dir.join("ui")).map_err(|error| error.to_string())?;
-            fs::write(dir.join("ui/card.html"), view_html(&name)).map_err(|error| error.to_string())?;
+            fs::write(dir.join("ui/card.html"), view_html(&name))
+                .map_err(|error| error.to_string())?;
             contributes.insert(
                 "chatRenderers".into(),
                 serde_json::json!([{ "fence": prefix, "entry": "ui/card.html", "remote": true }]),
@@ -68,16 +76,22 @@ pub fn scaffold(dir: &Path, id: &str, template: &str, title: &str) -> Result<(),
             );
         }
         "hook" => {
-            fs::write(dir.join("hook.mjs"), "#!/usr/bin/env node\nconsole.log('{}');\n")
-                .map_err(|error| error.to_string())?;
+            fs::write(
+                dir.join("hook.mjs"),
+                "#!/usr/bin/env node\nconsole.log('{}');\n",
+            )
+            .map_err(|error| error.to_string())?;
             contributes.insert(
                 "hooks".into(),
                 serde_json::json!([{ "on": "run.finished", "handler": "hook.mjs" }]),
             );
         }
         "command" => {
-            fs::write(dir.join("command.mjs"), "#!/usr/bin/env node\nconsole.log('{}');\n")
-                .map_err(|error| error.to_string())?;
+            fs::write(
+                dir.join("command.mjs"),
+                "#!/usr/bin/env node\nconsole.log('{}');\n",
+            )
+            .map_err(|error| error.to_string())?;
             contributes.insert(
                 "commands".into(),
                 serde_json::json!([{ "id": format!("{prefix}.run"), "title": name, "slash": format!("/{prefix}"), "handler": "command.mjs", "menus": ["commandPalette"] }]),
@@ -96,8 +110,11 @@ pub fn scaffold(dir: &Path, id: &str, template: &str, title: &str) -> Result<(),
                 .unwrap_or_default(),
             )
             .map_err(|error| error.to_string())?;
-            fs::write(dir.join("skills/demo/SKILL.md"), format!("# {name}\n\n说明写在这里。\n"))
-                .map_err(|error| error.to_string())?;
+            fs::write(
+                dir.join("skills/demo/SKILL.md"),
+                format!("# {name}\n\n说明写在这里。\n"),
+            )
+            .map_err(|error| error.to_string())?;
             contributes.insert("agents".into(), serde_json::json!(["agents/bot.json"]));
             contributes.insert("skills".into(), serde_json::json!(["skills/demo"]));
             permissions.clear();
@@ -113,7 +130,10 @@ pub fn scaffold(dir: &Path, id: &str, template: &str, title: &str) -> Result<(),
                 .unwrap_or_default(),
             )
             .map_err(|error| error.to_string())?;
-            contributes.insert("workflowNodes".into(), serde_json::json!(["workflows/node.json"]));
+            contributes.insert(
+                "workflowNodes".into(),
+                serde_json::json!(["workflows/node.json"]),
+            );
             permissions.clear();
         }
         "runtime" => {

@@ -716,19 +716,19 @@ fn git_status_for_workspaces(
         for _ in 0..width {
             let tx = tx.clone();
             let pending = &pending;
-            scope.spawn(move || {
-                loop {
-                    let next = pending.lock().ok().and_then(|mut guard| guard.next());
-                    let Some((index, workspace)) = next else { break };
-                    let status = git_manager::status(
-                        &workspace.id,
-                        &workspace.name,
-                        &workspace.work_path,
-                        git_command,
-                    );
-                    if tx.send((index, status)).is_err() {
-                        break;
-                    }
+            scope.spawn(move || loop {
+                let next = pending.lock().ok().and_then(|mut guard| guard.next());
+                let Some((index, workspace)) = next else {
+                    break;
+                };
+                let status = git_manager::status(
+                    &workspace.id,
+                    &workspace.name,
+                    &workspace.work_path,
+                    git_command,
+                );
+                if tx.send((index, status)).is_err() {
+                    break;
                 }
             });
         }

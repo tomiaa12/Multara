@@ -5,7 +5,9 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-pub const KINDS: &[&str] = &["agent", "skill", "mcp", "setting", "view", "command", "hook"];
+pub const KINDS: &[&str] = &[
+    "agent", "skill", "mcp", "setting", "view", "command", "hook",
+];
 
 /// 每种贡献物允许覆盖的字段
 fn allowed(kind: &str) -> &'static [&'static str] {
@@ -106,7 +108,13 @@ pub fn get(db: &Connection, ext_id: &str, kind: &str, item_id: &str) -> Value {
 }
 
 /// 合并写入：新 patch 的字段覆盖旧字段，值为 null 表示删掉该字段
-pub fn set(db: &Connection, ext_id: &str, kind: &str, item_id: &str, patch: &Value) -> Result<Value, String> {
+pub fn set(
+    db: &Connection,
+    ext_id: &str,
+    kind: &str,
+    item_id: &str,
+    patch: &Value,
+) -> Result<Value, String> {
     let patch = sanitize(kind, patch)?;
     let mut merged = get(db, ext_id, kind, item_id)
         .as_object()
@@ -209,7 +217,14 @@ mod tests {
     #[test]
     fn set_merges_and_null_removes() {
         let db = db();
-        set(&db, "a.b", "agent", "bot", &json!({ "name": "A", "model": "m" })).unwrap();
+        set(
+            &db,
+            "a.b",
+            "agent",
+            "bot",
+            &json!({ "name": "A", "model": "m" }),
+        )
+        .unwrap();
         let merged = set(&db, "a.b", "agent", "bot", &json!({ "model": null })).unwrap();
         assert_eq!(merged, json!({ "name": "A" }));
         set(&db, "a.b", "agent", "bot", &json!({ "name": null })).unwrap();
@@ -231,6 +246,9 @@ mod tests {
     fn apply_merges_env() {
         let base = json!({ "command": "node", "env": { "A": "1", "B": "2" } });
         let out = apply(&base, &json!({ "env": { "B": "3" } }));
-        assert_eq!(out, json!({ "command": "node", "env": { "A": "1", "B": "3" } }));
+        assert_eq!(
+            out,
+            json!({ "command": "node", "env": { "A": "1", "B": "3" } })
+        );
     }
 }

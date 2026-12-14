@@ -110,10 +110,16 @@ fn files() -> Vec<(String, String)> {
         ("squads/demo.json".into(), pretty(&squad_json())),
         ("skills/example/SKILL.md".into(), skill_md()),
         ("workflows/node.json".into(), pretty(&workflow_node_json())),
-        ("workflows/template.json".into(), pretty(&workflow_template_json())),
+        (
+            "workflows/template.json".into(),
+            pretty(&workflow_template_json()),
+        ),
         ("themes/example.json".into(), pretty(&theme_json())),
         ("locales/zh-CN.json".into(), pretty(&locale_json())),
-        ("ui/card.html".into(), page("示例卡片", "chatRenderers / example-card")),
+        (
+            "ui/card.html".into(),
+            page("示例卡片", "chatRenderers / example-card"),
+        ),
     ];
     for location in VIEW_LOCATIONS {
         files.push((
@@ -309,7 +315,10 @@ mod tests {
             .map(|view| view.location.clone())
             .collect();
         for location in VIEW_LOCATIONS {
-            assert!(view_locations.iter().any(|item| item == location), "{location}");
+            assert!(
+                view_locations.iter().any(|item| item == location),
+                "{location}"
+            );
         }
         let menus: Vec<_> = manifest
             .contributes
@@ -320,7 +329,12 @@ mod tests {
         for menu in MENU_LOCATIONS {
             assert!(menus.iter().any(|item| item == menu), "{menu}");
         }
-        let hooks: Vec<_> = manifest.contributes.hooks.iter().map(|hook| hook.on.clone()).collect();
+        let hooks: Vec<_> = manifest
+            .contributes
+            .hooks
+            .iter()
+            .map(|hook| hook.on.clone())
+            .collect();
         for event in HOOK_EVENTS {
             assert!(hooks.iter().any(|item| item == event), "{event}");
         }
@@ -344,7 +358,10 @@ mod tests {
         assert_eq!(manifest.contributes.workflow_templates.len(), 1);
         assert_eq!(manifest.contributes.automation_triggers.len(), 1);
         assert!(manifest.contributes.locales.is_some());
-        assert!(manifest.contributes.settings.contains_key("example.enabled"));
+        assert!(manifest
+            .contributes
+            .settings
+            .contains_key("example.enabled"));
 
         super::super::install::uninstall(&db, ID).unwrap();
         ensure(&db).unwrap();

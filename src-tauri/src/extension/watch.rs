@@ -21,22 +21,24 @@ pub fn watch(dir: &Path) {
         return;
     }
     let mut last = Instant::now() - Duration::from_secs(2);
-    let Ok(mut watcher) = notify::recommended_watcher(move |result: Result<notify::Event, notify::Error>| {
-        let Ok(event) = result else {
-            return;
-        };
-        if !matches!(
-            event.kind,
-            EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
-        ) {
-            return;
-        }
-        if last.elapsed() < Duration::from_millis(200) {
-            return;
-        }
-        last = Instant::now();
-        super::invalidate();
-    }) else {
+    let Ok(mut watcher) =
+        notify::recommended_watcher(move |result: Result<notify::Event, notify::Error>| {
+            let Ok(event) = result else {
+                return;
+            };
+            if !matches!(
+                event.kind,
+                EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
+            ) {
+                return;
+            }
+            if last.elapsed() < Duration::from_millis(200) {
+                return;
+            }
+            last = Instant::now();
+            super::invalidate();
+        })
+    else {
         return;
     };
     if watcher.watch(&dir, RecursiveMode::Recursive).is_err() {

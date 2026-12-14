@@ -10,8 +10,8 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::{manifest, store, Loaded};
 use super::store::State;
+use super::{manifest, store, Loaded};
 
 const MAX_ARCHIVE_BYTES: u64 = 80 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
@@ -75,7 +75,11 @@ fn github_web(url: &url::Url) -> Option<Source> {
         Some("tree" | "releases" | "archive") => parts.next().map(str::to_string),
         _ => None,
     };
-    Some(Source::Github { owner, repo, git_ref })
+    Some(Source::Github {
+        owner,
+        repo,
+        git_ref,
+    })
 }
 
 fn staging_root() -> Result<PathBuf, String> {
@@ -174,11 +178,20 @@ fn materialize(source: &Source, dest: &Path) -> Result<Fetched, String> {
                 pinned: true,
             })
         }
-        Source::Github { owner, repo, git_ref } => fetch_github(owner, repo, git_ref.as_deref(), dest),
+        Source::Github {
+            owner,
+            repo,
+            git_ref,
+        } => fetch_github(owner, repo, git_ref.as_deref(), dest),
     }
 }
 
-fn fetch_github(owner: &str, repo: &str, git_ref: Option<&str>, dest: &Path) -> Result<Fetched, String> {
+fn fetch_github(
+    owner: &str,
+    repo: &str,
+    git_ref: Option<&str>,
+    dest: &Path,
+) -> Result<Fetched, String> {
     let token = github_token();
     if let Some(git_ref) = git_ref {
         if let Some(asset) = release_asset(owner, repo, git_ref, token.as_deref()) {
@@ -192,7 +205,8 @@ fn fetch_github(owner: &str, repo: &str, git_ref: Option<&str>, dest: &Path) -> 
                 pinned: true,
             });
         }
-        let archive = format!("https://github.com/{owner}/{repo}/archive/refs/tags/{git_ref}.tar.gz");
+        let archive =
+            format!("https://github.com/{owner}/{repo}/archive/refs/tags/{git_ref}.tar.gz");
         let file = dest.join("download.tgz");
         if download(&archive, &file, token.as_deref()).is_ok() {
             unpack(&file, &dest.join("pkg"))?;
@@ -232,10 +246,7 @@ fn github_token() -> Option<String> {
 }
 
 fn github_headers(token: Option<&str>) -> Vec<(String, String)> {
-    let mut headers = vec![(
-        "Accept".into(),
-        "application/vnd.github+json".into(),
-    )];
+    let mut headers = vec![("Accept".into(), "application/vnd.github+json".into())];
     if let Some(token) = token {
         headers.push(("Authorization".into(), format!("Bearer {token}")));
     }
@@ -243,7 +254,8 @@ fn github_headers(token: Option<&str>) -> Vec<(String, String)> {
 }
 
 fn github_json(url: &str, token: Option<&str>) -> Option<Value> {
-    let response = crate::http_client::request("GET", url, &github_headers(token), None, 30).ok()?;
+    let response =
+        crate::http_client::request("GET", url, &github_headers(token), None, 30).ok()?;
     if response.status >= 400 {
         return None;
     }
@@ -251,10 +263,13 @@ fn github_json(url: &str, token: Option<&str>) -> Option<Value> {
 }
 
 fn default_branch(owner: &str, repo: &str, token: Option<&str>) -> Option<String> {
-    github_json(&format!("https://api.github.com/repos/{owner}/{repo}"), token)?
-        .get("default_branch")?
-        .as_str()
-        .map(str::to_string)
+    github_json(
+        &format!("https://api.github.com/repos/{owner}/{repo}"),
+        token,
+    )?
+    .get("default_branch")?
+    .as_str()
+    .map(str::to_string)
 }
 
 fn github_commit(owner: &str, repo: &str, git_ref: &str, token: Option<&str>) -> Option<String> {
@@ -276,7 +291,10 @@ fn release_asset(owner: &str, repo: &str, git_ref: &str, token: Option<&str>) ->
     assets.iter().find_map(|asset| {
         let name = asset.get("name")?.as_str()?;
         if name.ends_with(".multara-ext.zip") || name.ends_with(".zip") || name.ends_with(".tgz") {
-            asset.get("browser_download_url")?.as_str().map(str::to_string)
+            asset
+                .get("browser_download_url")?
+                .as_str()
+                .map(str::to_string)
         } else {
             None
         }
@@ -305,7 +323,9 @@ fn download(url: &str, dest: &Path, token: Option<&str>) -> Result<(), String> {
         "--output",
     ]);
     command.arg(dest);
-    command.arg("-H").arg(format!("@{}", header_file.path().display()));
+    command
+        .arg("-H")
+        .arg(format!("@{}", header_file.path().display()));
     command.arg(url);
     command.stdout(Stdio::null());
     let status = command
@@ -381,7 +401,8 @@ fn safe_relative(value: &Path) -> Result<PathBuf, String> {
 
 fn unpack_zip(archive: &Path, dest: &Path) -> Result<(), String> {
     let file = fs::File::open(archive).map_err(|error| error.to_string())?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|error| tr!("不是合法的 zip：{error}", error = error))?;
+    let mut zip = zip::ZipArchive::new(file)
+        .map_err(|error| tr!("不是合法的 zip：{error}", error = error))?;
     if zip.len() > MAX_FILES {
         return Err(tr!("文件数量超过上限"));
     }
@@ -503,7 +524,8 @@ fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) -> R
 
 fn staged_meta(staging_id: &str) -> Result<(PathBuf, Value), String> {
     let dir = staging_root()?.join(staging_id);
-    let text = fs::read_to_string(dir.join(".meta.json")).map_err(|_| tr!("安装暂存已失效，请重新选择来源"))?;
+    let text = fs::read_to_string(dir.join(".meta.json"))
+        .map_err(|_| tr!("安装暂存已失效，请重新选择来源"))?;
     let meta: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
     let root = meta
         .get("root")
@@ -529,14 +551,23 @@ pub fn commit(db: &Connection, staging_id: &str) -> Result<Loaded, String> {
     fs::create_dir_all(&installed).map_err(|error| error.to_string())?;
     let final_dir = installed.join(format!("{}@{}", manifest.id, manifest.version));
     if final_dir.exists() {
-        let backup = installed.join(format!(".old-{}-{}", manifest.id, uuid::Uuid::new_v4().simple()));
+        let backup = installed.join(format!(
+            ".old-{}-{}",
+            manifest.id,
+            uuid::Uuid::new_v4().simple()
+        ));
         fs::rename(&final_dir, &backup).map_err(|error| error.to_string())?;
     }
     copy_tree(&root, &final_dir)?;
     let previous = store::get(db, &manifest.id)?.filter(|row| row.state == State::Installed);
-    let mut row = previous
-        .clone()
-        .unwrap_or_else(|| store::new_row(&manifest.id, &manifest.version, State::Installed, &final_dir.to_string_lossy()));
+    let mut row = previous.clone().unwrap_or_else(|| {
+        store::new_row(
+            &manifest.id,
+            &manifest.version,
+            State::Installed,
+            &final_dir.to_string_lossy(),
+        )
+    });
     if let Some(previous) = &previous {
         if previous.dir != final_dir.to_string_lossy() {
             row.previous_dir = Some(previous.dir.clone());
@@ -546,10 +577,19 @@ pub fn commit(db: &Connection, staging_id: &str) -> Result<Loaded, String> {
     row.version = manifest.version.clone();
     row.state = State::Installed;
     row.dir = final_dir.to_string_lossy().to_string();
-    row.source_url = meta.get("sourceUrl").and_then(Value::as_str).map(str::to_string);
+    row.source_url = meta
+        .get("sourceUrl")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     row.r#ref = meta.get("ref").and_then(Value::as_str).map(str::to_string);
-    row.resolved_commit = meta.get("resolvedCommit").and_then(Value::as_str).map(str::to_string);
-    row.sha256 = meta.get("sha256").and_then(Value::as_str).map(str::to_string);
+    row.resolved_commit = meta
+        .get("resolvedCommit")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    row.sha256 = meta
+        .get("sha256")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     row.pinned = meta.get("pinned").and_then(Value::as_bool).unwrap_or(true);
     row.granted_permissions = manifest.permissions.clone();
     row.enabled = true;
@@ -632,7 +672,11 @@ mod tests {
     fn parses_github_and_local() {
         let github = parse_source("github:acme/widgets@v1").unwrap();
         match github {
-            Source::Github { owner, repo, git_ref } => {
+            Source::Github {
+                owner,
+                repo,
+                git_ref,
+            } => {
                 assert_eq!(owner, "acme");
                 assert_eq!(repo, "widgets");
                 assert_eq!(git_ref.as_deref(), Some("v1"));

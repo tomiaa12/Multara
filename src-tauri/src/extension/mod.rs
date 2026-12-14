@@ -66,7 +66,11 @@ pub fn assert_writable(path: &Path) -> Result<(), String> {
         .canonicalize()
         .or_else(|_| {
             path.parent()
-                .map(|parent| parent.canonicalize().map(|p| p.join(path.file_name().unwrap_or_default())))
+                .map(|parent| {
+                    parent
+                        .canonicalize()
+                        .map(|p| p.join(path.file_name().unwrap_or_default()))
+                })
                 .unwrap_or_else(|| Ok(path.to_path_buf()))
         })
         .unwrap_or_else(|_| path.to_path_buf());
@@ -116,7 +120,10 @@ impl Loaded {
     }
 
     pub fn granted(&self, permission: &str) -> bool {
-        self.row.granted_permissions.iter().any(|value| value == permission)
+        self.row
+            .granted_permissions
+            .iter()
+            .any(|value| value == permission)
             || (permission.starts_with("net:")
                 && self
                     .row
@@ -269,15 +276,27 @@ pub fn contribution_items(dir: &Path, manifest: &Manifest) -> Vec<(String, Strin
         out.push(("mcp".into(), name.clone(), name.clone()));
     }
     for runtime in &c.runtimes {
-        let label = if runtime.name.is_empty() { runtime.id.clone() } else { runtime.name.clone() };
+        let label = if runtime.name.is_empty() {
+            runtime.id.clone()
+        } else {
+            runtime.name.clone()
+        };
         out.push(("runtime".into(), runtime.id.clone(), label));
     }
     for view in &c.views {
-        let label = if view.title.is_empty() { view.id.clone() } else { view.title.clone() };
+        let label = if view.title.is_empty() {
+            view.id.clone()
+        } else {
+            view.title.clone()
+        };
         out.push(("view".into(), view.id.clone(), label));
     }
     for renderer in &c.chat_renderers {
-        out.push(("renderer".into(), renderer.fence.clone(), renderer.fence.clone()));
+        out.push((
+            "renderer".into(),
+            renderer.fence.clone(),
+            renderer.fence.clone(),
+        ));
     }
     for command in &c.commands {
         out.push(("command".into(), command.id.clone(), command.title.clone()));
@@ -286,18 +305,30 @@ pub fn contribution_items(dir: &Path, manifest: &Manifest) -> Vec<(String, Strin
         out.push(("context".into(), item.id.clone(), item.title.clone()));
     }
     for (index, hook) in c.hooks.iter().enumerate() {
-        out.push(("hook".into(), format!("{}#{index}", hook.on), hook.on.clone()));
+        out.push((
+            "hook".into(),
+            format!("{}#{index}", hook.on),
+            hook.on.clone(),
+        ));
     }
     for path in &c.workflow_nodes {
         if let Some(node) = read_json(dir, path) {
             let id = agent_item_id(path, &node);
-            out.push(("workflowNode".into(), id.clone(), node["title"].as_str().unwrap_or(&id).to_string()));
+            out.push((
+                "workflowNode".into(),
+                id.clone(),
+                node["title"].as_str().unwrap_or(&id).to_string(),
+            ));
         }
     }
     for path in &c.workflow_templates {
         if let Some(template) = read_json(dir, path) {
             let id = agent_item_id(path, &template);
-            out.push(("workflowTemplate".into(), id.clone(), template["name"].as_str().unwrap_or(&id).to_string()));
+            out.push((
+                "workflowTemplate".into(),
+                id.clone(),
+                template["name"].as_str().unwrap_or(&id).to_string(),
+            ));
         }
     }
     for item in &c.automation_triggers {
@@ -312,7 +343,11 @@ pub fn contribution_items(dir: &Path, manifest: &Manifest) -> Vec<(String, Strin
     for path in &c.themes {
         if let Some(theme) = read_json(dir, path) {
             let id = agent_item_id(path, &theme);
-            out.push(("theme".into(), id.clone(), theme["name"].as_str().unwrap_or(&id).to_string()));
+            out.push((
+                "theme".into(),
+                id.clone(),
+                theme["name"].as_str().unwrap_or(&id).to_string(),
+            ));
         }
     }
     out
@@ -320,15 +355,12 @@ pub fn contribution_items(dir: &Path, manifest: &Manifest) -> Vec<(String, Strin
 
 /// JSON 贡献文件的 id：文件里写了 `id` 就用它，否则取文件名
 pub fn agent_item_id(path: &str, value: &Value) -> String {
-    value["id"]
-        .as_str()
-        .map(str::to_string)
-        .unwrap_or_else(|| {
-            Path::new(path)
-                .file_stem()
-                .map(|stem| stem.to_string_lossy().to_string())
-                .unwrap_or_else(|| path.to_string())
-        })
+    value["id"].as_str().map(str::to_string).unwrap_or_else(|| {
+        Path::new(path)
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.to_string())
+    })
 }
 
 pub fn read_json(dir: &Path, relative: &str) -> Option<Value> {
@@ -381,7 +413,13 @@ pub fn set_enabled(db: &Connection, id: &str, enabled: bool) -> Result<(), Strin
     Ok(())
 }
 
-pub fn set_item_enabled(db: &Connection, id: &str, kind: &str, item: &str, enabled: bool) -> Result<(), String> {
+pub fn set_item_enabled(
+    db: &Connection,
+    id: &str,
+    kind: &str,
+    item: &str,
+    enabled: bool,
+) -> Result<(), String> {
     find(db, id)?;
     store::set_item_disabled(db, id, &format!("{kind}:{item}"), !enabled)?;
     after_change(db);
@@ -428,7 +466,12 @@ pub fn register_dev(db: &Connection, dir: &Path, state: State) -> Result<Loaded,
         }
     }
     let mut row = store::get(db, &manifest.id)?.unwrap_or_else(|| {
-        store::new_row(&manifest.id, &manifest.version, state, &dir.to_string_lossy())
+        store::new_row(
+            &manifest.id,
+            &manifest.version,
+            state,
+            &dir.to_string_lossy(),
+        )
     });
     row.version = manifest.version.clone();
     row.dir = dir.to_string_lossy().to_string();
@@ -481,12 +524,12 @@ pub fn contributed_agents(db: &Connection) -> Vec<crate::models::Agent> {
                 avatar: merged["avatar"].as_str().unwrap_or("").to_string(),
                 description: format!("来自扩展 {}", loaded.row.id),
                 instructions,
-                runtime_id: merged["runtimeId"]
-                    .as_str()
-                    .unwrap_or("cursor")
-                    .to_string(),
+                runtime_id: merged["runtimeId"].as_str().unwrap_or("cursor").to_string(),
                 model: merged["model"].as_str().unwrap_or("").to_string(),
-                max_concurrent_tasks: merged["maxConcurrentTasks"].as_u64().unwrap_or(1).clamp(1, 6) as u8,
+                max_concurrent_tasks: merged["maxConcurrentTasks"]
+                    .as_u64()
+                    .unwrap_or(1)
+                    .clamp(1, 6) as u8,
                 skill_ids: Vec::new(),
                 mcp_ids: Vec::new(),
                 system_key: None,
@@ -540,7 +583,9 @@ pub fn contributed_resources(db: &Connection) -> Vec<crate::models::GlobalResour
                 source_label: format!("扩展 {}", loaded.row.id),
                 name: name.clone(),
                 description,
-                source_path: dir.map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default(),
+                source_path: dir
+                    .map(|dir| dir.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
                 enabled: true,
                 updated_at: String::new(),
                 transport: String::new(),
@@ -579,7 +624,11 @@ pub fn contributed_resources(db: &Connection) -> Vec<crate::models::GlobalResour
                 source_path: loaded.row.dir.clone(),
                 enabled: true,
                 updated_at: String::new(),
-                transport: if server.get("url").is_some() { "http".into() } else { "stdio".into() },
+                transport: if server.get("url").is_some() {
+                    "http".into()
+                } else {
+                    "stdio".into()
+                },
                 summary: format!("{program} {}", args.join(" ")),
                 needs_auth: false,
                 config_status: "ready".into(),
@@ -598,7 +647,11 @@ pub fn mcp_launch_entry(db: &Connection, ext_id: &str, name: &str) -> Result<Val
     }))
 }
 
-fn env_pairs(db: &Connection, loaded: &Loaded, value: &Value) -> Result<Vec<(String, String)>, String> {
+fn env_pairs(
+    db: &Connection,
+    loaded: &Loaded,
+    value: &Value,
+) -> Result<Vec<(String, String)>, String> {
     let mut pairs = Vec::new();
     let Some(env) = value.get("env").and_then(Value::as_object) else {
         return Ok(pairs);
@@ -639,7 +692,13 @@ pub fn launch(db: &Connection, kind: &str, id: &str, name: &str) -> Result<i32, 
             .to_string();
         let args = merged["args"]
             .as_array()
-            .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
             .unwrap_or_default();
         (command, args, env_pairs(db, &loaded, &merged)?)
     } else {

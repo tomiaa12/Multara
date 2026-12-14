@@ -35,7 +35,12 @@ fn strip_secrets(value: &Value) -> Value {
     }
 }
 
-pub fn export_zip(db: &Connection, id: &str, dest: &Path, with_overrides: bool) -> Result<PathBuf, String> {
+pub fn export_zip(
+    db: &Connection,
+    id: &str,
+    dest: &Path,
+    with_overrides: bool,
+) -> Result<PathBuf, String> {
     let loaded = super::find(db, id)?;
     if dest.exists() {
         return Err(tr!("目标已存在：{path}", path = dest.display()));
@@ -60,8 +65,13 @@ pub fn export_zip(db: &Connection, id: &str, dest: &Path, with_overrides: bool) 
             .collect::<Vec<_>>();
         zip.start_file("overrides.json", options)
             .map_err(|error| error.to_string())?;
-        io::Write::write_all(&mut zip, serde_json::to_string_pretty(&overrides).unwrap_or_default().as_bytes())
-            .map_err(|error| error.to_string())?;
+        io::Write::write_all(
+            &mut zip,
+            serde_json::to_string_pretty(&overrides)
+                .unwrap_or_default()
+                .as_bytes(),
+        )
+        .map_err(|error| error.to_string())?;
     }
     zip.finish().map_err(|error| error.to_string())?;
     Ok(dest.to_path_buf())
@@ -153,7 +163,12 @@ pub fn import_bundle(db: &Connection, manifest_path: &Path) -> Result<Value, Str
     let dir = manifest_path.parent().unwrap_or(Path::new("."));
     let mut done = Vec::new();
     let mut failed = Vec::new();
-    for item in bundle.get("extensions").and_then(Value::as_array).into_iter().flatten() {
+    for item in bundle
+        .get("extensions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         let id = item.get("id").and_then(Value::as_str).unwrap_or("");
         let source = item
             .get("sourceUrl")
@@ -175,7 +190,10 @@ pub fn import_bundle(db: &Connection, manifest_path: &Path) -> Result<Value, Str
                 continue;
             }
         };
-        if staged["problems"].as_array().is_some_and(|items| !items.is_empty()) {
+        if staged["problems"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+        {
             failed.push(json!({ "id": id, "error": staged["problems"] }));
             continue;
         }

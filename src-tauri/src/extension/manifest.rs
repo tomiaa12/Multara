@@ -250,10 +250,15 @@ pub struct Problem {
 
 pub fn read(dir: &Path) -> Result<Manifest, String> {
     let path = dir.join(MANIFEST_FILE);
-    let text = std::fs::read_to_string(&path)
-        .map_err(|_| tr!("找不到 {file}", file = MANIFEST_FILE))?;
-    serde_json::from_str(&text)
-        .map_err(|error| tr!("{file} 格式错误：{error}", file = MANIFEST_FILE, error = error))
+    let text =
+        std::fs::read_to_string(&path).map_err(|_| tr!("找不到 {file}", file = MANIFEST_FILE))?;
+    serde_json::from_str(&text).map_err(|error| {
+        tr!(
+            "{file} 格式错误：{error}",
+            file = MANIFEST_FILE,
+            error = error
+        )
+    })
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -320,12 +325,18 @@ pub fn validate(manifest: &Manifest, dir: &Path) -> Vec<Problem> {
         })
     };
     if !valid_id(&manifest.id) {
-        push("id", tr!("id 应为 publisher.name，只含小写字母、数字、- 和 ."));
+        push(
+            "id",
+            tr!("id 应为 publisher.name，只含小写字母、数字、- 和 ."),
+        );
     }
     if semver::Version::parse(&manifest.version).is_err() {
         push("version", tr!("version 不是合法的语义化版本"));
     }
-    if !engine_compatible(manifest.engines.multara.as_deref(), env!("CARGO_PKG_VERSION")) {
+    if !engine_compatible(
+        manifest.engines.multara.as_deref(),
+        env!("CARGO_PKG_VERSION"),
+    ) {
         push(
             "engines.multara",
             tr!(
@@ -347,7 +358,10 @@ pub fn validate(manifest: &Manifest, dir: &Path) -> Vec<Problem> {
     let c = &manifest.contributes;
     let file = |field: &str, value: &str, push: &mut dyn FnMut(&str, String)| {
         if relative_path(dir, value).is_none() {
-            push(field, tr!("路径 {path} 不存在或在扩展目录之外", path = value));
+            push(
+                field,
+                tr!("路径 {path} 不存在或在扩展目录之外", path = value),
+            );
         }
     };
     for (field, list) in [
@@ -368,7 +382,10 @@ pub fn validate(manifest: &Manifest, dir: &Path) -> Vec<Problem> {
     for skill in &c.skills {
         if let Some(path) = relative_path(dir, skill) {
             if !path.join("SKILL.md").is_file() {
-                push("contributes.skills", tr!("{path} 下没有 SKILL.md", path = skill));
+                push(
+                    "contributes.skills",
+                    tr!("{path} 下没有 SKILL.md", path = skill),
+                );
             }
         }
     }
@@ -387,7 +404,10 @@ pub fn validate(manifest: &Manifest, dir: &Path) -> Vec<Problem> {
     }
     for (name, server) in &c.mcp_servers {
         if !valid_item_id(name) {
-            push("contributes.mcpServers", tr!("MCP 名称 {name} 不合法", name = name));
+            push(
+                "contributes.mcpServers",
+                tr!("MCP 名称 {name} 不合法", name = name),
+            );
         }
         let has_command = server.get("command").and_then(Value::as_str).is_some();
         let has_url = server.get("url").and_then(Value::as_str).is_some();
@@ -400,23 +420,36 @@ pub fn validate(manifest: &Manifest, dir: &Path) -> Vec<Problem> {
     }
     for runtime in &c.runtimes {
         if !valid_item_id(&runtime.id) {
-            push("contributes.runtimes", tr!("运行时 id {id} 不合法", id = runtime.id));
+            push(
+                "contributes.runtimes",
+                tr!("运行时 id {id} 不合法", id = runtime.id),
+            );
         }
         if !RUNTIME_PROTOCOLS.contains(&runtime.protocol.as_str()) {
             push(
                 "contributes.runtimes",
-                tr!("运行时 {id} 的 protocol 只支持 acp / stream-json", id = runtime.id),
+                tr!(
+                    "运行时 {id} 的 protocol 只支持 acp / stream-json",
+                    id = runtime.id
+                ),
             );
         }
     }
     for view in &c.views {
         if !valid_item_id(&view.id) {
-            push("contributes.views", tr!("视图 id {id} 不合法", id = view.id));
+            push(
+                "contributes.views",
+                tr!("视图 id {id} 不合法", id = view.id),
+            );
         }
         if !VIEW_LOCATIONS.contains(&view.location.as_str()) {
             push(
                 "contributes.views",
-                tr!("视图 {id} 的 location {loc} 不存在", id = view.id, loc = view.location),
+                tr!(
+                    "视图 {id} 的 location {loc} 不存在",
+                    id = view.id,
+                    loc = view.location
+                ),
             );
         }
         file("contributes.views", &view.entry, &mut push);
@@ -436,7 +469,10 @@ pub fn validate(manifest: &Manifest, dir: &Path) -> Vec<Problem> {
     }
     for command in &c.commands {
         if !valid_item_id(&command.id) {
-            push("contributes.commands", tr!("命令 id {id} 不合法", id = command.id));
+            push(
+                "contributes.commands",
+                tr!("命令 id {id} 不合法", id = command.id),
+            );
         }
         if command.handler.is_none() && command.view.is_none() {
             push(
@@ -451,18 +487,28 @@ pub fn validate(manifest: &Manifest, dir: &Path) -> Vec<Problem> {
             if !c.views.iter().any(|item| &item.id == view) {
                 push(
                     "contributes.commands",
-                    tr!("命令 {id} 引用了不存在的视图 {view}", id = command.id, view = view),
+                    tr!(
+                        "命令 {id} 引用了不存在的视图 {view}",
+                        id = command.id,
+                        view = view
+                    ),
                 );
             }
         }
         for menu in &command.menus {
             if !MENU_LOCATIONS.contains(&menu.as_str()) {
-                push("contributes.commands", tr!("菜单位置 {menu} 不存在", menu = menu));
+                push(
+                    "contributes.commands",
+                    tr!("菜单位置 {menu} 不存在", menu = menu),
+                );
             }
         }
         if let Some(slash) = &command.slash {
             if !slash.starts_with('/') || !valid_item_id(slash.trim_start_matches('/')) {
-                push("contributes.commands", tr!("斜杠命令 {slash} 不合法", slash = slash));
+                push(
+                    "contributes.commands",
+                    tr!("斜杠命令 {slash} 不合法", slash = slash),
+                );
             }
         }
     }
@@ -492,11 +538,18 @@ pub fn validate(manifest: &Manifest, dir: &Path) -> Vec<Problem> {
         if !key.starts_with(&format!("{prefix}.")) {
             push(
                 "contributes.settings",
-                tr!("设置键 {key} 应以 {prefix}. 开头", key = key, prefix = prefix),
+                tr!(
+                    "设置键 {key} 应以 {prefix}. 开头",
+                    key = key,
+                    prefix = prefix
+                ),
             );
         }
         if !schema.is_object() {
-            push("contributes.settings", tr!("设置 {key} 应为对象", key = key));
+            push(
+                "contributes.settings",
+                tr!("设置 {key} 应为对象", key = key),
+            );
         }
     }
     problems

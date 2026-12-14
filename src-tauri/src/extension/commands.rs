@@ -15,19 +15,29 @@ pub fn list_extensions(state: State<'_, AppState>) -> Result<Vec<serde_json::Val
 }
 
 #[tauri::command]
-pub fn preview_extension(source: String, _state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+pub fn preview_extension(
+    source: String,
+    _state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
     super::install::preview(&source)
 }
 
 #[tauri::command]
-pub fn commit_extension(staging_id: String, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+pub fn commit_extension(
+    staging_id: String,
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
     let db = state.lock_db()?;
     let loaded = super::install::commit(&db, &staging_id)?;
     Ok(super::describe(&db, &loaded))
 }
 
 #[tauri::command]
-pub fn set_extension_enabled(id: String, enabled: bool, state: State<'_, AppState>) -> Result<(), String> {
+pub fn set_extension_enabled(
+    id: String,
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
     let db = state.lock_db()?;
     super::set_enabled(&db, &id, enabled)
 }
@@ -46,7 +56,10 @@ pub fn fork_extension(id: String, state: State<'_, AppState>) -> Result<serde_js
 }
 
 #[tauri::command]
-pub fn extension_views(location: String, state: State<'_, AppState>) -> Result<Vec<serde_json::Value>, String> {
+pub fn extension_views(
+    location: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<serde_json::Value>, String> {
     let db = state.lock_db()?;
     super::site::views(&db, &location)
 }

@@ -54,7 +54,8 @@ pub struct Row {
     pub updated_at: String,
 }
 
-const COLUMNS: &str = "id, version, state, dir, enabled, source_url, ref, resolved_commit, sha256, \
+const COLUMNS: &str =
+    "id, version, state, dir, enabled, source_url, ref, resolved_commit, sha256, \
      pinned, previous_dir, previous_version, granted_permissions_json, disabled_items_json, \
      installed_at, updated_at";
 
@@ -172,7 +173,12 @@ pub fn set_enabled(db: &Connection, id: &str, enabled: bool) -> Result<(), Strin
     Ok(())
 }
 
-pub fn set_item_disabled(db: &Connection, id: &str, item: &str, disabled: bool) -> Result<(), String> {
+pub fn set_item_disabled(
+    db: &Connection,
+    id: &str,
+    item: &str,
+    disabled: bool,
+) -> Result<(), String> {
     let Some(mut row) = get(db, id)? else {
         return Err(tr!("扩展不存在"));
     };

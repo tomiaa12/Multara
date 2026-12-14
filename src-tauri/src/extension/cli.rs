@@ -106,8 +106,11 @@ pub fn run(args: &[String]) -> Output {
             };
             match super::manifest::read(PathBuf::from(dir).as_path()) {
                 Ok(manifest) => {
-                    let problems = super::manifest::validate(&manifest, PathBuf::from(dir).as_path());
-                    ok(json!({ "ok": problems.is_empty(), "problems": problems, "summary": manifest.summary() }))
+                    let problems =
+                        super::manifest::validate(&manifest, PathBuf::from(dir).as_path());
+                    ok(
+                        json!({ "ok": problems.is_empty(), "problems": problems, "summary": manifest.summary() }),
+                    )
                 }
                 Err(error) => fail(error),
             }
@@ -148,7 +151,10 @@ pub fn run(args: &[String]) -> Output {
             if !args.iter().any(|arg| arg == "--yes") {
                 return ok(staged);
             }
-            if staged["problems"].as_array().is_some_and(|items| !items.is_empty()) {
+            if staged["problems"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+            {
                 return fail(staged["problems"].to_string());
             }
             match super::install::commit(&db, staged["stagingId"].as_str().unwrap_or("")) {
@@ -291,7 +297,11 @@ fn launch(verb: &str, args: &[String]) -> Output {
         Ok(db) => db,
         Err(error) => return fail(error),
     };
-    let kind = if verb == "mcp-launch" { "mcp" } else { "runtime" };
+    let kind = if verb == "mcp-launch" {
+        "mcp"
+    } else {
+        "runtime"
+    };
     match super::launch(&db, kind, &id, &name) {
         Ok(code) => Output {
             code,

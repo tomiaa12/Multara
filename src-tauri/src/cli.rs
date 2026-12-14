@@ -140,7 +140,11 @@ pub fn run_args(
         if !output.stdout.is_empty() {
             let _ = write!(stdout, "{}", output.stdout);
         }
-        return if output.code == 0 { Ok(()) } else { Err(output.code) };
+        return if output.code == 0 {
+            Ok(())
+        } else {
+            Err(output.code)
+        };
     }
     if args.first().map(String::as_str) == Some("canvas") {
         let output = crate::canvas_cli::run(args, &mut db);

@@ -17,25 +17,120 @@ pub struct Cap {
 }
 
 pub const CAPS: &[Cap] = &[
-    Cap { id: "task.list", permission: "task.read", confirm: false, wired: false },
-    Cap { id: "task.get", permission: "task.read", confirm: false, wired: false },
-    Cap { id: "task.create", permission: "task.write", confirm: false, wired: false },
-    Cap { id: "task.update", permission: "task.write", confirm: false, wired: false },
-    Cap { id: "agent.list", permission: "agent.read", confirm: false, wired: false },
-    Cap { id: "agent.get", permission: "agent.read", confirm: false, wired: false },
-    Cap { id: "project.list", permission: "project.read", confirm: false, wired: false },
-    Cap { id: "session.fillComposer", permission: "session.fillComposer", confirm: false, wired: false },
-    Cap { id: "session.context", permission: "session.context", confirm: false, wired: false },
-    Cap { id: "settings.get", permission: "settings.read", confirm: false, wired: true },
-    Cap { id: "settings.set", permission: "settings.write", confirm: false, wired: true },
-    Cap { id: "surface.open", permission: "surface.open", confirm: false, wired: false },
-    Cap { id: "file.read", permission: "file.read", confirm: false, wired: false },
-    Cap { id: "file.write", permission: "file.write", confirm: true, wired: false },
-    Cap { id: "git.status", permission: "git.read", confirm: false, wired: false },
-    Cap { id: "git.commit", permission: "git.write", confirm: true, wired: false },
-    Cap { id: "git.push", permission: "git.push", confirm: true, wired: false },
-    Cap { id: "secrets.get", permission: "secrets", confirm: true, wired: true },
-    Cap { id: "secrets.set", permission: "secrets", confirm: true, wired: true },
+    Cap {
+        id: "task.list",
+        permission: "task.read",
+        confirm: false,
+        wired: false,
+    },
+    Cap {
+        id: "task.get",
+        permission: "task.read",
+        confirm: false,
+        wired: false,
+    },
+    Cap {
+        id: "task.create",
+        permission: "task.write",
+        confirm: false,
+        wired: false,
+    },
+    Cap {
+        id: "task.update",
+        permission: "task.write",
+        confirm: false,
+        wired: false,
+    },
+    Cap {
+        id: "agent.list",
+        permission: "agent.read",
+        confirm: false,
+        wired: false,
+    },
+    Cap {
+        id: "agent.get",
+        permission: "agent.read",
+        confirm: false,
+        wired: false,
+    },
+    Cap {
+        id: "project.list",
+        permission: "project.read",
+        confirm: false,
+        wired: false,
+    },
+    Cap {
+        id: "session.fillComposer",
+        permission: "session.fillComposer",
+        confirm: false,
+        wired: false,
+    },
+    Cap {
+        id: "session.context",
+        permission: "session.context",
+        confirm: false,
+        wired: false,
+    },
+    Cap {
+        id: "settings.get",
+        permission: "settings.read",
+        confirm: false,
+        wired: true,
+    },
+    Cap {
+        id: "settings.set",
+        permission: "settings.write",
+        confirm: false,
+        wired: true,
+    },
+    Cap {
+        id: "surface.open",
+        permission: "surface.open",
+        confirm: false,
+        wired: false,
+    },
+    Cap {
+        id: "file.read",
+        permission: "file.read",
+        confirm: false,
+        wired: false,
+    },
+    Cap {
+        id: "file.write",
+        permission: "file.write",
+        confirm: true,
+        wired: false,
+    },
+    Cap {
+        id: "git.status",
+        permission: "git.read",
+        confirm: false,
+        wired: false,
+    },
+    Cap {
+        id: "git.commit",
+        permission: "git.write",
+        confirm: true,
+        wired: false,
+    },
+    Cap {
+        id: "git.push",
+        permission: "git.push",
+        confirm: true,
+        wired: false,
+    },
+    Cap {
+        id: "secrets.get",
+        permission: "secrets",
+        confirm: true,
+        wired: true,
+    },
+    Cap {
+        id: "secrets.set",
+        permission: "secrets",
+        confirm: true,
+        wired: true,
+    },
 ];
 
 pub fn find(id: &str) -> Option<&'static Cap> {
@@ -76,7 +171,13 @@ pub fn invoke(db: &Connection, loaded: &Loaded, id: &str, args: &Value) -> Resul
                 .and_then(Value::as_str)
                 .ok_or_else(|| tr!("缺少 key"))?;
             let value = args.get("value").cloned().unwrap_or(Value::Null);
-            super::overrides::set(db, &loaded.row.id, "setting", key, &json!({ "value": value }))?;
+            super::overrides::set(
+                db,
+                &loaded.row.id,
+                "setting",
+                key,
+                &json!({ "value": value }),
+            )?;
             super::invalidate();
             Ok(json!({ "ok": true }))
         }

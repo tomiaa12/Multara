@@ -86,7 +86,9 @@ pub fn ensure(db: &rusqlite::Connection, id: &str) -> Result<String, String> {
         std::sync::Arc::new(move |request| handle(&ext_id, &root, request)),
     )?;
     let url = site.url();
-    sites().get_or_insert_with(HashMap::new).insert(id.to_string(), site);
+    sites()
+        .get_or_insert_with(HashMap::new)
+        .insert(id.to_string(), site);
     Ok(url)
 }
 
@@ -195,11 +197,17 @@ fn remote_entry(id: &str, tail: &str) -> bool {
     let Some(manifest) = loaded.manifest.as_ref() else {
         return false;
     };
-    manifest.contributes.views.iter().any(|view| {
-        view.remote && tail == view.entry.trim_start_matches('/')
-    }) || manifest.contributes.chat_renderers.iter().any(|renderer| {
-        renderer.remote && tail == renderer.entry.trim_start_matches('/')
-    }) || tail.is_empty()
+    manifest
+        .contributes
+        .views
+        .iter()
+        .any(|view| view.remote && tail == view.entry.trim_start_matches('/'))
+        || manifest
+            .contributes
+            .chat_renderers
+            .iter()
+            .any(|renderer| renderer.remote && tail == renderer.entry.trim_start_matches('/'))
+        || tail.is_empty()
 }
 
 fn any_remote(id: &str) -> bool {
@@ -211,7 +219,11 @@ fn any_remote(id: &str) -> bool {
     };
     loaded.manifest.as_ref().is_some_and(|manifest| {
         manifest.contributes.views.iter().any(|view| view.remote)
-            || manifest.contributes.chat_renderers.iter().any(|item| item.remote)
+            || manifest
+                .contributes
+                .chat_renderers
+                .iter()
+                .any(|item| item.remote)
     })
 }
 
@@ -246,12 +258,7 @@ pub fn proxy(method: &str, path: &str, body: &[u8]) -> Option<(u16, String, Vec<
     let text_end = raw.windows(4).position(|window| window == b"\r\n\r\n")?;
     let header = String::from_utf8_lossy(&raw[..text_end]);
     let mut lines = header.lines();
-    let status = lines
-        .next()?
-        .split_whitespace()
-        .nth(1)?
-        .parse()
-        .ok()?;
+    let status = lines.next()?.split_whitespace().nth(1)?.parse().ok()?;
     let mut content_type = "application/octet-stream".to_string();
     for line in lines {
         if let Some(value) = line.split_once(':') {
