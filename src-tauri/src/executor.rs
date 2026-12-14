@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{BufReader, Read, Write},
     process::{Child, ChildStdin, Stdio},
     sync::{
@@ -3257,6 +3257,7 @@ fn dispatch_mentions(
         )
         .map_err(|error| error.to_string())?;
     // 成员也能继续 @ 别人。卡片的对方（直接上级）可以被 @ 回来；再往上的人不许跳卡。
+    // 来回不设次数上限。沿 parent_run_id 收集祖先只为挡住跳卡，遇到环就停。
     let counterpart: Option<String> = parent_run_id.as_deref().and_then(|id| {
         db.query_row(
             "SELECT agent_id FROM agent_runs WHERE id = ?1",
@@ -3266,8 +3267,12 @@ fn dispatch_mentions(
         .ok()
     });
     let mut ancestors: Vec<String> = vec![leader_id.clone()];
+    let mut seen_runs = HashSet::new();
     let mut cursor = parent_run_id.clone();
     while let Some(id) = cursor {
+        if !seen_runs.insert(id.clone()) {
+            break;
+        }
         let row: (String, Option<String>) = db
             .query_row(
                 "SELECT agent_id, parent_run_id FROM agent_runs WHERE id = ?1",
@@ -3277,14 +3282,8 @@ fn dispatch_mentions(
             .map_err(|error| error.to_string())?;
         ancestors.push(row.0);
         cursor = row.1;
-        if ancestors.len() > 8 {
-            break;
-        }
     }
-    if ancestors.len() > 3
-        || mode == "plan"
-        || crate::plan::latest_awaiting_plan(db, &session_id)?.is_some()
-    {
+    if mode == "plan" || crate::plan::latest_awaiting_plan(db, &session_id)?.is_some() {
         return Ok(Vec::new());
     }
     let already: u32 = db
@@ -6103,6 +6102,48 @@ mod tests {
             .unwrap();
         assert!(summary.contains("接着查前端"));
         assert!(summary.contains("不 @ 就不会再叫起对方"));
+    }
+
+    #[test]
+    fn card_mentions_continue_past_the_old_three_hop_cap() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        crate::database::migrate(&db).unwrap();
+        db.execute_batch(
+            "INSERT INTO agents (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
+               VALUES ('lead', '负责人', '', '', '', 'cursor', 'auto', 1),
+                      ('logs', '生产日志', '', '', '', 'cursor', 'auto', 1);
+             INSERT INTO chat_sessions (id, title, target_type, target_id, created_at, updated_at)
+               VALUES ('s', '聊天', 'agent', 'lead', 'now', 'now');
+             INSERT INTO agent_runs (id, session_id, agent_id, runtime_id, assignment, status, created_at, mode)
+               VALUES ('r0', 's', 'lead', 'cursor', '查记录', 'completed', 'now', 'agent');
+             INSERT INTO messages (id, session_id, role, content, created_at)
+               VALUES ('run:r0', 's', 'assistant', '开始查', '2026-01-01T00:00:00+00:00');",
+        )
+        .unwrap();
+
+        let mut run_id = "r0".to_string();
+        let mut speaker = "lead";
+        for hop in 1..=10 {
+            let target = if speaker == "lead" { "logs" } else { "lead" };
+            let target_name = if target == "lead" {
+                "负责人"
+            } else {
+                "生产日志"
+            };
+            let output =
+                format!("查完了。\n\n[@{target_name}](mention://agent/{target}) 第 {hop} 跳继续。");
+            let created =
+                super::dispatch_mentions(&db, &run_id, &output, "2026-01-01T00:00:00+00:00")
+                    .unwrap();
+            assert_eq!(
+                created.len(),
+                1,
+                "hop {hop} should still wake the other side"
+            );
+            assert_eq!(created[0].1, target);
+            run_id = created[0].0.clone();
+            speaker = target;
+        }
     }
 
     #[test]
