@@ -899,7 +899,7 @@ function onBeforeInput(event: InputEvent) {
 
 function keepUncommitted() {
   if (ime.isComposing() || closing || !editor.value || document.activeElement === editor.value) return false;
-  if (nodesText(snapshot()).length >= nodesText(lastEmitted)) return false;
+  if (nodesText(snapshot()).length >= nodesText(lastEmitted).length) return false;
   restore(lastEmitted);
   return true;
 }
