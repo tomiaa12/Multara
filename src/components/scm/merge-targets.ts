@@ -87,6 +87,30 @@ export function gitWorkspacesForProject<T extends { id: string; projectId: strin
   return result;
 }
 
+/**
+ * 右侧栏 Git 和工作台用同一份列表。
+ * 当前这些需求里没有冲突合并时，仍用右侧栏自己的工作区；一旦有冲突，换成临时 Worktree。
+ */
+export function railGitWorkspaces<T extends { id: string; projectId: string; sessionId?: string | null }>(
+  shown: readonly T[],
+  all: readonly T[],
+  merges: ReadonlyArray<{ projectId: string; workspaceId: string; sourceWorkspaceId: string }> | null | undefined,
+): T[] {
+  const projectIds = [...new Set(shown.map((item) => item.projectId).filter(Boolean))];
+  const active = (merges ?? []).some((item) => projectIds.includes(item.projectId));
+  if (!projectIds.length || !active) return [...shown];
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (const projectId of projectIds) {
+    for (const item of gitWorkspacesForProject(all, merges, projectId)) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      result.push(item);
+    }
+  }
+  return result;
+}
+
 /** 来源工作区已经有未结束的冲突合并时，不能再开一次。 */
 export function sourceHasActiveMerge(
   sessions: ReadonlyArray<{ sourceWorkspaceId: string }> | null | undefined,

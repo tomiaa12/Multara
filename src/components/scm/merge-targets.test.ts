@@ -9,6 +9,7 @@ import {
   MERGE_PLAN_MERGE,
   activeMergeForProject,
   gitWorkspacesForProject,
+  railGitWorkspaces,
   canMergePlan,
   mergeBranchGroups,
   mergePlanBadge,
@@ -133,6 +134,21 @@ describe("merge targets", () => {
     expect(both).toHaveLength(3);
     expect(both).toEqual(expect.arrayContaining(["merge-client", "merge-release", "web"]));
     expect(both).not.toContain("client");
+  });
+
+  test("the side rail git list matches the workbench once a conflict merge exists", () => {
+    const all = [
+      { id: "client", projectId: "req", sessionId: "" },
+      { id: "web", projectId: "req", sessionId: "" },
+      { id: "merge-client", projectId: "req", sessionId: "merge-session" },
+    ];
+    const shown = [all[0]!, all[1]!];
+    expect(railGitWorkspaces(shown, all, []).map((item) => item.id)).toEqual(["client", "web"]);
+    expect(railGitWorkspaces(shown, all, [{
+      projectId: "req",
+      workspaceId: "merge-client",
+      sourceWorkspaceId: "client",
+    }]).map((item) => item.id)).toEqual(["merge-client", "web"]);
   });
 
   test("an open conflict merge blocks another merge from the same workspace", () => {

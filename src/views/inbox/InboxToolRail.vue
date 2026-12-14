@@ -36,6 +36,7 @@ import { terminalSelectionContext } from "../../components/workbench/terminal-se
 import WorkspaceFileTree from "../../components/workbench/WorkspaceFileTree.vue";
 import { fileNameOf, joinWorkPath, workspaceMode, workspaceModeHint, workspaceModeLabel, workspaceSubtitle } from "../../components/workbench/workspace-mode";
 import { fileUrlFromPath } from "./inbox-browser-links";
+import { railGitWorkspaces } from "../../components/scm/merge-targets";
 import { isPreviewMedia, loadScmDiff, scmDiffId, scmOpensAsFile } from "../../components/workbench/scm-diff";
 import type { ScmOpenChangesPayload, ScmOpenTarget } from "../../components/workbench/scm-groups";
 import { isAbsoluteFsPath, matchLongestWorkspaceRoot, normalizeFsPath } from "../../components/workbench/workspace-file-location";
@@ -179,6 +180,11 @@ const railProjectId = computed(
     ?? props.workspaces[0]?.projectId
     ?? "",
 );
+const gitWorkspaces = computed(() => railGitWorkspaces(
+  props.workspaces,
+  store.data?.workspaces ?? [],
+  store.data?.mergeSessions,
+));
 const terminalOpen = ref(readProjectTerminalOpen("inbox", railProjectId.value));
 const surfaces = ref<InboxSurfaceTab[]>(props.kind === "workflow" || props.kind === "task" ? [] : readInboxSurfaces());
 const editorTabs = ref<EditorTab[]>([]);
@@ -1869,7 +1875,7 @@ onBeforeUnmount(() => {
               <SourceControlPanel
                 :ref="bindSourceControlPanel"
                 :project-id="workspace?.projectId ?? ''"
-                :workspaces="workspaces"
+                :workspaces="gitWorkspaces"
                 :show-file-history="false"
                 @open-change="openChangeInGit"
                 @open-changes="openChanges"
