@@ -15,7 +15,13 @@ import {
   type ScmTreeNode,
 } from "../workbench/scm-groups";
 import GitStatusBadge from "../workbench/GitStatusBadge.vue";
-import { folderGitStatus, gitStatusClass, gitStatusTitle } from "../workbench/tree-git-status";
+import {
+  folderGitStatus,
+  gitStatusClass,
+  gitStatusTitle,
+  mergeConflictStrike,
+  mergeConflictTitle,
+} from "../workbench/tree-git-status";
 import { treeGuideLeft, treeRowPad } from "../workbench/tree-layout";
 import { scmBusyTitle } from "../workbench/scm-commit-action";
 import { beginWorkspaceFilePointerDrag } from "../chat/workspace-file-drag";
@@ -54,10 +60,13 @@ const menuItems = computed<ContextMenuItem[]>(() => {
   if (group === "staged") {
     items.push({ id: "unstage", label: many ? t("scm.resource.unstageSelected") : t("scm.unstage") });
   } else {
-    items.push({ id: "discard", label: many ? t("scm.resource.discardSelected") : t("scm.resource.discardChanges") });
+    // VS Code 的合并组没有放弃更改，只有暂存（等于标记已解决）。
+    if (group !== "merge") {
+      items.push({ id: "discard", label: many ? t("scm.resource.discardSelected") : t("scm.resource.discardChanges") });
+    }
     items.push({
       id: "stage",
-      label: many ? t("scm.resource.stageSelected") : group === "merge" ? t("scm.resource.markResolved") : t("workbench.gitStage"),
+      label: many ? t("scm.resource.stageSelected") : t("workbench.gitStage"),
     });
   }
   return items;
@@ -151,11 +160,16 @@ function onFileClick(group: ScmGroupId, file: GitFileStatus, event: MouseEvent) 
   }
   selected.value = new Set([id]);
   anchor.value = id;
-  emit("open", {
-    group: openGroup(group, file),
+  emit("open", openPayload(group, file));
+}
+
+function openPayload(group: ScmGroupId, file: GitFileStatus) {
+  const target = openGroup(group, file);
+  return {
+    group: target,
     path: file.path,
-    status: scmResourceLetter(file, openGroup(group, file)),
-  });
+    status: target === "merge" ? `${file.indexStatus}${file.worktreeStatus}` : scmResourceLetter(file, target),
+  };
 }
 
 function openGroup(group: ScmGroupId, file: GitFileStatus): ScmGroupId {
@@ -187,11 +201,7 @@ function onMenuSelect(id: string) {
   if (!current) return;
   if (id === "open" && current.paths.length === 1) {
     const file = filesByGroup.value.get(current.group)?.get(current.paths[0]);
-    emit("open", {
-      group: file ? openGroup(current.group, file) : current.group,
-      path: current.paths[0],
-      status: file ? scmResourceLetter(file, openGroup(current.group, file)) : undefined,
-    });
+    emit("open", file ? openPayload(current.group, file) : { group: current.group, path: current.paths[0] });
   }
   if (id === "openFile" && current.paths.length === 1) {
     emit("openFile", current.paths[0]);
@@ -231,8 +241,15 @@ function rowStatusClass(group: ScmGroupId, row: Row) {
 }
 
 function rowStatusTitle(group: ScmGroupId, row: Row) {
-  if (row.kind === "file") return gitStatusTitle(scmResourceLetter(row.file, group));
+  if (row.kind === "file") {
+    if (group === "merge") return mergeConflictTitle(row.file);
+    return gitStatusTitle(scmResourceLetter(row.file, group));
+  }
   return row.count > 0 ? t("git.folderDirty", { count: row.count }) : "";
+}
+
+function rowStrike(group: ScmGroupId, row: Row) {
+  return row.kind === "file" && group === "merge" && mergeConflictStrike(row.file);
 }
 
 function onRowPointerDown(group: ScmGroupId, row: Row, event: PointerEvent) {
@@ -284,11 +301,7 @@ function onRowEnter(group: ScmGroupId, row: Row) {
     toggleDir(group, row.path);
     return;
   }
-  emit("open", {
-    group: openGroup(group, row.file),
-    path: row.file.path,
-    status: scmResourceLetter(row.file, openGroup(group, row.file)),
-  });
+  emit("open", openPayload(group, row.file));
 }
 
 function onRowMenu(group: ScmGroupId, row: Row, event: MouseEvent) {
@@ -307,7 +320,7 @@ function onRowMenu(group: ScmGroupId, row: Row, event: MouseEvent) {
       </button>
       <div v-if="!readonly" class="scm-group-actions">
         <UiButton
-          v-if="group.id !== 'staged'"
+          v-if="group.id !== 'staged' && group.id !== 'merge'"
           variant="ghost"
           size="icon"
           :tip="scmBusyTitle(busy, `discard:${workspaceId}`, t('scm.resource.discardAll'))"
@@ -330,7 +343,7 @@ function onRowMenu(group: ScmGroupId, row: Row, event: MouseEvent) {
           v-else
           variant="ghost"
           size="icon"
-          :tip="scmBusyTitle(busy, `stage:${workspaceId}`, group.id === 'merge' ? t('scm.resource.markAllResolved') : t('scm.resource.stageAll'))"
+          :tip="scmBusyTitle(busy, `stage:${workspaceId}`, group.id === 'merge' ? t('scm.resource.stageAllMerge') : t('scm.resource.stageAll'))"
           :disabled="Boolean(busy)"
           @click.stop="emit('stage', { paths: group.files.map((file) => file.path), staged: true })"
         >
@@ -348,6 +361,7 @@ function onRowMenu(group: ScmGroupId, row: Row, event: MouseEvent) {
             {
               selected: row.kind === 'file' && selected.has(groupKey(group.id, row.file.path)),
               'is-selected': row.kind === 'file' && selected.has(groupKey(group.id, row.file.path)),
+              'git-strike': rowStrike(group.id, row),
             },
           ]"
           :style="{ paddingLeft: rowPad(row), '--tree-depth': rowDepth(row) }"
@@ -398,7 +412,7 @@ function onRowMenu(group: ScmGroupId, row: Row, event: MouseEvent) {
               <Codicon name="go-to-file" :size="12" />
             </UiButton>
             <UiButton
-              v-if="group.id !== 'staged'"
+              v-if="group.id !== 'staged' && group.id !== 'merge'"
               variant="ghost"
               size="icon"
               :tip="t('scm.resource.discardChanges')"

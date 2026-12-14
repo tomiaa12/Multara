@@ -3,11 +3,57 @@ import { t } from "../../i18n";
 export type GitStatusLetter = "M" | "U" | "A" | "D" | "R" | "C" | "";
 
 function isConflict(indexStatus: string, worktreeStatus: string) {
-  if (indexStatus === "U" || worktreeStatus === "U") return true;
-  return (
-    (indexStatus === "A" && worktreeStatus === "A") ||
-    (indexStatus === "D" && worktreeStatus === "D")
-  );
+  return mergeConflictKind({ indexStatus, worktreeStatus }) !== null;
+}
+
+/** `git status --porcelain` 的 XY。和 VS Code `Status` 的合并项一一对应。 */
+export type MergeConflictKind =
+  | "both-modified"
+  | "both-added"
+  | "both-deleted"
+  | "added-by-us"
+  | "added-by-them"
+  | "deleted-by-us"
+  | "deleted-by-them";
+
+export function mergeConflictKind(status: {
+  indexStatus: string;
+  worktreeStatus: string;
+}): MergeConflictKind | null {
+  switch (status.indexStatus + status.worktreeStatus) {
+    case "UU": return "both-modified";
+    case "AA": return "both-added";
+    case "DD": return "both-deleted";
+    case "AU": return "added-by-us";
+    case "UA": return "added-by-them";
+    case "DU": return "deleted-by-us";
+    case "UD": return "deleted-by-them";
+    default: return null;
+  }
+}
+
+/** 删除类冲突在列表里加删除线，字母仍是 C。 */
+export function mergeConflictStrike(status: {
+  indexStatus: string;
+  worktreeStatus: string;
+}) {
+  const kind = mergeConflictKind(status);
+  return kind === "both-deleted" || kind === "deleted-by-us" || kind === "deleted-by-them";
+}
+
+export function mergeConflictTitle(status: {
+  indexStatus: string;
+  worktreeStatus: string;
+}) {
+  const kind = mergeConflictKind(status);
+  if (kind === "both-modified") return t("git.conflict.bothModified");
+  if (kind === "both-added") return t("git.conflict.bothAdded");
+  if (kind === "both-deleted") return t("git.conflict.bothDeleted");
+  if (kind === "added-by-us") return t("git.conflict.addedByUs");
+  if (kind === "added-by-them") return t("git.conflict.addedByThem");
+  if (kind === "deleted-by-us") return t("git.conflict.deletedByUs");
+  if (kind === "deleted-by-them") return t("git.conflict.deletedByThem");
+  return t("git.status.C");
 }
 
 export function gitStatusLetter(status: {

@@ -67,6 +67,23 @@ function ancestorLine(lines: string[], conflict: MergeConflict) {
   return conflict.splitterLine;
 }
 
+/**
+ * 整份文件的「当前」和「传入」两侧。
+ * 从最后一段冲突往前替换，前面的行号保持有效。
+ * 对应 VS Code「比较更改」：左边当前，右边传入。
+ */
+export function compareConflictTexts(text: string): { current: string; incoming: string } | null {
+  const conflicts = findMergeConflicts(text);
+  if (!conflicts.length) return null;
+  let current = text;
+  let incoming = text;
+  for (const conflict of [...conflicts].reverse()) {
+    current = resolveMergeConflict(current, conflict, "current");
+    incoming = resolveMergeConflict(incoming, conflict, "incoming");
+  }
+  return { current, incoming };
+}
+
 /** 用当前、传入或两边的正文替换整段冲突标记。 */
 export function resolveMergeConflict(text: string, conflict: MergeConflict, choice: MergeConflictChoice) {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";

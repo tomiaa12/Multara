@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, test } from "vitest";
-import { findMergeConflicts, resolveMergeConflict } from "./merge-conflict";
+import { compareConflictTexts, findMergeConflicts, resolveMergeConflict } from "./merge-conflict";
 
 const SAMPLE = [
   "before",
@@ -68,5 +68,18 @@ describe("resolveMergeConflict", () => {
     const [item] = findMergeConflicts(text);
     expect(resolveMergeConflict(text, item, "current")).toBe("ours");
     expect(resolveMergeConflict(text, item, "incoming")).toBe("theirs");
+  });
+});
+
+describe("compareConflictTexts", () => {
+  test("puts current on the left and incoming on the right", () => {
+    expect(compareConflictTexts(SAMPLE)).toEqual({
+      current: ["before", "        if (!data?.result || err) {", "          hideEntryLoading()", "after"].join("\n"),
+      incoming: ["before", "        if (data?.result) {", "after"].join("\n"),
+    });
+  });
+
+  test("returns null when the file has no conflict markers", () => {
+    expect(compareConflictTexts("plain\n")).toBeNull();
   });
 });

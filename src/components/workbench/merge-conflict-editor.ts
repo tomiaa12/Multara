@@ -1,16 +1,18 @@
 import type * as Monaco from "monaco-editor";
 import { monaco } from "../../monaco";
+import { t } from "../../i18n";
 import {
+  compareConflictTexts,
   findMergeConflicts,
   resolveMergeConflict,
   type MergeConflict,
   type MergeConflictChoice,
 } from "./merge-conflict";
 
-const ACTIONS: Array<{ choice: MergeConflictChoice; label: string }> = [
-  { choice: "current", label: "接受当前更改" },
-  { choice: "incoming", label: "接受传入的更改" },
-  { choice: "both", label: "接受双方更改" },
+const ACTIONS: Array<{ choice: MergeConflictChoice; label: () => string }> = [
+  { choice: "current", label: () => t("scm.conflict.acceptCurrent") },
+  { choice: "incoming", label: () => t("scm.conflict.acceptIncoming") },
+  { choice: "both", label: () => t("scm.conflict.acceptBoth") },
 ];
 const CONFLICT_HEADER_SEARCH = "^<<<<<<<";
 
@@ -25,6 +27,7 @@ export class MergeConflictEditor {
   constructor(
     private readonly editor: Monaco.editor.IStandaloneCodeEditor,
     private readonly disabled: () => boolean,
+    private readonly onCompare?: (current: string, incoming: string) => void,
   ) {
     this.listeners = [
       editor.onDidChangeModelContent(() => this.queue()),
@@ -132,7 +135,7 @@ export class MergeConflictEditor {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "merge-conflict-lens-action";
-      button.textContent = action.label;
+      button.textContent = action.label();
       button.disabled = this.disabled();
       button.addEventListener("click", (event) => {
         event.preventDefault();
@@ -141,7 +144,27 @@ export class MergeConflictEditor {
       });
       bar.append(button);
     }
+    const compare = document.createElement("button");
+    compare.type = "button";
+    compare.className = "merge-conflict-lens-action";
+    compare.textContent = t("scm.conflict.compare");
+    compare.disabled = this.disabled();
+    compare.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.compare();
+    });
+    bar.append(compare);
     return bar;
+  }
+
+  private compare() {
+    if (this.disabled() || !this.onCompare) return;
+    const model = this.editor.getModel();
+    if (!model) return;
+    const sides = compareConflictTexts(model.getValue());
+    if (!sides) return;
+    this.onCompare(sides.current, sides.incoming);
   }
 
   private accept(conflict: MergeConflict, choice: MergeConflictChoice) {

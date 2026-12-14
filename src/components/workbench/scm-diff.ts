@@ -96,12 +96,14 @@ export function scmCommitDiffTabName(input: {
 }
 
 /**
- * VS Code `resolveChangeCommand`：leftUri 为空时 `vscode.open` 文件本身，有左侧才 `vscode.diff`。
- * 未跟踪没有 HEAD/index；合并冲突打开带冲突标记的工作区文件。
+ * VS Code `resolveChangeCommand`：leftUri 为空时打开文件本身，有左侧才开 diff。
+ * 未跟踪没有 HEAD/index。双方修改 / 双方添加打开带冲突标记的工作区文件。
+ * 我方删除（DU）是基线 ↔ 传入，对方删除（UD）是基线 ↔ 当前。
  * 修改（changes）是 index ↔ 工作区，暂存（staged）是 HEAD ↔ index。
  */
 export function scmOpensAsFile(group: ScmOpenTarget["group"], status?: string): boolean {
-  if (group === "untracked" || group === "merge") return true;
+  if (group === "untracked") return true;
+  if (group === "merge") return status !== "DU" && status !== "UD";
   // 暂存的新增文件在 HEAD 里没有旧内容。VS Code 的 leftUri 为空，直接打开文件本身。
   return group === "staged" && (status === "A" || status === "C");
 }
@@ -146,8 +148,32 @@ export function scmDiffPlan(
       badge: "U",
     };
   }
-  const merge = target.group === "merge";
-  if (merge) {
+  if (target.group === "merge") {
+    const name = fileNameOf(target.path ?? "");
+    // DU：我们删了、对方改了 → 基线 (:1) ↔ 传入 (:3)，标题 (传入)。
+    if (target.status === "DU") {
+      const tabName = t("scm.diff.merge.theirs", { name });
+      return {
+        original: { rev: ":1" },
+        modified: { rev: ":3" },
+        label: tabName,
+        short: t("scm.diff.short.merge"),
+        badge: "C",
+        tabName,
+      };
+    }
+    // UD：对方删了、我们改了 → 基线 (:1) ↔ 当前 (:2)，标题 (当前)。
+    if (target.status === "UD") {
+      const tabName = t("scm.diff.merge.ours", { name });
+      return {
+        original: { rev: ":1" },
+        modified: { rev: ":2" },
+        label: tabName,
+        short: t("scm.diff.short.merge"),
+        badge: "C",
+        tabName,
+      };
+    }
     return {
       original: "head",
       modified: "worktree",

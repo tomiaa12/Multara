@@ -2730,6 +2730,50 @@ async function readCompareSide(item: ExplorerItem) {
   return { content: file.content, language: file.language };
 }
 
+function openConflictCompare(payload: { current: string; incoming: string }) {
+  const file = activeFile.value;
+  if (!file) return;
+  const name = fileNameOf(file.path);
+  const title = t("scm.diff.merge.compare", { name });
+  const id = `merge-compare:${file.workspaceId}:${file.path}`;
+  const next: FileContent = {
+    workspaceId: file.workspaceId,
+    path: file.path,
+    content: payload.incoming,
+    language: file.language,
+    size: payload.incoming.length,
+    readOnly: true,
+  };
+  const gitDiff = {
+    id,
+    original: payload.current,
+    modified: payload.incoming,
+    binary: false,
+    label: title,
+    short: t("scm.conflict.compare"),
+    tabName: title,
+  };
+  const existing = editorTabs.value.find((tab) => tab.gitDiff?.id === id);
+  if (existing) {
+    existing.gitDiff = gitDiff;
+    existing.file = next;
+    existing.original = payload.incoming;
+    activateEditorTab(existing);
+    return;
+  }
+  const tab: EditorTab = {
+    workspaceId: file.workspaceId,
+    path: file.path,
+    pinned: true,
+    file: next,
+    original: payload.incoming,
+    detectedLanguage: file.language,
+    gitDiff,
+  };
+  editorTabs.value = [...editorTabs.value, tab];
+  activateEditorTab(tab);
+}
+
 async function compareTreeFiles(left: ExplorerItem, right: ExplorerItem) {
   try {
     const [original, modified] = await Promise.all([readCompareSide(left), readCompareSide(right)]);
@@ -7442,6 +7486,7 @@ defineExpose({
           @open-changes="openSourceControlChanges"
           @git-mutate="refreshGitViews"
           @blame-action="onBlameAction"
+          @compare-conflict="openConflictCompare"
         />
         </template>
       </div>

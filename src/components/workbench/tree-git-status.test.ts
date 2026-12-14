@@ -6,6 +6,8 @@ import {
   gitStatusLetter,
   gitStatusLetterFor,
   gitStatusTitle,
+  mergeConflictStrike,
+  mergeConflictTitle,
 } from "./tree-git-status";
 
 beforeEach(() => {
@@ -65,6 +67,20 @@ describe("gitStatusClass and title", () => {
     expect(gitStatusTitle("D")).toBe("删除");
     expect(gitStatusTitle("R")).toBe("重命名");
     expect(gitStatusTitle("C")).toBe("冲突");
+  });
+
+  it("names each merge conflict and strikes only deletions", () => {
+    expect(mergeConflictTitle({ indexStatus: "U", worktreeStatus: "U" })).toBe("冲突：双方都修改");
+    expect(mergeConflictTitle({ indexStatus: "A", worktreeStatus: "A" })).toBe("冲突：双方都添加");
+    expect(mergeConflictTitle({ indexStatus: "A", worktreeStatus: "U" })).toBe("冲突：我方添加");
+    expect(mergeConflictTitle({ indexStatus: "U", worktreeStatus: "A" })).toBe("冲突：对方添加");
+    expect(mergeConflictTitle({ indexStatus: "D", worktreeStatus: "U" })).toBe("冲突：我方删除");
+    expect(mergeConflictTitle({ indexStatus: "U", worktreeStatus: "D" })).toBe("冲突：对方删除");
+    expect(mergeConflictTitle({ indexStatus: "D", worktreeStatus: "D" })).toBe("冲突：双方都删除");
+    expect(mergeConflictStrike({ indexStatus: "U", worktreeStatus: "U" })).toBe(false);
+    expect(mergeConflictStrike({ indexStatus: "D", worktreeStatus: "U" })).toBe(true);
+    expect(mergeConflictStrike({ indexStatus: "U", worktreeStatus: "D" })).toBe(true);
+    expect(mergeConflictStrike({ indexStatus: "D", worktreeStatus: "D" })).toBe(true);
   });
 });
 

@@ -1154,7 +1154,7 @@ async function openChangeInGit(target: ScmOpenTarget) {
       key: `git:${id}`,
       workspaceId: target.workspaceId,
       path: target.path,
-      name: fileNameOf(target.path),
+      name: loaded.tabName || fileNameOf(target.path),
       pinned: true,
       content: loaded.modified,
       original: loaded.modified,
@@ -1173,6 +1173,36 @@ async function openChangeInGit(target: ScmOpenTarget) {
   } catch {
     await openFile(target.workspaceId, target.path, true);
   }
+}
+
+function openConflictCompare(
+  source: { workspaceId: string; path: string; language: string } | null | undefined,
+  payload: { current: string; incoming: string },
+) {
+  if (!source?.workspaceId) return;
+  const name = fileNameOf(source.path);
+  const title = t("scm.diff.merge.compare", { name });
+  const id = `merge-compare:${source.workspaceId}:${source.path}`;
+  place({
+    key: `git:${id}`,
+    workspaceId: source.workspaceId,
+    path: source.path,
+    name: title,
+    pinned: true,
+    content: payload.incoming,
+    original: payload.incoming,
+    language: source.language,
+    readOnly: true,
+    diff: {
+      id,
+      original: payload.current,
+      modified: payload.incoming,
+      binary: false,
+      language: source.language,
+    },
+    commitFiles: null,
+    commitId: "",
+  });
 }
 
 async function showGitCommit(target: ScmOpenTarget) {
@@ -1858,6 +1888,7 @@ onBeforeUnmount(() => {
                 :word-wrap="wordWrap"
                 @change="(content, fromUser) => fileEditor.change(gitPreview, content, fromUser)"
                 @mount="fileEditor.bind($event, () => gitPreview)"
+                @compare-conflict="(payload) => openConflictCompare(gitPreview, payload)"
               />
             </div>
             <aside
@@ -1929,6 +1960,7 @@ onBeforeUnmount(() => {
               :word-wrap="wordWrap"
               @change="(content, fromUser) => fileEditor.change(filePreview, content, fromUser)"
               @mount="onFileEditorMount"
+              @compare-conflict="(payload) => openConflictCompare(filePreview, payload)"
             />
           </div>
           <div v-else-if="activeEditor.emptyFiles" class="empty-file-editor">
@@ -1976,6 +2008,7 @@ onBeforeUnmount(() => {
               :word-wrap="wordWrap"
               @change="onEditorChange"
               @mount="onFileEditorMount"
+              @compare-conflict="(payload) => openConflictCompare(activeEditor, payload)"
             />
           </div>
         </div>

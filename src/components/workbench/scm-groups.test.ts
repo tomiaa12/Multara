@@ -35,6 +35,29 @@ describe("scmGroups", () => {
     expect(groups.untracked).toHaveLength(0);
   });
 
+  test("keeps every porcelain conflict code in the merge group", () => {
+    const groups = scmGroups([
+      file("uu.ts", "U", "U"),
+      file("aa.ts", "A", "A"),
+      file("dd.ts", "D", "D"),
+      file("au.ts", "A", "U"),
+      file("ua.ts", "U", "A"),
+      file("du.ts", "D", "U"),
+      file("ud.ts", "U", "D"),
+    ]);
+    expect(groups.merge.map((item) => item.path)).toEqual([
+      "aa.ts",
+      "au.ts",
+      "dd.ts",
+      "du.ts",
+      "ua.ts",
+      "ud.ts",
+      "uu.ts",
+    ]);
+    expect(groups.staged).toHaveLength(0);
+    expect(groups.changes).toHaveLength(0);
+  });
+
   test("letters follow the group side", () => {
     const both = file("src/app.ts", "A", "M");
     expect(scmResourceLetter(both, "staged")).toBe("A");

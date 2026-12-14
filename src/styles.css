@@ -6247,7 +6247,9 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
   color: var(--color-text-strong);
 }
 .scm-file.git-deleted .scm-file-name,
-.scm-file.git-deleted .scm-file-path {
+.scm-file.git-deleted .scm-file-path,
+.scm-file.git-strike .scm-file-name,
+.scm-file.git-strike .scm-file-path {
   text-decoration: line-through;
 }
 .scm-file > .ds-tooltip-trigger:has(> .tree-git-badge) {
@@ -6419,7 +6421,8 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
 .scm-file-tree .tree-entry.selected > .scm-file-actions + .ds-tooltip-trigger {
   margin-left: 0;
 }
-.scm-file-tree .tree-entry.git-deleted .tree-name {
+.scm-file-tree .tree-entry.git-deleted .tree-name,
+.scm-file-tree .tree-entry.git-strike .tree-name {
   text-decoration: line-through;
 }
 .scm-dir small,
@@ -7652,7 +7655,8 @@ body.is-dragging-workspace-file * {
   margin-left: 0;
 }
 .file-tree .tree-entry.git-deleted .tree-name,
-.scm-file-tree .tree-entry.git-deleted .tree-name {
+.scm-file-tree .tree-entry.git-deleted .tree-name,
+.scm-file-tree .tree-entry.git-strike .tree-name {
   text-decoration: line-through;
 }
 .tree-git-badge {

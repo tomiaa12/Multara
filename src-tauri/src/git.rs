@@ -1477,7 +1477,8 @@ pub(crate) fn validate_branch(git_command: &str, root: &str, branch: &str) -> Re
 }
 
 fn validate_revision(value: &str) -> Result<(), String> {
-    if value == "HEAD" {
+    // `:1` `:2` `:3` 是合并冲突的基线 / 我方 / 对方，`revision_file` 拼成 `:1:path`。
+    if value == "HEAD" || value == ":1" || value == ":2" || value == ":3" {
         return Ok(());
     }
     let hex = value.strip_suffix('^').unwrap_or(value);

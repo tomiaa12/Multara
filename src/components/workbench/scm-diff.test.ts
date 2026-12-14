@@ -38,11 +38,25 @@ describe("scmDiffPlan", () => {
       modified: "worktree",
       short: "合并",
     });
+    expect(scmDiffPlan({ group: "merge", status: "DU", path: "src/a.ts" })).toMatchObject({
+      original: { rev: ":1" },
+      modified: { rev: ":3" },
+      tabName: "a.ts（传入）",
+    });
+    expect(scmDiffPlan({ group: "merge", status: "UD", path: "src/a.ts" })).toMatchObject({
+      original: { rev: ":1" },
+      modified: { rev: ":2" },
+      tabName: "a.ts（当前）",
+    });
   });
 
   test("opens untracked files and merge conflicts as the file itself", () => {
     expect(scmOpensAsFile("untracked")).toBe(true);
     expect(scmOpensAsFile("merge")).toBe(true);
+    expect(scmOpensAsFile("merge", "UU")).toBe(true);
+    expect(scmOpensAsFile("merge", "AA")).toBe(true);
+    expect(scmOpensAsFile("merge", "DU")).toBe(false);
+    expect(scmOpensAsFile("merge", "UD")).toBe(false);
     expect(scmOpensAsFile("changes")).toBe(false);
     expect(scmOpensAsFile("staged")).toBe(false);
     expect(scmOpensAsFile("staged", "A")).toBe(true);

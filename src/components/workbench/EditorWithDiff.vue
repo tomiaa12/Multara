@@ -50,6 +50,7 @@ const emit = defineEmits<{
   "open-changes": [payload: ScmOpenChangesPayload];
   "git-mutate": [];
   "blame-action": [action: BlameWorkbenchAction];
+  "compare-conflict": [payload: { current: string; incoming: string }];
 }>();
 
 const diffStore = useDiffStore();
@@ -138,7 +139,11 @@ function onEditorMount(editor: MonacoNS.editor.IStandaloneCodeEditor) {
     );
     gutterRef.value.schedule(true);
   }
-  conflictRef.value = new MergeConflictEditor(editor, () => Boolean(props.readOnly || props.writing));
+  conflictRef.value = new MergeConflictEditor(
+    editor,
+    () => Boolean(props.readOnly || props.writing),
+    (current, incoming) => emit("compare-conflict", { current, incoming }),
+  );
 
   editorDisposables.push(
     editor.onDidChangeModelContent((event) => {
