@@ -47,12 +47,12 @@ withDefaults(defineProps<{
         :stage-only="true"
         :dialog-title="t('dashboard.col.workers')"
       />
+      <UiCountBadge
+        v-if="unreadCount"
+        class="req-project-row-unread"
+        tone="primary"
+        :count="unreadCount"
+      />
     </span>
-    <UiCountBadge
-      v-if="unreadCount"
-      class="req-project-row-unread"
-      tone="primary"
-      :count="unreadCount"
-    />
   </span>
 </template>

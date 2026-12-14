@@ -190,6 +190,21 @@ const browserUrls = ref<string[]>([]);
 const terminalHeight = ref(readTerminalHeight());
 const profiles = ref<TerminalProfile[]>([]);
 const defaultProfile = ref(localStorage.getItem("multara.terminal.defaultProfile") || "");
+const terminalPick = ref(false);
+const terminalPickReuse = ref(false);
+const terminalPickQuery = ref("");
+const terminalPickIndex = ref(0);
+const terminalPickInput = ref<HTMLInputElement | null>(null);
+const terminalPickEl = ref<HTMLElement | null>(null);
+const pendingTerminalProfile = ref<string | undefined>();
+const terminalPickChoices = computed(() => {
+  const query = terminalPickQuery.value.trim().toLowerCase();
+  return props.workspaces.filter((item) => {
+    if (!query) return true;
+    const path = item.workPath || item.sourcePath;
+    return item.name.toLowerCase().includes(query) || path.toLowerCase().includes(query);
+  });
+});
 
 const workspace = computed(() => props.workspaces.find((item) => item.id === props.workspaceId) ?? props.workspaces[0] ?? null);
 const openWorkspaceIds = ref(new Set<string>());
@@ -647,18 +662,75 @@ function toggleFiles() {
   writeLayout();
 }
 
+async function openTerminalFor(target: Workspace) {
+  allowTerminalFocus();
+  const reuse = terminalPickReuse.value;
+  const profile = pendingTerminalProfile.value;
+  terminalPick.value = false;
+  terminalPickReuse.value = false;
+  pendingTerminalProfile.value = undefined;
+  terminalOpen.value = true;
+  writeLayout();
+  const cwd = target.workPath || target.sourcePath;
+  if (reuse && !profile) {
+    await ensureWorkspaceTerminal({
+      workspaceId: target.id,
+      cwd,
+      title: target.name,
+      projectId: target.projectId,
+    });
+    return;
+  }
+  await openTerminalSession({
+    workspaceId: target.id,
+    cwd,
+    title: target.name,
+    projectId: target.projectId,
+    profile,
+  });
+}
+
+async function openNewTerminalPicker(reuse = false) {
+  if (!props.workspaces.length) return;
+  terminalPickReuse.value = reuse;
+  if (props.workspaces.length === 1) {
+    await openTerminalFor(props.workspaces[0]!);
+    return;
+  }
+  terminalPick.value = true;
+  terminalPickQuery.value = "";
+  terminalPickIndex.value = 0;
+  await nextTick();
+  terminalPickInput.value?.focus();
+}
+
+function confirmTerminalPick() {
+  const choice = terminalPickChoices.value[terminalPickIndex.value] ?? terminalPickChoices.value[0];
+  if (choice) void openTerminalFor(choice);
+}
+
+function moveTerminalPick(delta: number) {
+  const count = terminalPickChoices.value.length;
+  if (!count) return;
+  terminalPickIndex.value = (terminalPickIndex.value + delta + count) % count;
+}
+
+function onTerminalPickOutside(event: PointerEvent) {
+  if (!terminalPick.value || terminalPickQuery.value.trim()) return;
+  const root = terminalPickEl.value;
+  if (root && event.target instanceof Node && root.contains(event.target)) return;
+  terminalPick.value = false;
+}
+
 async function toggleTerminal() {
   allowTerminalFocus();
-  terminalOpen.value = !terminalOpen.value;
-  writeLayout();
-  const current = workspace.value;
-  if (!terminalOpen.value || !current) return;
-  await ensureWorkspaceTerminal({
-    workspaceId: current.id,
-    cwd: current.workPath || current.sourcePath,
-    title: current.name,
-    projectId: current.projectId,
-  });
+  if (terminalOpen.value) {
+    terminalPick.value = false;
+    terminalOpen.value = false;
+    writeLayout();
+    return;
+  }
+  await openNewTerminalPicker(true);
 }
 
 const addMenu = ref<{ x: number; y: number } | null>(null);
@@ -1180,17 +1252,8 @@ async function applySearchReplace(workspaceId: string, path: string, content: st
 }
 
 async function createTerminal(profile?: string) {
-  const current = workspace.value;
-  if (!current) return;
-  terminalOpen.value = true;
-  await openTerminalSession({
-    workspaceId: current.id,
-    cwd: current.workPath || current.sourcePath,
-    title: current.name,
-    projectId: current.projectId,
-    profile: typeof profile === "string" ? profile : undefined,
-  });
-  writeLayout();
+  if (typeof profile === "string") pendingTerminalProfile.value = profile;
+  await openNewTerminalPicker(false);
 }
 
 async function splitTerminal() {
@@ -1571,8 +1634,18 @@ onActivated(() => {
   void nextTick(watchFloatHost);
 });
 
+watch(terminalPick, (open) => {
+  if (open) window.addEventListener("pointerdown", onTerminalPickOutside, true);
+  else {
+    terminalPickReuse.value = false;
+    pendingTerminalProfile.value = undefined;
+    window.removeEventListener("pointerdown", onTerminalPickOutside, true);
+  }
+});
+
 onDeactivated(() => {
   railActive.value = false;
+  terminalPick.value = false;
   window.removeEventListener("keydown", onKeydown);
   void explorerBackend.watchWorkspaces(gitWatchOwner, [], watcherExcludes.value).catch(() => undefined);
   floatHostObserver?.disconnect();
@@ -1592,7 +1665,9 @@ onBeforeUnmount(() => {
   void explorerBackend.watchWorkspaces(gitWatchOwner, [], watcherExcludes.value).catch(() => undefined);
   fileCursor?.dispose();
   fileCursor = null;
+  terminalPick.value = false;
   window.removeEventListener("keydown", onKeydown);
+  window.removeEventListener("pointerdown", onTerminalPickOutside, true);
   floatHostObserver?.disconnect();
   floatHostObserver = null;
   document.body.classList.remove("is-dragging-inbox-float");
@@ -2137,6 +2212,40 @@ onBeforeUnmount(() => {
     @select="onAddMenu"
     @close="addMenu = null"
   />
+  <Teleport to="body">
+    <div v-if="terminalPick" class="inbox-terminal-pick">
+      <div
+        v-motion="'dropdown'"
+        ref="terminalPickEl"
+        class="quick-pick"
+        role="dialog"
+        :aria-label="t('workbench.terminalPickTitle')"
+      >
+        <input
+          ref="terminalPickInput"
+          v-model="terminalPickQuery"
+          :placeholder="t('workbench.terminalPickPlaceholder')"
+          :aria-label="t('workbench.terminalPickTitle')"
+          @keydown.escape.stop="terminalPick = false"
+          @keydown.enter.prevent="confirmTerminalPick"
+          @keydown.down.prevent="moveTerminalPick(1)"
+          @keydown.up.prevent="moveTerminalPick(-1)"
+        />
+        <button
+          v-for="(item, index) in terminalPickChoices"
+          :key="item.id"
+          type="button"
+          :class="{ active: index === terminalPickIndex }"
+          @click="openTerminalFor(item)"
+          @mouseenter="terminalPickIndex = index"
+        >
+          <Codicon :name="item.kind === 'git' ? 'repo' : 'folder'" :size="16" />
+          <span>{{ item.name }}</span>
+        </button>
+        <p v-if="!terminalPickChoices.length">{{ t('workbench.noMatchingProjects') }}</p>
+      </div>
+    </div>
+  </Teleport>
   <div v-if="terminalOpen" class="inbox-chat-terminal">
     <TerminalPanel
       :sessions="sessions"

@@ -12325,6 +12325,21 @@ body.is-dragging-task .task-board {
 .inbox-chat-terminal > .bottom-panel {
   width: 100%;
 }
+.inbox-terminal-pick {
+  position: fixed;
+  z-index: 80;
+  top: calc(var(--layout-header-height) + 8px);
+  left: 50%;
+  width: min(600px, calc(100% - 24px));
+  transform: translateX(-50%);
+}
+.inbox-terminal-pick > .quick-pick {
+  position: relative;
+  top: auto;
+  left: auto;
+  width: 100%;
+  transform: none;
+}
 .inbox-page.has-file-review {
   grid-template-columns: var(--inbox-rail, 340px) minmax(0, 1fr) 4px var(--inbox-review-width, 420px);
 }
@@ -15819,9 +15834,11 @@ label.settings-row:hover {
 }
 /* 执行模式侧栏 / 工作台切换需求：同一行布局（名称 + 谁在工作） */
 .req-project-row {
-  display: grid;
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
   flex: 1;
-  gap: var(--spacing-1-5);
+  gap: var(--spacing-2);
   min-width: 0;
   overflow: hidden;
   white-space: normal;
@@ -15835,12 +15852,12 @@ label.settings-row:hover {
   min-width: 0;
 }
 .req-project-row-unread {
-  grid-column: 2;
-  grid-row: 1 / span 2;
+  flex: 0 0 auto;
   align-self: center;
 }
 .inbox-list button > span.req-project-row:not(.agent-avatar):not(.inbox-meta):not(.ds-tooltip-trigger) {
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-flow: row nowrap;
   align-items: center;
   column-gap: var(--spacing-2);
 }
@@ -15877,6 +15894,9 @@ label.settings-row:hover {
   color: var(--color-text);
 }
 .req-project-row-workers {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
   min-width: 0;
   max-width: 100%;
 }
@@ -15898,8 +15918,6 @@ label.settings-row:hover {
   margin-left: auto;
 }
 .req-run .req-project-row-unread {
-  grid-column: auto;
-  grid-row: auto;
   flex: 0 0 auto;
 }
 .ds-select-option .req-project-row .agent-avatar {
@@ -15907,8 +15925,11 @@ label.settings-row:hover {
   height: 16px;
   font-size: 8px;
 }
-/* 无人可展示时不占位（只有「—」）；运行中 / 空闲头像+相对时间都保留 */
-.req-project-row-workers:has(> .avatar-stack-empty) {
+/* 无人可展示时不占位（只有「—」）；有未读数时仍要留出角标。运行中 / 空闲头像+相对时间都保留 */
+.req-project-row-workers:has(> .avatar-stack-empty):not(:has(.req-project-row-unread)) {
+  display: none;
+}
+.req-project-row-workers > .avatar-stack-empty {
   display: none;
 }
 .req-project-row-workers .agent-live-status {
