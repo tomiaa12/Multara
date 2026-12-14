@@ -118,6 +118,24 @@ export interface HomeIndex {
   squads: Map<string, Squad>;
 }
 
+/**
+ * 需求列表把会话算到哪些需求上。
+ * 任务 @ 需求会关联那些需求，运行中的头像跟着出现。
+ * 需求对话里的 @ 不关联，头像只留在这条对话自己的需求上。
+ */
+export function sessionProjectsForHome(
+  session: { id: string; projectId?: string | null; projectIds?: string[] },
+  taskSessionIds: ReadonlySet<string>,
+): string[] {
+  const linked = session.projectIds?.length
+    ? session.projectIds
+    : session.projectId
+      ? [session.projectId]
+      : [];
+  if (taskSessionIds.has(session.id)) return linked;
+  return session.projectId ? [session.projectId] : [];
+}
+
 function groupByProject<T extends { projectId?: string | null; projectIds?: string[] }>(items: T[]) {
   const groups = new Map<string, T[]>();
   for (const item of items) {
@@ -157,11 +175,19 @@ export function buildHomeIndex(data: BootstrapData, runStates: Record<string, Ru
     if (!entry.agentIds.includes(event.agentId)) entry.agentIds.push(event.agentId);
     activeAgents.set(event.sessionId, entry);
   }
+  const taskSessionIds = new Set(data.tasks.map((task) => task.sessionId));
   return {
     // 会话专属工作区（例如解决冲突用的临时合并 Worktree）不算需求关联的项目
     workspaces: groupByProject(data.workspaces.filter((item) => !item.sessionId)),
     // wf-node: 工作流节点会话只在运行视图里查看，不进需求的会话列表
-    sessions: groupByProject(data.sessions.filter((item) => !isWorkflowNodeSession(item.id))),
+    sessions: groupByProject(
+      data.sessions
+        .filter((item) => !isWorkflowNodeSession(item.id))
+        .map((session) => ({
+          ...session,
+          projectIds: sessionProjectsForHome(session, taskSessionIds),
+        })),
+    ),
     sessionById: new Map(data.sessions.map((item) => [item.id, item])),
     activity,
     activeAgents,

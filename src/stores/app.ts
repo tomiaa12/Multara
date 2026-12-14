@@ -20,6 +20,7 @@ import {
   tabScope,
 } from "./chat-open-tabs";
 import { clearLastProjectsPath } from "../views/dashboard/last-projects-path";
+import { sessionProjectsForHome } from "../views/dashboard/project-home";
 import { boardStatusFromRun } from "../views/task-board";
 import { setFileIconTheme } from "../file-icons";
 import { useDiffStore } from "./diff";
@@ -948,13 +949,13 @@ export const useAppStore = defineStore("app", () => {
   /** 该需求下是否有排队 / 运行中的智能体（删需求或卸项目前先拦） */
   function projectHasActiveRuns(projectId: string) {
     const sessions = data.value?.sessions ?? [];
+    const taskSessionIds = new Set((data.value?.tasks ?? []).map((task) => task.sessionId));
     for (const event of Object.values(runStates.value)) {
       if (event.status !== "queued" && event.status !== "running") continue;
       if (event.runId.startsWith("pending:")) continue;
       const session = sessions.find((item) => item.id === event.sessionId);
       if (!session) continue;
-      if (session.projectId === projectId) return true;
-      if ((session.projectIds ?? []).includes(projectId)) return true;
+      if (sessionProjectsForHome(session, taskSessionIds).includes(projectId)) return true;
     }
     return false;
   }

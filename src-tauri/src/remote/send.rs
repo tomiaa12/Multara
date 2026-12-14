@@ -189,16 +189,7 @@ fn ensure_session_worktrees(
         if dedicated {
             return Ok(());
         }
-        let mut linked = session::linked_project_ids(&db, session_id).map_err(internal)?;
-        let before = linked.len();
-        for id in commands::referenced_requirement_ids(content) {
-            if !linked.contains(&id) {
-                linked.push(id);
-            }
-        }
-        if linked.len() != before {
-            session::replace_linked_projects(&db, session_id, &linked).map_err(internal)?;
-        }
+        commands::link_referenced_requirements(&db, session_id, content).map_err(internal)?;
         let sources = session::session_workspaces(&db, session_id).map_err(internal)?;
         if sources.iter().any(|workspace| workspace.kind != "git") {
             return Err(RemoteError::new(

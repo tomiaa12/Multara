@@ -4959,15 +4959,25 @@ pub(crate) fn referenced_requirement_ids(content: &str) -> Vec<String> {
         .collect()
 }
 
-/// 用户在消息里点名了某个需求并要求改代码时，把该需求的工作区绑进当前会话，
-/// 这样本次运行才有可写的工作区，而不是被提示词限制在临时目录里。
-fn link_referenced_requirements(
+/// 任务消息里 @ 了需求时，把该需求绑进任务会话，运行才能写它的工作区。
+/// 需求自己的对话里 @ 另一个需求只是点名，不关联，避免对方也出现「工作中」头像。
+pub(crate) fn link_referenced_requirements(
     db: &Connection,
     session_id: &str,
     content: &str,
 ) -> Result<(), String> {
     let wanted = referenced_requirement_ids(content);
     if wanted.is_empty() {
+        return Ok(());
+    }
+    let is_task: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE session_id=?1)",
+            [session_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    if !is_task {
         return Ok(());
     }
     let mut linked = session::linked_project_ids(db, session_id)?;
@@ -7959,6 +7969,40 @@ mod tests {
     fn collects_referenced_requirement_ids_in_order_without_duplicates() {
         let content = "改一下\n[实体引用] requirement p1 %E9%9C%80%E6%B1%82\n[实体引用] agent a1 x\n[实体引用] requirement p2 y\n[实体引用] requirement p1 z";
         assert_eq!(super::referenced_requirement_ids(content), ["p1", "p2"]);
+    }
+
+    #[test]
+    fn mentioning_a_requirement_links_only_task_sessions() {
+        let db = Connection::open_in_memory().unwrap();
+        crate::database::migrate(&db).unwrap();
+        db.execute_batch(
+            "INSERT INTO projects (id, name, created_at, opened_at) VALUES
+               ('p1', '需求一', 'now', 'now'),
+               ('p2', '需求二', 'now', 'now');
+             INSERT INTO chat_sessions
+               (id, project_id, title, target_type, target_id, created_at, updated_at)
+             VALUES
+               ('chat', 'p1', '需求对话', 'agent', 'miku', 'now', 'now'),
+               ('task-session', NULL, '任务', 'agent', 'miku', 'now', 'now');
+             INSERT INTO session_projects (session_id, project_id, sort_order) VALUES
+               ('chat', 'p1', 0);
+             INSERT INTO tasks
+               (id, session_id, title, description, agent_id, status, created_at, updated_at)
+             VALUES
+               ('t1', 'task-session', '任务', '', 'miku', 'todo', 'now', 'now');",
+        )
+        .unwrap();
+        let mention = "[实体引用] requirement p2 需求二";
+        super::link_referenced_requirements(&db, "chat", mention).unwrap();
+        super::link_referenced_requirements(&db, "task-session", mention).unwrap();
+        assert_eq!(
+            crate::session::linked_project_ids(&db, "chat").unwrap(),
+            ["p1"]
+        );
+        assert_eq!(
+            crate::session::linked_project_ids(&db, "task-session").unwrap(),
+            ["p2"]
+        );
     }
 
     use std::collections::HashMap;

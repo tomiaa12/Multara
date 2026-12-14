@@ -268,6 +268,73 @@ describe("buildHomeProject workers", () => {
     expect(home.activityLabel).toBe("");
   });
 
+  it("需求对话 @ 另一个需求时，对方不出现工作中头像；任务关联的需求会", () => {
+    const other: Project = { ...project, id: "p2", name: "需求 B" };
+    const running = {
+      r1: {
+        runId: "r1",
+        sessionId: "chat",
+        agentId: "miku",
+        status: "running" as const,
+        chunk: null,
+        error: null,
+        timelineItem: null,
+        elapsedMs: null,
+      },
+      r2: {
+        runId: "r2",
+        sessionId: "task-session",
+        agentId: "reviewer",
+        status: "running" as const,
+        chunk: null,
+        error: null,
+        timelineItem: null,
+        elapsedMs: null,
+      },
+    };
+    const data = baseData({
+      sessions: [
+        {
+          id: "chat",
+          projectId: "p1",
+          projectIds: ["p1", "p2"],
+          title: "需求里的对话",
+          targetType: "agent",
+          targetId: "miku",
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-02T00:00:00Z",
+        },
+        {
+          id: "task-session",
+          projectId: "p2",
+          projectIds: ["p2"],
+          title: "任务",
+          targetType: "agent",
+          targetId: "reviewer",
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-02T00:00:00Z",
+        },
+      ],
+      tasks: [
+        {
+          id: "t1",
+          sessionId: "task-session",
+          title: "任务",
+          description: "",
+          agentId: "reviewer",
+          status: "in_progress",
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-02T00:00:00Z",
+        },
+      ],
+    });
+    const mentioned = buildHomeProject(other, data, running);
+    expect(mentioned.workers.map((item) => item.key)).toEqual(["agent:reviewer"]);
+    expect(mentioned.filters).toContain("running");
+    const own = buildHomeProject(project, data, running);
+    expect(own.workers.map((item) => item.key)).toEqual(["agent:miku"]);
+  });
+
   it("运行时全局名额满了时，别的会话里等待的智能体算排队中", () => {
     const data = baseData({
       runtimes: [{
