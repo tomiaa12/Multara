@@ -15940,8 +15940,24 @@ label.settings-row:hover {
   font-weight: var(--font-weight-regular);
   color: var(--color-text-secondary);
 }
+.req-run .req-run-list,
+.req-run .req-run-list > li,
+.req-run .req-run-list > li > button {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
 .req-run .inbox-list button > .req-project-row {
   width: 100%;
+  max-width: 100%;
+}
+.req-run .req-project-row-workers .agent-avatar,
+.req-run .req-project-row-workers .ds-avatar,
+.req-run .req-project-row-workers .ds-avatar-stack,
+.req-run .req-project-row-workers .ds-avatar-stack-more,
+.req-run .req-project-row-workers .agent-live-spinner {
+  flex: 0 0 auto;
+  flex-shrink: 0;
 }
 .ds-select-option .req-project-row-name {
   font-size: inherit;
@@ -16348,9 +16364,9 @@ button.req-status-value:hover {
   vertical-align: middle;
 }
 .req-col-name {
-  width: auto;
+  width: 100%;
   min-width: 0;
-  max-width: 22rem;
+  max-width: 0;
 }
 .req-col-fluid {
   width: 1%;
@@ -16359,8 +16375,7 @@ button.req-status-value:hover {
 }
 .req-col-agents {
   width: 1%;
-  min-width: 9rem;
-  max-width: 16rem;
+  min-width: max-content;
   white-space: nowrap;
 }
 .req-col-actions {
@@ -16385,6 +16400,8 @@ button.req-status-value:hover {
   min-width: 0;
 }
 .req-table-name strong {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -16406,10 +16423,16 @@ button.req-status-value:hover {
   white-space: nowrap;
 }
 .req-col-fluid .overflow-summary,
-.req-col-fluid .ds-avatar-stack,
-.req-col-agents .ds-avatar-stack,
-.req-col-agents .agent-live-status {
+.req-col-fluid .ds-avatar-stack {
   max-width: 100%;
+}
+.req-col-agents .agent-avatar,
+.req-col-agents .ds-avatar,
+.req-col-agents .ds-avatar-stack,
+.req-col-agents .ds-avatar-stack-more,
+.req-col-agents .agent-live-spinner {
+  flex: 0 0 auto;
+  flex-shrink: 0;
 }
 .overflow-summary {
   display: flex;
