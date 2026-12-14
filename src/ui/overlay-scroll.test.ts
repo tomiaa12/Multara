@@ -9,6 +9,7 @@ import {
   canAttachOverlayScroll,
   detachOverlayScrollTree,
   overlaySliderMetrics,
+  scanOverlayScroll,
   startOverlayScrollObserver,
   stopOverlayScrollObserver,
 } from "./overlay-scroll";
@@ -109,7 +110,64 @@ describe("attachOverlayScroll", () => {
     attachOverlayScroll(el);
     expect(el.querySelector(`.${BAR_CLASS}`)).toBeNull();
   });
+
+  test("scanDomNode picks up a taller scroll height", async () => {
+    const el = scrollHost();
+    let scrollHeight = 40;
+    mockScrollBox(el, () => scrollHeight);
+    document.body.appendChild(el);
+    attachOverlayScroll(el);
+    await frame();
+    const bar = el.querySelector(`.${BAR_CLASS}.is-vertical`);
+    expect(bar?.classList.contains("is-needed")).toBe(false);
+
+    scrollHeight = 400;
+    scanOverlayScroll(el);
+    await frame();
+    expect(bar?.classList.contains("is-needed")).toBe(true);
+    const slider = bar?.querySelector(".vs-overlay-slider") as HTMLElement;
+    expect(slider.style.height).toBe(`${overlaySliderMetrics(100, 400, 0).size}px`);
+  });
+
+  test("appended content rescans like scanDomNode", async () => {
+    const el = scrollHost();
+    let scrollHeight = 40;
+    mockScrollBox(el, () => scrollHeight);
+    document.body.appendChild(el);
+    attachOverlayScroll(el);
+    await frame();
+    const bar = el.querySelector(`.${BAR_CLASS}.is-vertical`);
+    expect(bar?.classList.contains("is-needed")).toBe(false);
+
+    scrollHeight = 400;
+    el.appendChild(document.createElement("div"));
+    await vi.waitFor(() => {
+      expect(bar?.classList.contains("is-needed")).toBe(true);
+    });
+  });
 });
+
+function scrollHost(): HTMLDivElement {
+  const el = document.createElement("div");
+  el.className = HOST_CLASS;
+  el.style.overflowY = "auto";
+  return el;
+}
+
+function mockScrollBox(el: HTMLElement, scrollHeight: () => number): void {
+  Object.defineProperty(el, "clientHeight", { configurable: true, get: () => 100 });
+  Object.defineProperty(el, "clientWidth", { configurable: true, get: () => 80 });
+  Object.defineProperty(el, "scrollHeight", { configurable: true, get: scrollHeight });
+  Object.defineProperty(el, "scrollWidth", { configurable: true, get: () => 80 });
+  Object.defineProperty(el, "scrollTop", { configurable: true, get: () => 0 });
+  Object.defineProperty(el, "scrollLeft", { configurable: true, get: () => 0 });
+}
+
+function frame(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => resolve());
+  });
+}
 
 describe("startOverlayScrollObserver", () => {
   test("attaches when a vs-scroll node appears", async () => {

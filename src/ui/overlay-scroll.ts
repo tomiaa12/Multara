@@ -3,6 +3,10 @@
  * 系统滚动条藏掉，滑块 absolute 叠在宿主上（宿主 transform 关进本地 stacking），
  * 每帧用 scrollTop/Left 贴齐可视区；层级用 --z-overlay-scroll。
  *
+ * 尺寸走 VS Code DomScrollableElement.scanDomNode：读 client/scroll 的宽高和滚动位置，
+ * 合并到下一帧再画滑块。视口、内容子节点的 ResizeObserver，以及子树增删和文本变更，
+ * 都只调用 scanDomNode。滑块几何不在观察回调里改。
+ *
  * 不用 position:fixed：WebKit 在 overflow:auto + transform 上会把 fixed 子节点跟着内容滚走。
  * 不包裹节点（Vue 会丢 vnode），滑块作为宿主最后一个子节点插入。
  * contenteditable / 表单控件跳过，避免滑块进文档内容。
@@ -83,6 +87,7 @@ class OverlayScroll {
   private readonly listenOn: HTMLElement;
   private readonly resizeObserver: ResizeObserver;
   private readonly mutationObserver: MutationObserver;
+  private readonly observedContent = new Set<Element>();
   private hideTimer = 0;
   private raf = 0;
   private dragging = false;
@@ -109,18 +114,40 @@ class OverlayScroll {
     this.listenOn.addEventListener("pointerenter", this.onPointerEnter);
     this.listenOn.addEventListener("pointerleave", this.onPointerLeave);
 
-    this.resizeObserver = new ResizeObserver(() => {
-      this.hostStyle = null;
-      this.remeasure = true;
-      this.scheduleRender();
-    });
+    this.resizeObserver = new ResizeObserver(() => this.scanDomNode());
     this.resizeObserver.observe(this.el);
     this.mutationObserver = new MutationObserver((records) => {
       if (records.every((record) => this.isOwnMutation(record))) return;
-      this.scheduleRender();
+      this.scanDomNode();
     });
     this.mutationObserver.observe(this.el, { childList: true, subtree: true, characterData: true });
+    this.scanDomNode();
+  }
+
+  /**
+   * 对齐 DomScrollableElement.scanDomNode：重新读取滚动尺寸和位置。
+   * 内容缩短时先丢掉滑块 translate，避免它把 scrollHeight / scrollWidth 撑在旧范围上。
+   */
+  scanDomNode(): void {
+    if (this.disposed) return;
+    this.hostStyle = null;
+    this.remeasure = true;
+    this.syncContentObservation();
     this.scheduleRender();
+  }
+
+  private syncContentObservation(): void {
+    const next = new Set<Element>();
+    for (const child of this.el.children) {
+      if (!(child instanceof HTMLElement) || child.classList.contains(BAR_CLASS)) continue;
+      next.add(child);
+      if (!this.observedContent.has(child)) this.resizeObserver.observe(child);
+    }
+    for (const child of this.observedContent) {
+      if (!next.has(child)) this.resizeObserver.unobserve(child);
+    }
+    this.observedContent.clear();
+    for (const child of next) this.observedContent.add(child);
   }
 
   dispose(): void {
@@ -129,6 +156,7 @@ class OverlayScroll {
     window.clearTimeout(this.hideTimer);
     if (this.raf) cancelAnimationFrame(this.raf);
     this.resizeObserver.disconnect();
+    this.observedContent.clear();
     this.mutationObserver.disconnect();
     this.el.removeEventListener("scroll", this.onScroll);
     this.listenOn.removeEventListener("pointerenter", this.onPointerEnter);
@@ -393,6 +421,11 @@ export function detachOverlayScroll(el: HTMLElement): void {
   attached.get(el)?.dispose();
 }
 
+/** 内容或布局写完后调用，等价于 VS Code 的 `DomScrollableElement.scanDomNode`。 */
+export function scanOverlayScroll(el: HTMLElement): void {
+  attached.get(el)?.scanDomNode();
+}
+
 function walkOverlayHosts(root: ParentNode, visit: (el: HTMLElement) => void): void {
   if (root instanceof HTMLElement && root.classList.contains(HOST_CLASS)) visit(root);
   root.querySelectorAll?.(`.${HOST_CLASS}`).forEach((node) => {
@@ -453,6 +486,7 @@ export const overlayScrollDirective: Directive<HTMLElement> = {
   updated(el) {
     el.classList.add(HOST_CLASS);
     attachOverlayScroll(el);
+    scanOverlayScroll(el);
   },
   unmounted(el) {
     detachOverlayScroll(el);
