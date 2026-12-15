@@ -9,6 +9,7 @@ import RichContent from "./RichContent.vue";
 import PlanPreviewModal from "./PlanPreviewModal.vue";
 import type { PlanEntry } from "./plan-state";
 import { PLAN_PREVIEW_STEPS, PLAN_STATUS_TONE, undoableChangedFiles } from "./plan-card";
+import { rowUiFlag } from "./row-ui-state";
 
 /** 卡片不放操作：批准 / 拒绝在输入框上方的 ComposerPlanHint 和预览弹窗，完善直接在输入框回复 */
 const props = withDefaults(defineProps<{
@@ -24,7 +25,7 @@ const store = useAppStore();
 const diffStore = useDiffStore();
 const { t } = useI18n();
 
-const expanded = ref(false);
+const expanded = rowUiFlag(() => `plan:${props.entry.key}`);
 const previewing = ref(false);
 const undoing = ref(false);
 const undoNotice = ref("");

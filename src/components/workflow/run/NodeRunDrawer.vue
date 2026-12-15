@@ -294,7 +294,8 @@ async function doSkip() {
 }
 .drawer-chat { flex: 1; min-height: 0; }
 /* 提问卡贴在底部，限高后选项自己滚，消息区仍能看到上面的回答 */
-.drawer-chat :deep(.message-list) {
+.drawer-chat :deep(.message-list),
+.drawer-chat :deep(.thread-host) {
   flex: 1 1 auto;
   min-height: 140px;
 }

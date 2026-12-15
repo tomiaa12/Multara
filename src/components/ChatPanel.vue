@@ -61,13 +61,14 @@ import { fileToBase64, PASTED_IMAGE_MAX_BYTES } from "../utils/file-base64";
 import { BROWSER_ATTACH_IMAGE, browserImageFile, elementIsShown } from "../views/inbox/browser-chat-attach";
 import { classifyClipboardEntry, resolvePathInWorkspaces, type OsDroppedEntry } from "./chat/workspace-file-drag";
 import * as explorerBackend from "../services/explorer-backend";
+import ChatThreadList from "./chat/virtual-thread/ChatThreadList.vue";
 import {
-  afterProgrammaticStick,
-  listIsAtBottom,
-  stickListToBottom,
-  syncStickyUserTurnPush,
-} from "./chat/chat-scroll";
-import { scrollListToMessage } from "./chat/scroll-to-message";
+  groupIdOfMessage,
+  groupMessagesByTurn,
+  groupNeedsKeepAlive,
+  type MessageGroup,
+  type ThreadListHandle,
+} from "./chat/virtual-thread/message-groups";
 import { lastUnansweredUser } from "./chat/unanswered-turn";
 import { followingUserAnswer } from "./chat/question-state";
 import { shouldHideAssistantSpeaker, subtaskEmbedForMessage } from "./chat/message-speaker";
@@ -191,7 +192,7 @@ function draftNodes(key: string) {
 }
 const pendingAttachments = ref<Record<string, MessageAttachmentInput[]>>({});
 const pendingPastes = ref<Record<string, Array<MessageAttachmentInput & { previewUrl: string }>>>({});
-const messageList = ref<HTMLElement | null>(null);
+const messageList = ref<ThreadListHandle | null>(null);
 const followBottom = ref(true);
 const sessionScroll = new Map<string, { scrollTop: number; atBottom: boolean }>();
 const composerError = ref("");
@@ -328,40 +329,10 @@ function subtaskEmbedForIndex(message: ChatMessage) {
   return subtaskEmbedForMessage(displayMessages.value, index);
 }
 
-const messageGroups = computed(() => {
-  const groups: Array<{ id: string; messages: typeof displayMessages.value }> = [];
-  for (const message of displayMessages.value) {
-    const current = groups.at(-1);
-    if (message.role === "user" || !current) {
-      groups.push({ id: message.id, messages: [message] });
-    } else {
-      current.messages.push(message);
-    }
-  }
-  return groups;
-});
-// 长对话只渲染最近若干轮，向上滚到顶再分批展开，避免上千个节点常驻 DOM。
-const GROUP_WINDOW = 30;
-const visibleGroupCount = ref(GROUP_WINDOW);
-const visibleGroups = computed(() =>
-  messageGroups.value.length > visibleGroupCount.value
-    ? messageGroups.value.slice(-visibleGroupCount.value)
-    : messageGroups.value,
-);
-const hiddenGroupCount = computed(() => messageGroups.value.length - visibleGroups.value.length);
+const messageGroups = computed(() => groupMessagesByTurn(displayMessages.value));
 const lastGroupId = computed(() => messageGroups.value.at(-1)?.id ?? "");
-let expandingEarlier = false;
-async function showEarlierGroups() {
-  const element = messageList.value;
-  if (!element || expandingEarlier || hiddenGroupCount.value <= 0) return;
-  expandingEarlier = true;
-  const before = element.scrollHeight;
-  const top = element.scrollTop;
-  visibleGroupCount.value += GROUP_WINDOW;
-  await nextTick();
-  // 保持用户正在看的那一行不动，新内容只出现在上方。
-  element.scrollTop = top + (element.scrollHeight - before);
-  expandingEarlier = false;
+function keepGroupAlive(group: MessageGroup) {
+  return groupNeedsKeepAlive(group, store.data?.settings);
 }
 const attachments = computed(() => pendingAttachments.value[composerStateKey()] ?? []);
 const pastedImages = computed(() => pendingPastes.value[composerStateKey()] ?? []);
@@ -1360,81 +1331,49 @@ function removeAttachment(path: string) {
   pendingAttachments.value[composerStateKey()] = attachments.value.filter((item) => item.path !== path);
 }
 
-/** 程序化滚底时忽略 scroll 事件，避免误关 followBottom。 */
-let suppressScrollFollow = false;
-/** 取消上一次 smooth 滚底的 scrollend / 超时监听。 */
-let cancelStickFollowRelease: (() => void) | null = null;
-function syncUserTurnPush() {
-  const element = messageList.value;
-  if (!element) return;
-  syncStickyUserTurnPush(element, props.stickyUserTurn);
-}
-
-function handleScroll() {
-  const element = messageList.value;
-  if (!element) return;
-  if (!suppressScrollFollow) followBottom.value = listIsAtBottom(element);
-  syncUserTurnPush();
-  if (element.scrollTop < 160 && hiddenGroupCount.value > 0) void showEarlierGroups();
+function onThreadFollowChange(following: boolean) {
+  followBottom.value = following;
 }
 
 function rememberSessionScroll(sessionId: string | undefined) {
-  const element = messageList.value;
-  if (!element || !sessionId) return;
+  const list = messageList.value;
+  if (!list || !sessionId) return;
   sessionScroll.set(sessionId, {
-    scrollTop: element.scrollTop,
-    atBottom: listIsAtBottom(element),
+    scrollTop: list.scrollTop(),
+    atBottom: list.isAtBottom(),
   });
 }
 
+/** 贴底并跟随（VS Code scrollToEnd）；行高测完后贴底锚定会把位置压到真实底部 */
 function scheduleStickToBottom(behavior: ScrollBehavior = "auto") {
-  const run = () => {
-    const element = messageList.value;
-    if (!element || !followBottom.value) return;
-    cancelStickFollowRelease?.();
-    suppressScrollFollow = true;
-    stickListToBottom(element, behavior);
-    cancelStickFollowRelease = afterProgrammaticStick(element, behavior, () => {
-      cancelStickFollowRelease = null;
-      // smooth 结束后再 snap 一次，吃掉动画期间异步撑高的内容
-      if (followBottom.value) stickListToBottom(element, "auto");
-      syncUserTurnPush();
-      suppressScrollFollow = false;
-    });
-  };
   void nextTick(() => {
-    run();
-    // smooth 不要连跑两次：第二次 scrollTo 会打断第一次动画，更容易半路停住
-    if (behavior === "auto") requestAnimationFrame(run);
+    if (!followBottom.value) return;
+    messageList.value?.scrollToEnd(behavior === "smooth");
   });
 }
 
 function applySessionScroll(sessionId: string | undefined) {
-  const element = messageList.value;
-  if (!element || !sessionId) return;
+  const list = messageList.value;
+  if (!list || !sessionId) return;
   const saved = sessionScroll.get(sessionId);
-  const atBottom = !saved || saved.atBottom;
-  followBottom.value = atBottom;
+  followBottom.value = !saved || saved.atBottom;
   if (!saved || saved.atBottom) {
     scheduleStickToBottom("auto");
     return;
   }
-  suppressScrollFollow = true;
-  element.scrollTop = Math.min(saved.scrollTop, element.scrollHeight);
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      suppressScrollFollow = false;
-    });
-  });
+  list.setScrollTop(saved.scrollTop);
+}
+
+/** 未读分割线所在轮滚到视口顶；分割线就在该轮里 */
+function revealUnread(messageId: string): boolean {
+  const list = messageList.value;
+  const rowId = groupIdOfMessage(messageGroups.value, messageId);
+  if (!list || !rowId) return false;
+  return list.revealElementInRow(rowId, `.chat-new-divider[data-message-id="${CSS.escape(messageId)}"]`);
 }
 
 function revealTranscript(sessionId: string | undefined) {
-  if (props.unreadMessageId && hiddenGroupCount.value > 0) {
-    // 目标消息可能在被折叠的早期轮次里，先全部展开再定位。
-    visibleGroupCount.value = messageGroups.value.length;
-    void nextTick(() => scrollListToMessage(messageList.value, props.unreadMessageId ?? null));
-  }
-  if (props.unreadMessageId && scrollListToMessage(messageList.value, props.unreadMessageId)) {
+  if (props.unreadMessageId && revealUnread(props.unreadMessageId)) {
     followBottom.value = false;
     return;
   }
@@ -1657,7 +1596,6 @@ watch(
   () => session.value?.id,
   (sessionId, previousId) => {
     if (previousId && previousId !== sessionId) rememberSessionScroll(previousId);
-    visibleGroupCount.value = GROUP_WINDOW;
     reaskTarget.value = null;
     reshuffleOpen.value = false;
     seenChipIds.value = new Set(
@@ -1862,29 +1800,12 @@ function closeCanvasModalInstance() {
   canvasModal.value = null;
   if (target) void canvas.close(target.sessionId, target.instanceId);
 }
-watch(
-  () => props.stickyUserTurn,
-  (enabled) => {
-    const list = messageList.value;
-    if (!list) return;
-    if (enabled && followBottom.value) scheduleStickToBottom("auto");
-    else syncStickyUserTurnPush(list, enabled);
-  },
-);
-watch(
-  () => [visibleGroups.value.length, lastGroupId.value] as const,
-  () => {
-    void nextTick(() => syncUserTurnPush());
-  },
-);
 onBeforeUnmount(() => {
   unregisterCloseSurface?.();
   unregisterCloseSurface = null;
   unregisterFiller?.();
   unregisterFiller = null;
   window.removeEventListener(BROWSER_ATTACH_IMAGE, onBrowserAttachImage);
-  cancelStickFollowRelease?.();
-  cancelStickFollowRelease = null;
   panelResize?.disconnect();
   panelResize = null;
   sessionTabs.value?.removeEventListener("wheel", onTabsWheel);
@@ -2086,23 +2007,36 @@ defineExpose({
         </div>
       </header>
 
-      <div ref="messageList" class="message-list vs-scroll" @scroll.passive="handleScroll">
-        <div v-if="!sessionMessages.length" class="chat-welcome">
+      <div v-if="!sessionMessages.length" class="message-list vs-scroll">
+        <div class="chat-welcome">
           <AgentAvatar :value="targetAvatar" :name="targetLabel" :size="34" />
           <h2>{{ t("chat.welcomeTitle") }}</h2>
           <p>{{ t("chat.welcomeHint") }}</p>
         </div>
-        <button
-          v-if="hiddenGroupCount > 0"
-          type="button"
-          class="chat-show-earlier"
-          @click="showEarlierGroups"
-        >{{ t("chat.showEarlier", { count: hiddenGroupCount }) }}</button>
-        <section
-          v-for="group in visibleGroups"
-          :key="group.id"
-          class="message-exchange"
-        >
+      </div>
+      <ChatThreadList
+        v-else
+        ref="messageList"
+        :items="messageGroups"
+        :sticky-prompt="stickyUserTurn"
+        :keep-alive="keepGroupAlive"
+        :aria-label="t('chat.messagesLabel')"
+        @follow-change="onThreadFollowChange"
+      >
+        <template #sticky="{ item: group }">
+          <ChatMessageItem
+            :message="group.messages[0]!"
+            :target-label="targetLabel"
+            :target-avatar="targetAvatar"
+            :target-value="targetValue"
+            :allow-target-change="false"
+            :enable-replay="false"
+            view-only
+            :compact="compact"
+          />
+        </template>
+        <template #default="{ item: group }">
+        <section class="message-exchange">
           <template v-for="(message, messageIndex) in group.messages" :key="message.id">
             <div
               v-if="message.id === unreadMessageId"
@@ -2233,7 +2167,8 @@ defineExpose({
             />
           </div>
         </section>
-      </div>
+        </template>
+      </ChatThreadList>
       <div v-if="pendingFailure" class="chat-send-failure vs-scroll">
         <div class="chat-queue-heading">
           <span>{{ t("chat.sendNotDelivered") }}</span>
@@ -2256,7 +2191,7 @@ defineExpose({
           class="scroll-to-bottom"
           variant="outline"
           size="small"
-          @click="scrollToBottom()"
+          @click="scrollToBottom('auto')"
         ><ArrowDown :size="14" />{{ t("chat.scrollToBottom") }}</UiButton>
       </div>
       <ChatQuestionCarousel

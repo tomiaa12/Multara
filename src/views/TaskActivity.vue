@@ -19,11 +19,17 @@ import { isGenUiEnabled } from "../components/chat/genui/block";
 import { feishuRecipients, formatAgentPrompt, isPastedImage, parseUserPromptNodes, visiblePromptText, type ComposerNode } from "../components/chat/composer-content";
 import { lastUnansweredUser } from "../components/chat/unanswered-turn";
 import { externalPathChip, workspacePathChip } from "../components/chat/composer-path-chips";
-import {
-  listIsAtBottom,
-  syncStickyUserTurnPush,
-} from "../components/chat/chat-scroll";
+import { listIsAtBottom } from "../components/chat/chat-scroll";
 import { scrollListToMessage } from "../components/chat/scroll-to-message";
+import ChatThreadList from "../components/chat/virtual-thread/ChatThreadList.vue";
+import PlainThreadList from "../components/chat/virtual-thread/PlainThreadList.vue";
+import {
+  groupIdOfMessage,
+  groupMessagesByTurn,
+  groupNeedsKeepAlive,
+  type MessageGroup,
+  type ThreadListHandle,
+} from "../components/chat/virtual-thread/message-groups";
 import {
   assignmentReplies,
   cardLiveAgentId,
@@ -88,6 +94,8 @@ const restoreNonce = ref(0);
 const restoreMessageId = ref("");
 let dirtyRollbackResolve: ((allowed: boolean) => void) | null = null;
 const logEl = ref<HTMLElement | null>(null);
+/** 收件箱 thread 的虚拟列表 */
+const threadList = ref<ThreadListHandle | null>(null);
 /** 收件箱 thread：主动上滚后断开跟流，避免回答过程中被拽回底部。 */
 const followBottom = ref(true);
 let suppressScrollFollow = false;
@@ -110,19 +118,11 @@ const pageActive = ref(true);
 const messages = computed(() => store.messages[props.sessionId] ?? []);
 provide(chatMessagesKey, messages);
 
-/** 与 ChatPanel 一致：每轮用户提问 + 后续助手回复包成 message-exchange，便于末轮撑满贴顶。 */
-const messageGroups = computed(() => {
-  const groups: Array<{ id: string; messages: typeof messages.value }> = [];
-  for (const message of messages.value) {
-    const current = groups.at(-1);
-    if (message.role === "user" || !current) {
-      groups.push({ id: message.id, messages: [message] });
-    } else {
-      current.messages.push(message);
-    }
-  }
-  return groups;
-});
+/** 与 ChatPanel 一致：每轮用户提问 + 后续助手回复为一组（收件箱 thread 里即虚拟列表的一行）。 */
+const messageGroups = computed(() => groupMessagesByTurn(messages.value));
+function keepGroupAlive(group: MessageGroup) {
+  return groupNeedsKeepAlive(group, store.data?.settings);
+}
 const lastGroupId = computed(() => messageGroups.value.at(-1)?.id ?? "");
 const session = computed(() => store.data?.sessions.find((item) => item.id === props.sessionId) ?? null);
 const agent = computed(() => store.data?.agents.find((item) => item.id === props.agentId));
@@ -521,41 +521,65 @@ function scrollParentOf(el: HTMLElement): HTMLElement | null {
   return null;
 }
 
-/** 收件箱 thread 滚自己的列表；任务详情滚整栏（标题、说明、动态在同一个滚动容器里）。 */
+/** 任务详情滚整栏（标题、说明、动态在同一个滚动容器里）；收件箱 thread 走虚拟列表，不经这里。 */
+function bindLog(instance: unknown) {
+  if (props.thread) {
+    threadList.value = (instance as ThreadListHandle | null) ?? null;
+    logEl.value = null;
+    return;
+  }
+  threadList.value = null;
+  logEl.value = ((instance as { $el?: HTMLElement } | null)?.$el) ?? null;
+}
+
 function scroller(): HTMLElement | null {
-  if (props.thread) return logEl.value;
   if (!props.docked) return null;
   const from = logEl.value ?? activityEl.value;
   if (!from) return null;
   return scrollParentOf(from);
 }
 
-function syncUserTurnPush(root: HTMLElement | null = logEl.value) {
-  if (!root) return;
-  syncStickyUserTurnPush(root, props.thread);
-}
-
 function onDockedScroll() {
-  if (!selfScroll.value) return;
   const list = scroller();
   if (!list) return;
   if (!suppressScrollFollow) followBottom.value = listIsAtBottom(list);
-  syncUserTurnPush(logEl.value ?? list);
 }
 
-/** 收件箱：末轮撑满一屏后贴底。任务详情只把整栏滚到底，不把末轮撑成一屏。 */
-function pinDockedLastExchange(force = false) {
+function pinDockedBottom(force = false) {
   const list = scroller();
-  if (!list || !selfScroll.value) return;
+  if (!list) return;
   if (!force && !followBottom.value) return;
   suppressScrollFollow = true;
   list.scrollTop = list.scrollHeight;
-  syncUserTurnPush(logEl.value ?? list);
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       suppressScrollFollow = false;
     });
   });
+}
+
+function revealUnreadInThread(messageId: string): boolean {
+  const list = threadList.value;
+  const rowId = groupIdOfMessage(messageGroups.value, messageId);
+  if (!list || !rowId) return false;
+  return list.revealElementInRow(rowId, `.chat-new-divider[data-message-id="${CSS.escape(messageId)}"]`);
+}
+
+function revealThreadScroll(options: { force?: boolean; fromUserSend?: boolean; preferUnread?: boolean }) {
+  const list = threadList.value;
+  if (!list) return;
+  if (options.fromUserSend) {
+    followBottom.value = true;
+    list.scrollToEnd();
+    return;
+  }
+  if (options.preferUnread && props.unreadMessageId && revealUnreadInThread(props.unreadMessageId)) {
+    followBottom.value = false;
+    return;
+  }
+  if (options.force) followBottom.value = true;
+  // 跟随中的增长由虚拟列表的贴底锚定接住，这里只处理首次揭示
+  if (options.force) list.scrollToEnd();
 }
 
 function revealDockedScroll(options: {
@@ -564,15 +588,19 @@ function revealDockedScroll(options: {
   /** 仅初次展开历史时滚到未读分割线；后续消息增长不得再拽回前面。 */
   preferUnread?: boolean;
 } = {}) {
+  if (props.thread) {
+    revealThreadScroll(options);
+    return;
+  }
   const list = scroller();
-  if (!list || !selfScroll.value) return;
+  if (!list) return;
   // 用户刚发送：必须贴最新一轮，不能被未读分割线拽到前几个回答。
   if (options.fromUserSend) {
     followBottom.value = true;
-    pinDockedLastExchange(true);
+    pinDockedBottom(true);
     requestAnimationFrame(() => {
-      pinDockedLastExchange();
-      requestAnimationFrame(() => pinDockedLastExchange());
+      pinDockedBottom();
+      requestAnimationFrame(() => pinDockedBottom());
     });
     return;
   }
@@ -582,19 +610,14 @@ function revealDockedScroll(options: {
     && scrollListToMessage(list, props.unreadMessageId)
   ) {
     followBottom.value = false;
-    syncUserTurnPush(logEl.value ?? list);
     return;
   }
   if (options.force) followBottom.value = true;
-  if (!followBottom.value) {
-    syncUserTurnPush(logEl.value ?? list);
-    return;
-  }
-  pinDockedLastExchange(true);
-  // 布局算完 min-height 后再贴一次，避免发送瞬间仍停在底部
+  if (!followBottom.value) return;
+  pinDockedBottom(true);
   requestAnimationFrame(() => {
-    pinDockedLastExchange();
-    requestAnimationFrame(() => pinDockedLastExchange());
+    pinDockedBottom();
+    requestAnimationFrame(() => pinDockedBottom());
   });
 }
 
@@ -698,19 +721,27 @@ watch(
 
 <template>
   <div ref="activityEl" class="task-activity" :class="{ 'is-thread': thread, 'is-docked': docked }">
-    <!-- thread 自管滚动；任务详情由外层 .task-issue-main 整栏滚动 -->
-    <div
+    <!-- 收件箱 thread：虚拟列表自管滚动；任务详情：全部铺开，由外层 .task-issue-main 整栏滚动 -->
+    <component
+      :is="thread ? ChatThreadList : PlainThreadList"
       v-if="messages.length"
-      ref="logEl"
-      class="task-activity-log"
-      :class="{ 'vs-scroll': thread }"
-      @scroll.passive="thread ? onDockedScroll : undefined"
+      :ref="(instance: unknown) => bindLog(instance)"
+      :items="messageGroups"
+      v-bind="thread ? { stickyPrompt: true, keepAlive: keepGroupAlive, ariaLabel: t('chat.messagesLabel') } : {}"
+      @follow-change="(following: boolean) => (followBottom = following)"
     >
-      <section
-        v-for="group in messageGroups"
-        :key="group.id"
-        class="message-exchange"
-      >
+      <template #sticky="{ item: group }">
+        <UserPrompt
+          :message="group.messages[0]"
+          :target-label="agent?.name ?? t('inbox.agentFallback')"
+          :target-avatar="agent?.avatar ?? 'M'"
+          :allow-target-change="false"
+          :enable-replay="false"
+          view-only
+        />
+      </template>
+      <template #default="{ item: group }">
+      <section class="message-exchange">
         <template v-for="(message, messageIndex) in group.messages" :key="message.id">
           <div
             v-if="message.id === unreadMessageId"
@@ -788,7 +819,8 @@ watch(
           />
         </div>
       </section>
-    </div>
+      </template>
+    </component>
     <p v-else-if="showFooterStatus" class="task-activity-empty">
       <span class="assistant-working" aria-live="polite">
         <AgentLiveStatus

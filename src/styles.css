@@ -777,6 +777,109 @@
   overflow-y: auto;
   padding: 16px clamp(16px, 5vw, 72px);
 }
+/*
+ * 虚拟消息列表（ChatThreadList）：宿主不原生滚动，行绝对定位，
+ * .thread-rows 用 top 平移表示 scrollTop。左右留白挂在行上，上下留白由组件算进行位。
+ */
+.thread-host {
+  --thread-inline-padding: clamp(16px, 5vw, 72px);
+  --thread-block-padding: 16px;
+  position: relative;
+  display: block;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  outline: none;
+}
+.thread-host:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--color-focus-ring, var(--color-accent));
+}
+.thread-rows {
+  position: absolute;
+  left: 0;
+  right: 0;
+  contain: layout style;
+}
+/* 行间距、首末留白都算进行高，ResizeObserver 量到的就是它在列表里的真实占位 */
+.thread-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  padding: 0 var(--thread-inline-padding) var(--spacing-8);
+}
+.thread-row[data-first-row] {
+  padding-top: var(--thread-block-padding);
+}
+.thread-row[data-last-row] {
+  padding-bottom: var(--thread-block-padding);
+}
+/* keep-alive 行滚出视口：不卸载，只隐藏 */
+.thread-row.is-parked {
+  visibility: hidden;
+  pointer-events: none;
+}
+.thread-host > .thread-scrollbar {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--scrollbar-size, 10px);
+}
+.thread-shadow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  pointer-events: none;
+  z-index: 3;
+}
+.thread-shadow.is-top {
+  box-shadow: var(--scrollbar-shadow, rgb(0 0 0 / 12%)) 0 6px 6px -6px inset;
+}
+/* 克隆式粘性提问：只读副本盖在视口顶，被本轮底边顶走 */
+.thread-sticky {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  padding: 0 var(--thread-inline-padding);
+  background: var(--color-bg);
+  cursor: pointer;
+}
+.thread-sticky-body {
+  max-height: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* 盖住回答时下沿渐变过渡；真提问还露着时不画 */
+.thread-sticky::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -20px;
+  height: 20px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    var(--color-bg) 0%,
+    color-mix(in srgb, var(--color-bg) 70%, transparent) 45%,
+    transparent 100%
+  );
+}
+.thread-sticky.source-node-partially-visible::after {
+  display: none;
+}
+.thread-host .user-turn {
+  position: static;
+  box-shadow: none;
+}
+.thread-sticky .user-turn {
+  padding-top: var(--spacing-2);
+}
 
 .chat-welcome {
   display: grid;
@@ -785,8 +888,8 @@
   padding-top: 15vh;
   text-align: center;
 }
-.message-exchange + .message-exchange {
-  margin-top: var(--spacing-8);
+.message-exchange {
+  display: flow-root;
 }
 .chat-turn {
   width: min(720px, 100%);
@@ -804,44 +907,6 @@
 .user-turn {
   display: block;
   background: var(--color-bg);
-}
-/* 各轮提问均可 sticky；重叠时由 syncStickyUserTurnPush 把上一轮 top 推成负值顶走 */
-.shared-chat-panel.is-sticky-user-turn .user-turn,
-.task-activity .user-turn {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  box-shadow: 0 -16px 0 0 var(--color-bg);
-}
-.shared-chat-panel.is-sticky-user-turn .user-turn::before,
-.task-activity .user-turn::before {
-  content: "";
-  position: absolute;
-  z-index: 0;
-  left: -72px;
-  right: -72px;
-  top: -16px;
-  height: 16px;
-  background: var(--color-bg);
-  pointer-events: none;
-}
-/* 回答滚到粘性提问下面、被挡住时才用渐变过渡，避免没压住内容也挂一条遮罩 */
-.shared-chat-panel.is-sticky-user-turn .user-turn.is-covering::after,
-.task-activity .user-turn.is-covering::after {
-  content: "";
-  position: absolute;
-  z-index: 0;
-  left: -72px;
-  right: -72px;
-  bottom: -20px;
-  height: 20px;
-  pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    var(--color-bg) 0%,
-    color-mix(in srgb, var(--color-bg) 70%, transparent) 45%,
-    transparent 100%
-  );
 }
 .user-prompt {
   width: 100%;
@@ -3175,11 +3240,9 @@ textarea:not(.inputarea):not(.ui-textarea):not(.ds-input) {
 .shared-chat-panel.compact .message-list {
   padding: 12px 14px;
 }
-/* 与 compact 消息区内边距对齐，避免 sticky 伪元素撑出横向滚动条 */
-.shared-chat-panel.compact .user-turn::before,
-.shared-chat-panel.compact .user-turn::after {
-  left: -14px;
-  right: -14px;
+.shared-chat-panel.compact .thread-host {
+  --thread-inline-padding: 14px;
+  --thread-block-padding: 12px;
 }
 .shared-chat-panel.compact .chat-turn,
 .shared-chat-panel.compact .assignment-stack {
@@ -18764,21 +18827,6 @@ vite-error-overlay {
 .git-blame-card-range {
   color: var(--color-primary, #3794ff);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-.chat-show-earlier {
-  display: block;
-  margin: 8px auto;
-  padding: 4px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm, 6px);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm, 12px);
-  cursor: pointer;
-}
-.chat-show-earlier:hover {
-  color: var(--color-text);
-  background: var(--color-surface-hover, transparent);
 }
 .html-file-preview {
   width: 100%;

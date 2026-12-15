@@ -9,12 +9,13 @@ import { workspaceFileLabel } from "../workbench/workspace-file-location";
 import { translate, useI18n } from "../../i18n";
 import { useAppStore } from "../../stores/app";
 import { useDiffStore } from "../../stores/diff";
+import { rowUiFlag } from "./row-ui-state";
 
 const props = defineProps<{ item: PairedTool; running?: boolean }>();
 const { t } = useI18n();
 const store = useAppStore();
 const diffStore = useDiffStore();
-const expanded = ref(false);
+const expanded = rowUiFlag(() => `diff:${props.item.use.callId ?? props.item.use.seq}`);
 const liveContent = ref<string | null>(null);
 const busy = ref(false);
 const fullPath = computed(() => toolPath(props.item.use) || toolPath(props.item.result) || "");

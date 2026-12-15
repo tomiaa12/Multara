@@ -67,6 +67,10 @@ watch(() => props.sessionId, load);
 .agent-session :deep(.message-list) {
   padding: var(--spacing-3);
 }
+.agent-session :deep(.thread-host) {
+  --thread-inline-padding: var(--spacing-3);
+  --thread-block-padding: var(--spacing-3);
+}
 /* 收件箱会按整页会话的左右留白收窄输入框；这里消息区只有 spacing-3，输入框跟回答同宽 */
 .agent-session :deep(.chat-surface > .chat-editing-dock),
 .agent-session :deep(.chat-surface > .chat-composer) {
