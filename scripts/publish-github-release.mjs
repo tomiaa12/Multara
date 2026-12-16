@@ -120,6 +120,7 @@ function publish(tag, assetDir) {
   let target = sameTag.find((release) => !release.draft) ?? sameTag.find((release) => release.draft);
   let created = false;
   if (!target) {
+    // tag 已经存在。target_commitish 只接受分支或提交 SHA，传 tag 名会 422。
     target = JSON.parse(
       gh([
         "api",
@@ -128,8 +129,6 @@ function publish(tag, assetDir) {
         `repos/${repo}/releases`,
         "-f",
         `tag_name=${tag}`,
-        "-f",
-        `target_commitish=${tag}`,
         "-f",
         `name=Multara ${tag}`,
         "-f",
