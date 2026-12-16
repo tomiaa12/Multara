@@ -3174,8 +3174,12 @@ textarea:not(.inputarea):not(.ui-textarea):not(.ds-input) {
     animation: none;
   }
 }
-/* 紧凑 / 中等：页面自带贴底输入框时，气泡按钮会压住发送键，收起 */
-:root:is([data-size="compact"], [data-size="medium"]) body:has(:is(.task-detail-page, [data-pane="detail"])) .floating-chat-host > .ds-tooltip-trigger:has(> .chat-fab) {
+/* 任务详情右侧已有工具条，各尺寸都收起气泡按钮，避免和工具条叠在一起 */
+body:has(.task-detail-page) .floating-chat-host > .ds-tooltip-trigger:has(> .chat-fab) {
+  display: none;
+}
+/* 紧凑 / 中等：详情栏贴底输入框时，气泡按钮会压住发送键，收起 */
+:root:is([data-size="compact"], [data-size="medium"]) body:has([data-pane="detail"]) .floating-chat-host > .ds-tooltip-trigger:has(> .chat-fab) {
   display: none;
 }
 /* 紧凑：全屏页，高度跟随软键盘弹出后的可见区域，内容避开安全区 */

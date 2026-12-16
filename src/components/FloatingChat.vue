@@ -162,7 +162,7 @@ watch(
 );
 
 function onKeydown(event: KeyboardEvent) {
-  // 工作台/收件箱里气泡只是隐藏挂载，不能抢 Esc；有 modal 时留给弹层
+  // 工作台、收件箱、任务详情里气泡只是隐藏挂载，不能抢 Esc；有 modal 时留给弹层
   if (props.hidden || !store.chatOpen) return;
   if (!escapeClosesDialog(event)) return;
   if (document.querySelector(".modal-backdrop:not(.ds-motion-ghost)")) return;

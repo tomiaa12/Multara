@@ -117,7 +117,12 @@ const showEditorStatus = computed(
   () => statusbarFull.value && isWorkbenchPath(route.path) && Boolean(editorStatus.fileKey),
 );
 const hideFloatingChat = computed(
-  () => isWorkbenchPath(route.path) || route.path === "/inbox" || (route.path === "/projects" && requirementHomeMode.value === "run"),
+  () =>
+    isWorkbenchPath(route.path)
+    || route.path === "/inbox"
+    // 任务详情自带输入框和右侧工具条，气泡会叠在工具条上
+    || route.path.startsWith("/tasks/")
+    || (route.path === "/projects" && requirementHomeMode.value === "run"),
 );
 const statusMenu = ref<{ x: number; y: number; kind: "indent" | "eol" } | null>(null);
 const indentMenuItems: ContextMenuItem[] = [
@@ -740,7 +745,7 @@ onBeforeUnmount(() => {
       @create-task="store.openTaskCreate()"
     />
 
-    <!-- 需求工作台/预览自带聊天：只隐藏不销毁，避免切菜单后再开气泡回到最早提问 -->
+    <!-- 工作台、收件箱、任务详情自带聊天：只隐藏不销毁，避免切走后再开气泡回到最早提问 -->
     <FloatingChat :hidden="hideFloatingChat" />
     <!-- Canvas 页面的 iframe 都在这一层（keep-alive 外面），切走页面也保持连接 -->
     <CanvasFrameHost />
