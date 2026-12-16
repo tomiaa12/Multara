@@ -6109,6 +6109,33 @@ pub(crate) fn truncate_messages_from(
         db.execute("DELETE FROM agent_turns WHERE user_message_id=?1", [id])
             .map_err(|error| error.to_string())?;
     }
+    // parent_run_id 自引用且没有 ON DELETE。编辑已发送消息再发送时，回复消息的
+    // run_id 会先把负责人那条 run 删掉；若这一轮 @ 过别人，子卡片还指着它，外键直接失败。
+    // 待删范围要含消息上的 run / turn：那条 run 可能早于被编辑的消息，单靠 created_at 筛不到。
+    db.execute(
+        "UPDATE agent_runs SET parent_run_id = NULL
+         WHERE parent_run_id IN (
+           SELECT id FROM agent_runs
+           WHERE (session_id=?1 AND created_at>=?2)
+              OR id IN (
+                SELECT run_id FROM messages
+                WHERE session_id=?1
+                  AND run_id IS NOT NULL
+                  AND (created_at > ?2 OR (created_at = ?2 AND rowid >= ?3))
+              )
+              OR (
+                turn_id IS NOT NULL
+                AND turn_id IN (
+                  SELECT turn_id FROM messages
+                  WHERE session_id=?1
+                    AND turn_id IS NOT NULL
+                    AND (created_at > ?2 OR (created_at = ?2 AND rowid >= ?3))
+                )
+              )
+         )",
+        params![session_id, created_at, rowid],
+    )
+    .map_err(|error| error.to_string())?;
     for id in &run_ids {
         db.execute("DELETE FROM run_events WHERE run_id=?1", [id])
             .map_err(|error| error.to_string())?;
@@ -6122,14 +6149,6 @@ pub(crate) fn truncate_messages_from(
             .map_err(|error| error.to_string())?;
     }
     // 气泡会话经常没有 turn_id，按时间删不掉 run。进程稍后收尾还会插入「运行已停止。」
-    db.execute(
-        "UPDATE agent_runs SET parent_run_id = NULL
-         WHERE parent_run_id IN (
-           SELECT id FROM agent_runs WHERE session_id=?1 AND created_at>=?2
-         )",
-        params![session_id, created_at],
-    )
-    .map_err(|error| error.to_string())?;
     db.execute(
         "DELETE FROM run_events
          WHERE run_id IN (
@@ -8618,6 +8637,133 @@ mod tests {
             .query_row("SELECT content FROM messages", [], |row| row.get(0))
             .unwrap();
         assert_eq!(kept, "上一轮");
+    }
+
+    #[test]
+    fn truncate_detaches_child_before_deleting_message_run() {
+        let db = Connection::open_in_memory().unwrap();
+        crate::database::migrate(&db).unwrap();
+        db.execute(
+            "INSERT INTO agents (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
+             VALUES ('spec', '前端', '🤖', '', '', 'cursor', 'auto', 1)",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO chat_sessions (id, title, target_type, target_id, created_at, updated_at)
+             VALUES ('sess', '气泡', 'agent', 'spec', 't0', 't0'),
+                    ('other', '卡片', 'agent', 'spec', 't0', 't0')",
+            [],
+        )
+        .unwrap();
+        // 负责人 run 早于被编辑的用户消息，时间窗口筛不到；回复消息的 run_id 仍会删它。
+        db.execute(
+            "INSERT INTO messages (id, session_id, role, content, run_id, created_at)
+             VALUES ('older', 'sess', 'user', '上一轮', NULL, 't0'),
+                    ('turn', 'sess', 'user', '这一轮', NULL, 't1'),
+                    ('reply', 'sess', 'assistant', '回复', 'lead', 't2')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO agent_runs (id, session_id, agent_id, runtime_id, assignment, status, created_at)
+             VALUES ('old-run', 'sess', 'spec', 'cursor', '上一轮', 'completed', 't0'),
+                    ('lead', 'sess', 'spec', 'cursor', '这一轮', 'completed', 't0')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO agent_runs (id, session_id, agent_id, runtime_id, parent_run_id, assignment, status, created_at)
+             VALUES ('child', 'other', 'spec', 'cursor', 'lead', '接着做', 'queued', 't2')",
+            [],
+        )
+        .unwrap();
+
+        truncate_messages_from(&db, "sess", "turn", false).unwrap();
+
+        let runs: Vec<String> = db
+            .prepare("SELECT id FROM agent_runs ORDER BY id")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(runs, vec!["child".to_string(), "old-run".to_string()]);
+        let parent: Option<String> = db
+            .query_row(
+                "SELECT parent_run_id FROM agent_runs WHERE id='child'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(parent.is_none());
+        let kept: String = db
+            .query_row("SELECT content FROM messages", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(kept, "上一轮");
+    }
+
+    #[test]
+    fn truncate_detaches_child_before_deleting_turn_run() {
+        let db = Connection::open_in_memory().unwrap();
+        crate::database::migrate(&db).unwrap();
+        db.execute(
+            "INSERT INTO agents (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
+             VALUES ('spec', '前端', '🤖', '', '', 'cursor', 'auto', 1)",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO chat_sessions (id, title, target_type, target_id, created_at, updated_at)
+             VALUES ('sess', '气泡', 'agent', 'spec', 't0', 't0'),
+                    ('other', '卡片', 'agent', 'spec', 't0', 't0')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO messages (id, session_id, role, content, turn_id, created_at)
+             VALUES ('older', 'sess', 'user', '上一轮', NULL, 't0'),
+                    ('turn', 'sess', 'user', '这一轮', 'trn', 't1')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO agent_turns (id, session_id, seq, user_message_id, status, created_at)
+             VALUES ('trn', 'sess', 1, 'turn', 'completed', 't0')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO agent_runs (id, session_id, agent_id, runtime_id, turn_id, assignment, status, created_at)
+             VALUES ('lead', 'sess', 'spec', 'cursor', 'trn', '这一轮', 'completed', 't0')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO agent_runs (id, session_id, agent_id, runtime_id, parent_run_id, assignment, status, created_at)
+             VALUES ('child', 'other', 'spec', 'cursor', 'lead', '接着做', 'queued', 't2')",
+            [],
+        )
+        .unwrap();
+
+        truncate_messages_from(&db, "sess", "turn", false).unwrap();
+
+        let lead: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM agent_runs WHERE id='lead'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(lead, 0);
+        let parent: Option<String> = db
+            .query_row(
+                "SELECT parent_run_id FROM agent_runs WHERE id='child'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(parent.is_none());
     }
 
     #[test]
