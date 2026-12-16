@@ -31,7 +31,9 @@ git push origin main
 git push origin vX.Y.Z
 ```
 
-不要 `git tag` 不带 `-a`，不要自己 `gh release create`。`.github/workflows/release.yml` 在 `v*` tag 推上去之后会打包 Windows（nsis）和 Apple Silicon Mac（app、dmg），先建 draft，成功后再取消 draft。`publish` 只在 tag 推送时运行。
+不要 `git tag` 不带 `-a`，不要自己 `gh release create`。`.github/workflows/release.yml` 在 `v*` tag 推上去之后会打包 Windows（nsis）和 Apple Silicon Mac（app、dmg）。两边的安装包都成功之后，才创建或补齐同一张 Release 并公开；任一边失败或被取消，都不会发 Release。同一时间只跑一个版本。
+
+已有 tag 缺包、要重打时，不要移动、删除或 force push 这个 tag。工作流改动推到 `main` 之后，用 workflow_dispatch，输入 `tag=vX.Y.Z`。它用 `main` 上的发布流程，检出该 tag 的代码再打包。
 
 ## 推送之后
 

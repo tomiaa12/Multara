@@ -5,11 +5,22 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 重新打包的已有版本，例如 v1.40.0。留空则不运行。
+        required: false
+        type: string
+
+# 同一时间只打一个版本，避免多张 macOS 任务一起排队后被托管机器取消。
+concurrency:
+  group: multara-release
+  cancel-in-progress: false
 
 jobs:
   package:
+    if: github.event_name == 'push' || inputs.tag != ''
     permissions:
-      contents: write
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -25,8 +36,18 @@ jobs:
           #   args: --target x86_64-apple-darwin --bundles app,dmg
           #   rust_targets: x86_64-apple-darwin
     runs-on: ${{ matrix.platform }}
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+      - name: Require a version tag
+        run: |
+          case "$RELEASE_TAG" in
+            v*) ;;
+            *) echo "不是版本 tag：$RELEASE_TAG"; exit 1 ;;
+          esac
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v5
         with:
@@ -44,9 +65,9 @@ jobs:
           add-job-id-key: false
           save-if: false
       - name: Sync version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: node scripts/set-version.mjs ${{ github.ref_name }}
+        run: node scripts/set-version.mjs "$RELEASE_TAG"
       - run: pnpm install --frozen-lockfile
+      # 这里只打包。不传 tagName，避免某一边先完成就创建 Release。
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -54,23 +75,45 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TAURI_BUNDLER_DMG_IGNORE_CI: "false"
         with:
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
-          releaseName: Multara ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
-          releaseBody: 本地优先的多智能体开发工作区。
-          releaseDraft: true
-          prerelease: false
-          includeUpdaterJson: true
-          updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
+      - name: Require this platform's bundle
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            test -n "$(find src-tauri/target -name '*-setup.exe' -print -quit)"
+            test -n "$(find src-tauri/target -name '*-setup.exe.sig' -print -quit)"
+          else
+            test -n "$(find src-tauri/target -name '*.dmg' -print -quit)"
+            test -n "$(find src-tauri/target -name '*.app.tar.gz' ! -name '*.sig' -print -quit)"
+            test -n "$(find src-tauri/target -name '*.app.tar.gz.sig' -print -quit)"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundles-${{ matrix.platform }}
+          if-no-files-found: error
+          path: |
+            src-tauri/target/**/release/bundle/nsis/*-setup.exe
+            src-tauri/target/**/release/bundle/nsis/*-setup.exe.sig
+            src-tauri/target/**/release/bundle/dmg/*.dmg
+            src-tauri/target/**/release/bundle/macos/*.app.tar.gz
+            src-tauri/target/**/release/bundle/macos/*.app.tar.gz.sig
 
   publish:
     needs: package
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: needs.package.result == 'success'
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bundles-*
+          path: release-assets
+          merge-multiple: true
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "${{ github.ref_name }}" --draft=false --repo "$GITHUB_REPOSITORY"
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: node scripts/publish-github-release.mjs "$RELEASE_TAG" release-assets
