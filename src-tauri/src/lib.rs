@@ -49,6 +49,7 @@ pub mod plan_prompts;
 pub mod portable;
 pub mod process;
 pub mod project_skills;
+pub mod codex_session;
 pub mod protocol;
 pub mod raw_session;
 pub mod remote;
@@ -71,6 +72,7 @@ pub mod terminal_ctl;
 pub mod text_search;
 pub mod ui_host;
 pub mod usage;
+pub mod warm_pool;
 pub mod webhook;
 pub mod workflow;
 pub mod workspace;
@@ -736,6 +738,7 @@ pub fn run() {
 fn stop_children_once(app: &tauri::AppHandle) {
     static STOPPED: std::sync::Once = std::sync::Once::new();
     STOPPED.call_once(|| {
+        executor::shutdown_warm_pool();
         let run_ids = app
             .try_state::<database::AppState>()
             .and_then(|state| {

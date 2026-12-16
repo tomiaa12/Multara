@@ -3,8 +3,8 @@ use std::{
     io::{BufReader, Read, Write},
     process::{Child, ChildStdin, Stdio},
     sync::{
-        atomic::{AtomicBool, AtomicU32, Ordering},
-        mpsc, Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
+        mpsc, Arc, Condvar, Mutex, OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -36,6 +36,7 @@ impl Drop for SupervisorGuard {
     }
 }
 
+#[derive(Clone)]
 struct QueuedRun {
     id: String,
     session_id: String,
@@ -1478,27 +1479,100 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 crate::diag::write(&format!("RAW invocation write failed {}: {error}", run.id));
             }
         }
+        let warm_key = crate::warm_pool::session_key(&launch_provider, &run.session_id, &run.agent_id);
+        // Codex 的提示词在每一轮都变。指纹用稳定的 app-server 参数，不把提示词算进去。
+        let cursor_acp_args = runtime::cursor_acp_args(&final_args);
+        let warm_launch_args = if launch_provider == "codex" {
+            crate::codex_session::app_server_args()
+        } else if launch_provider == "cursor" {
+            vec!["acp".into()]
+        } else {
+            final_args.clone()
+        };
+        let warm_fingerprint = crate::warm_pool::eligible(&launch_provider, custom_launch.is_none())
+            .then(|| {
+                crate::warm_pool::fingerprint(&crate::warm_pool::FingerprintInput {
+                    provider: &launch_provider,
+                    program: &program.to_string_lossy(),
+                    args: &warm_launch_args,
+                    cwd: &cwd,
+                    model: &run.model,
+                    mode: run.mode.as_str(),
+                    mcp_path: mcp_path.as_deref(),
+                })
+            });
+        let mut warm_generation = None;
+        if let Some(fingerprint) = &warm_fingerprint {
+            match warm_claim(
+                &warm_key,
+                fingerprint,
+                WarmTurn {
+                    run: run.clone(),
+                    prompt: prompt.clone(),
+                },
+            ) {
+                WarmClaim::HandedOff => return,
+                WarmClaim::Shutdown => {
+                    let message = if warm_pool_state().shutdown.load(Ordering::SeqCst) {
+                        tr!("应用正在退出")
+                    } else {
+                        tr!("没能接上正在等待的运行时")
+                    };
+                    finish(&app, &run, "failed", "", Some(message));
+                    return;
+                }
+                WarmClaim::Spawn(generation) => warm_generation = Some(generation),
+            }
+        }
+        let mut warm_overlay = if warm_generation.is_some() {
+            match crate::warm_pool::TaskOverlay::create() {
+                Ok(overlay) => Some(overlay),
+                Err(error) => {
+                    if let Some(generation) = warm_generation {
+                        release_warm_slot(&warm_key, generation);
+                    }
+                    crate::diag::write(&format!("WARM overlay failed {}: {error}", run.id));
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let mut child = match {
             let mut command = crate::process::command(program);
+            let codex_server = warm_overlay.is_some() && launch_provider == "codex";
+            let cursor_server = warm_overlay.is_some() && launch_provider == "cursor";
+            let launch_args: &[String] = if codex_server {
+                &warm_launch_args
+            } else if cursor_server {
+                &cursor_acp_args
+            } else {
+                &final_args
+            };
             command
-                .args(final_args)
+                .args(launch_args)
                 .current_dir(&cwd)
                 .env("CI", "1")
                 .env("MULTARA_SESSION_ID", &run.session_id)
-                .env("MULTARA_AGENT_ID", &run.agent_id)
-                .env("MULTARA_RUN_ID", &run.id);
-            if let Ok(db) = app.state::<AppState>().lock_db() {
-                if let Ok(task_id) = db.query_row(
-                    "SELECT id FROM tasks WHERE session_id = ?1 LIMIT 1",
-                    [&run.session_id],
-                    |row| row.get::<_, String>(0),
-                ) {
-                    command.env("MULTARA_TASK_ID", task_id);
+                .env("MULTARA_AGENT_ID", &run.agent_id);
+            if let Some(overlay) = &warm_overlay {
+                if let Ok(previous) = std::env::var("BASH_ENV") {
+                    if !previous.is_empty() {
+                        command.env(crate::warm_pool::PREV_BASH_ENV, previous);
+                    }
                 }
-                if let Ok(Some(node_run)) =
-                    crate::workflow::store::node_run_by_session(&db, &run.session_id)
-                {
-                    command.env("MULTARA_NODE_RUN_ID", node_run.id);
+                command.env(crate::warm_pool::TASK_ENV_FILE, overlay.json_path());
+                command.env("BASH_ENV", overlay.shell_path());
+                for key in crate::warm_pool::VOLATILE_KEYS {
+                    command.env_remove(key);
+                }
+                let turn_env = collect_turn_env(&app, &run);
+                if let Err(error) = overlay.write(&turn_env) {
+                    crate::diag::write(&format!("WARM env write failed {}: {error}", run.id));
+                }
+            } else {
+                for (key, value) in collect_turn_env(&app, &run) {
+                    command.env(key, value);
                 }
             }
             if let Ok(data_dir) = app.path().app_data_dir() {
@@ -1516,9 +1590,6 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 let canvas_dir = crate::ops::canvas::session_root(&data_dir, &run.session_id);
                 let _ = std::fs::create_dir_all(&canvas_dir);
                 command.env("MULTARA_CANVAS_DIR", &canvas_dir);
-            }
-            if let Some(ctl) = crate::ctl::register_run(&run.id, &run.session_id, &run.agent_id) {
-                command.env("MULTARA_CTL", ctl);
             }
             if let Some(launch) = &custom_launch {
                 if launch.kind == "gateway" {
@@ -1544,7 +1615,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 command.process_group(0);
             }
             command
-                .stdin(if prompt_via_stdin {
+                .stdin(if prompt_via_stdin || codex_server {
                     Stdio::piped()
                 } else {
                     Stdio::null()
@@ -1555,6 +1626,12 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
         } {
             Ok(child) => child,
             Err(error) => {
+                if let Some(overlay) = warm_overlay.take() {
+                    if let Some(generation) = warm_generation {
+                        release_warm_slot(&warm_key, generation);
+                    }
+                    overlay.remove();
+                }
                 finish(
                     &app,
                     &run,
@@ -1565,6 +1642,50 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 return;
             }
         };
+        if let Some(overlay) = warm_overlay.take() {
+            let fingerprint = warm_fingerprint.unwrap_or_default();
+            let generation = warm_generation.unwrap_or(0);
+            crate::diag::write(&format!("WARM spawn {} {warm_key}", run.id));
+            if launch_provider == "codex" {
+                drive_codex_warm(
+                    app,
+                    run,
+                    prompt,
+                    cwd,
+                    child,
+                    fingerprint,
+                    warm_key,
+                    generation,
+                    overlay,
+                );
+            } else if launch_provider == "cursor" {
+                drive_cursor_warm(
+                    app,
+                    run,
+                    prompt,
+                    cwd,
+                    child,
+                    fingerprint,
+                    warm_key,
+                    generation,
+                    overlay,
+                    mcp_launch.protocol_servers.clone(),
+                );
+            } else {
+                drive_warm(
+                    app,
+                    run,
+                    prompt,
+                    launch_provider,
+                    child,
+                    fingerprint,
+                    warm_key,
+                    generation,
+                    overlay,
+                );
+            }
+            return;
+        }
         let permissions = Arc::new(Mutex::new(HashMap::<String, mpsc::Sender<String>>::new()));
         let stdin_slot = Arc::new(Mutex::new(None));
         let protocol_stdout = if let Some(kind) = protocol {
@@ -1575,6 +1696,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             let protocol_runtime_id = run.runtime_id.clone();
             let protocol_mode = run.mode;
             let protocol_mcp = mcp_launch.protocol_servers.clone();
+            let protocol_resume = resume_id.clone();
             let (tx, rx) = mpsc::channel::<Vec<u8>>();
             let gate = crate::protocol::PermissionGate {
                 prompt: permission_prompt(&app),
@@ -1610,6 +1732,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                     &mut writer,
                     Some(gate),
                     &protocol_mcp,
+                    protocol_resume.as_deref(),
                 );
             });
             Some(crate::protocol::ByteReceiver(rx, Vec::new()))
@@ -1693,6 +1816,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 run.user_message_id.clone(),
                 usage.clone(),
                 stdin_slot.clone(),
+                None,
             )
         });
         let stderr_reader = stderr.map(|stream| {
@@ -1867,10 +1991,1260 @@ fn runtime_stdin_payload(runtime_id: &str, prompt: &str) -> Vec<u8> {
     runtime::stdin_prompt(runtime_id, prompt).unwrap_or_else(|| prompt.as_bytes().to_vec())
 }
 
-/// Claude / CodeBuddy 一轮结束时的 `{"type":"result",...}`。关掉 stdin 后进程才会退出。
+/// Claude / CodeBuddy 一轮结束时的 `{"type":"result",...}`。
+/// 冷启动关掉 stdin 进程才会退出；热进程只有出错才关。
 fn is_stream_turn_result(parser_id: &str, value: &Value) -> bool {
     matches!(parser_id, "claude" | "codebuddy")
         && value.get("type").and_then(Value::as_str) == Some("result")
+}
+
+fn stream_result_is_error(value: &Value) -> bool {
+    value.get("is_error").and_then(Value::as_bool) == Some(true)
+        || matches!(
+            value.get("subtype").and_then(Value::as_str),
+            Some("error" | "error_during_execution")
+        )
+}
+
+fn keep_warm_stdin(warm: bool, is_error: bool) -> bool {
+    warm && !is_error
+}
+
+struct WarmTurn {
+    run: QueuedRun,
+    prompt: String,
+}
+
+enum WarmClaim {
+    HandedOff,
+    Spawn(u64),
+    Shutdown,
+}
+
+enum WarmTurnEnd {
+    Park,
+    Release,
+}
+
+enum WarmParkMsg {
+    Handoff {
+        fingerprint: String,
+        turn: WarmTurn,
+        reply: mpsc::Sender<bool>,
+    },
+    Evict {
+        reply: mpsc::Sender<()>,
+    },
+    Shutdown,
+}
+
+enum WarmSlot {
+    Live { generation: u64 },
+    Idle {
+        generation: u64,
+        tx: mpsc::Sender<WarmParkMsg>,
+        fingerprint: String,
+        at: Instant,
+    },
+}
+
+struct WarmPoolState {
+    slots: Mutex<HashMap<String, WarmSlot>>,
+    cv: Condvar,
+    shutdown: AtomicBool,
+}
+
+fn warm_pool_state() -> &'static WarmPoolState {
+    static POOL: OnceLock<WarmPoolState> = OnceLock::new();
+    POOL.get_or_init(|| WarmPoolState {
+        slots: Mutex::new(HashMap::new()),
+        cv: Condvar::new(),
+        shutdown: AtomicBool::new(false),
+    })
+}
+
+fn warm_slots() -> std::sync::MutexGuard<'static, HashMap<String, WarmSlot>> {
+    warm_pool_state()
+        .slots
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+}
+
+pub fn shutdown_warm_pool() {
+    let pool = warm_pool_state();
+    pool.shutdown.store(true, Ordering::SeqCst);
+    let drained: Vec<_> = {
+        let mut slots = warm_slots();
+        std::mem::take(&mut *slots).into_iter().collect()
+    };
+    for (_, slot) in drained {
+        if let WarmSlot::Idle { tx, .. } = slot {
+            let _ = tx.send(WarmParkMsg::Shutdown);
+        }
+    }
+    pool.cv.notify_all();
+}
+
+fn release_warm_slot(key: &str, generation: u64) {
+    let pool = warm_pool_state();
+    let mut slots = warm_slots();
+    let matches = match slots.get(key) {
+        Some(WarmSlot::Live {
+            generation: current,
+        })
+        | Some(WarmSlot::Idle {
+            generation: current,
+            ..
+        }) => *current == generation,
+        None => false,
+    };
+    if matches {
+        slots.remove(key);
+    }
+    drop(slots);
+    pool.cv.notify_all();
+}
+
+fn next_warm_generation() -> u64 {
+    static GENERATION: AtomicU64 = AtomicU64::new(1);
+    GENERATION.fetch_add(1, Ordering::SeqCst)
+}
+
+fn claim_spawn(key: &str) -> WarmClaim {
+    let generation = next_warm_generation();
+    warm_slots().insert(key.to_string(), WarmSlot::Live { generation });
+    WarmClaim::Spawn(generation)
+}
+
+/// 池里没有进程就占坑并冷启动；有进程就等它空闲再把这一轮交过去。
+fn warm_claim(key: &str, fingerprint: &str, turn: WarmTurn) -> WarmClaim {
+    let pool = warm_pool_state();
+    let mut slots = warm_slots();
+    loop {
+        if pool.shutdown.load(Ordering::SeqCst) {
+            return WarmClaim::Shutdown;
+        }
+        let current = slots.get(key).map(|slot| match slot {
+            WarmSlot::Live { .. } => None,
+            WarmSlot::Idle {
+                generation,
+                fingerprint: parked,
+                tx,
+                ..
+            } => Some((*generation, parked.clone(), tx.clone())),
+        });
+        match current {
+            None => {
+                let generation = next_warm_generation();
+                slots.insert(key.to_string(), WarmSlot::Live { generation });
+                return WarmClaim::Spawn(generation);
+            }
+            Some(None) => {
+                slots = pool
+                    .cv
+                    .wait(slots)
+                    .unwrap_or_else(|error| error.into_inner());
+            }
+            Some(Some((generation, parked, tx))) => {
+                if parked != fingerprint {
+                    drop(slots);
+                    let (reply_tx, reply_rx) = mpsc::channel();
+                    if tx
+                        .send(WarmParkMsg::Evict {
+                            reply: reply_tx,
+                        })
+                        .is_err()
+                    {
+                        return claim_spawn(key);
+                    }
+                    let _ = reply_rx.recv_timeout(Duration::from_secs(5));
+                    slots = warm_slots();
+                    continue;
+                }
+                slots.insert(key.to_string(), WarmSlot::Live { generation });
+                drop(slots);
+                let (reply_tx, reply_rx) = mpsc::channel();
+                if tx
+                    .send(WarmParkMsg::Handoff {
+                        fingerprint: fingerprint.to_string(),
+                        turn,
+                        reply: reply_tx,
+                    })
+                    .is_err()
+                {
+                    return claim_spawn(key);
+                }
+                return match reply_rx.recv_timeout(Duration::from_secs(30)) {
+                    Ok(true) => {
+                        crate::diag::write(&format!("WARM hit {key}"));
+                        WarmClaim::HandedOff
+                    }
+                    Ok(false) => claim_spawn(key),
+                    Err(_) => WarmClaim::Shutdown,
+                };
+            }
+        }
+    }
+}
+
+fn publish_warm_idle(
+    key: &str,
+    generation: u64,
+    tx: &mpsc::Sender<WarmParkMsg>,
+    fingerprint: &str,
+) -> bool {
+    let pool = warm_pool_state();
+    let mut slots = warm_slots();
+    if pool.shutdown.load(Ordering::SeqCst) {
+        return false;
+    }
+    let still_ours = match slots.get(key) {
+        Some(WarmSlot::Live {
+            generation: current,
+        })
+        | Some(WarmSlot::Idle {
+            generation: current,
+            ..
+        }) => *current == generation,
+        None => false,
+    };
+    if !still_ours {
+        return false;
+    }
+    let max = crate::warm_pool::max_idle();
+    let mut idle: Vec<(Instant, String)> = slots
+        .iter()
+        .filter_map(|(slot_key, slot)| match slot {
+            WarmSlot::Idle { at, .. } if slot_key != key => Some((*at, slot_key.clone())),
+            _ => None,
+        })
+        .collect();
+    idle.sort_by_key(|(at, _)| *at);
+    while idle.len() >= max {
+        let Some((_, old_key)) = idle.first().cloned() else {
+            break;
+        };
+        idle.remove(0);
+        if let Some(WarmSlot::Idle { tx, .. }) = slots.remove(&old_key) {
+            let _ = tx.send(WarmParkMsg::Shutdown);
+        }
+    }
+    slots.insert(
+        key.to_string(),
+        WarmSlot::Idle {
+            generation,
+            tx: tx.clone(),
+            fingerprint: fingerprint.to_string(),
+            at: Instant::now(),
+        },
+    );
+    drop(slots);
+    pool.cv.notify_all();
+    crate::diag::write(&format!("WARM park {key}"));
+    true
+}
+
+fn wait_warm_turn(
+    key: &str,
+    generation: u64,
+    fingerprint: &str,
+    tx: &mpsc::Sender<WarmParkMsg>,
+    rx: &mpsc::Receiver<WarmParkMsg>,
+    process_alive: &AtomicBool,
+    child: &Arc<Mutex<Child>>,
+) -> Option<WarmTurn> {
+    if !publish_warm_idle(key, generation, tx, fingerprint) {
+        return None;
+    }
+    let ttl = crate::warm_pool::idle_ttl();
+    let parked = Instant::now();
+    loop {
+        if warm_pool_state().shutdown.load(Ordering::SeqCst) || !process_alive.load(Ordering::SeqCst)
+        {
+            release_warm_slot(key, generation);
+            return None;
+        }
+        if process_exited(child) {
+            release_warm_slot(key, generation);
+            return None;
+        }
+        let remaining = ttl.saturating_sub(parked.elapsed());
+        if remaining.is_zero() {
+            crate::diag::write(&format!("WARM idle timeout {key}"));
+            release_warm_slot(key, generation);
+            return None;
+        }
+        match rx.recv_timeout(remaining.min(Duration::from_secs(1))) {
+            Ok(WarmParkMsg::Handoff {
+                fingerprint: next,
+                turn,
+                reply,
+            }) => {
+                if next != fingerprint {
+                    let _ = reply.send(false);
+                    release_warm_slot(key, generation);
+                    return None;
+                }
+                let _ = reply.send(true);
+                return Some(turn);
+            }
+            Ok(WarmParkMsg::Evict { reply }) => {
+                release_warm_slot(key, generation);
+                let _ = reply.send(());
+                return None;
+            }
+            Ok(WarmParkMsg::Shutdown) => {
+                release_warm_slot(key, generation);
+                return None;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                release_warm_slot(key, generation);
+                return None;
+            }
+        }
+    }
+}
+
+fn collect_turn_env(app: &AppHandle, run: &QueuedRun) -> Vec<(String, String)> {
+    let mut env = vec![("MULTARA_RUN_ID".into(), run.id.clone())];
+    if let Ok(db) = app.state::<AppState>().lock_db() {
+        if let Ok(task_id) = db.query_row(
+            "SELECT id FROM tasks WHERE session_id = ?1 LIMIT 1",
+            [&run.session_id],
+            |row| row.get::<_, String>(0),
+        ) {
+            env.push(("MULTARA_TASK_ID".into(), task_id));
+        }
+        if let Ok(Some(node_run)) =
+            crate::workflow::store::node_run_by_session(&db, &run.session_id)
+        {
+            env.push(("MULTARA_NODE_RUN_ID".into(), node_run.id));
+        }
+    }
+    if let Some(ctl) = crate::ctl::register_run(&run.id, &run.session_id, &run.agent_id) {
+        env.push(("MULTARA_CTL".into(), ctl));
+    }
+    env
+}
+
+#[derive(Clone)]
+struct LineForward {
+    generation: u64,
+    tx: mpsc::Sender<Vec<u8>>,
+}
+
+fn pump_lines<R: Read + Send + 'static>(
+    stream: R,
+    slot: Arc<Mutex<Option<LineForward>>>,
+    alive: Option<Arc<AtomicBool>>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        for line in crate::process::BoundedLines(BufReader::new(stream)) {
+            let mut bytes = line.into_bytes();
+            bytes.push(b'\n');
+            let current = slot.lock().ok().and_then(|guard| guard.clone());
+            let Some(forward) = current else {
+                continue;
+            };
+            if forward.tx.send(bytes).is_err() {
+                if let Ok(mut guard) = slot.lock() {
+                    if guard
+                        .as_ref()
+                        .is_some_and(|item| item.generation == forward.generation)
+                    {
+                        *guard = None;
+                    }
+                }
+            }
+        }
+        if let Some(alive) = alive {
+            alive.store(false, Ordering::SeqCst);
+        }
+    })
+}
+
+struct ChunkRead {
+    rx: mpsc::Receiver<Vec<u8>>,
+    buf: Vec<u8>,
+    pos: usize,
+}
+
+impl Read for ChunkRead {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        while self.pos >= self.buf.len() {
+            match self.rx.recv() {
+                Ok(chunk) => {
+                    self.buf = chunk;
+                    self.pos = 0;
+                }
+                Err(_) => return Ok(0),
+            }
+        }
+        let count = (self.buf.len() - self.pos).min(out.len());
+        out[..count].copy_from_slice(&self.buf[self.pos..self.pos + count]);
+        self.pos += count;
+        Ok(count)
+    }
+}
+
+fn attach_forward(
+    slot: &Mutex<Option<LineForward>>,
+    generation: u64,
+) -> mpsc::Receiver<Vec<u8>> {
+    let (tx, rx) = mpsc::channel();
+    if let Ok(mut guard) = slot.lock() {
+        *guard = Some(LineForward { generation, tx });
+    }
+    rx
+}
+
+fn clear_forward(slot: &Mutex<Option<LineForward>>) {
+    if let Ok(mut guard) = slot.lock() {
+        *guard = None;
+    }
+}
+
+fn process_exited(child: &Arc<Mutex<Child>>) -> bool {
+    match child.lock() {
+        Ok(mut process) => matches!(process.try_wait(), Ok(Some(_))),
+        Err(_) => true,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn drive_warm(
+    app: AppHandle,
+    run: QueuedRun,
+    prompt: String,
+    provider: String,
+    mut child: Child,
+    fingerprint: String,
+    key: String,
+    generation: u64,
+    overlay: crate::warm_pool::TaskOverlay,
+) {
+    let supervisor_alive = Arc::new(AtomicBool::new(true));
+    let _supervisor_guard = SupervisorGuard(supervisor_alive.clone());
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let stdin_slot = Arc::new(Mutex::new(child.stdin.take()));
+    let pid = child.id();
+    let child = Arc::new(Mutex::new(child));
+    let permissions = Arc::new(Mutex::new(HashMap::<String, mpsc::Sender<String>>::new()));
+    let stdout_forward = Arc::new(Mutex::new(None));
+    let stderr_forward = Arc::new(Mutex::new(None));
+    let process_alive = Arc::new(AtomicBool::new(stdout.is_some()));
+    let stdout_pump = stdout.map(|stream| {
+        pump_lines(stream, stdout_forward.clone(), Some(process_alive.clone()))
+    });
+    let stderr_pump = stderr.map(|stream| pump_lines(stream, stderr_forward.clone(), None));
+    let (park_tx, park_rx) = mpsc::channel();
+    let mut next = Some((run, prompt, false));
+    while let Some((run, prompt, follow_up)) = next.take() {
+        let turn_env = collect_turn_env(&app, &run);
+        if let Err(error) = overlay.write(&turn_env) {
+            crate::diag::write(&format!("WARM env refresh failed {}: {error}", run.id));
+        }
+        match run_warm_turn(
+            &app,
+            &run,
+            &prompt,
+            &provider,
+            follow_up,
+            &child,
+            &stdin_slot,
+            &stdout_forward,
+            &stderr_forward,
+            &permissions,
+            &supervisor_alive,
+            &process_alive,
+        ) {
+            WarmTurnEnd::Park
+                if process_alive.load(Ordering::SeqCst) && !process_exited(&child) =>
+            {
+                let _ = overlay.clear();
+                match wait_warm_turn(
+                    &key,
+                    generation,
+                    &fingerprint,
+                    &park_tx,
+                    &park_rx,
+                    &process_alive,
+                    &child,
+                ) {
+                    Some(turn) => next = Some((turn.run, turn.prompt, true)),
+                    None => break,
+                }
+            }
+            _ => break,
+        }
+    }
+    let _ = overlay.clear();
+    if let Ok(mut stdin) = stdin_slot.lock() {
+        *stdin = None;
+    }
+    kill_child(&child);
+    kill_process_group(pid);
+    clear_forward(&stdout_forward);
+    clear_forward(&stderr_forward);
+    let grace = Instant::now() + READER_JOIN_TIMEOUT;
+    if let Some(pump) = stdout_pump {
+        finish_reader(pump, grace);
+    }
+    if let Some(pump) = stderr_pump {
+        finish_reader(pump, grace);
+    }
+    overlay.remove();
+    release_warm_slot(&key, generation);
+}
+
+fn drive_codex_warm(
+    app: AppHandle,
+    run: QueuedRun,
+    prompt: String,
+    cwd: String,
+    mut child: Child,
+    fingerprint: String,
+    key: String,
+    generation: u64,
+    overlay: crate::warm_pool::TaskOverlay,
+) {
+    let supervisor_alive = Arc::new(AtomicBool::new(true));
+    let _supervisor_guard = SupervisorGuard(supervisor_alive.clone());
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let stdin = child.stdin.take();
+    let pid = child.id();
+    let child = Arc::new(Mutex::new(child));
+    let stderr_forward = Arc::new(Mutex::new(None));
+    let process_alive = Arc::new(AtomicBool::new(true));
+    let stderr_pump = stderr.map(|stream| pump_lines(stream, stderr_forward.clone(), None));
+    let release = |overlay: crate::warm_pool::TaskOverlay| {
+        let _ = overlay.clear();
+        kill_child(&child);
+        kill_process_group(pid);
+        clear_forward(&stderr_forward);
+        if let Some(pump) = stderr_pump {
+            finish_reader(pump, Instant::now() + READER_JOIN_TIMEOUT);
+        }
+        overlay.remove();
+        release_warm_slot(&key, generation);
+    };
+    let (Some(stdout), Some(stdin)) = (stdout, stdin) else {
+        finish(
+            &app,
+            &run,
+            "failed",
+            "",
+            Some(tr!("运行时标准输入不可用")),
+        );
+        release(overlay);
+        return;
+    };
+    let mut server = crate::codex_session::Server::attach(stdout, stdin);
+    if let Err(error) = server.handshake() {
+        finish(&app, &run, "failed", "", Some(error));
+        server.shutdown();
+        release(overlay);
+        return;
+    }
+    let (park_tx, park_rx) = mpsc::channel();
+    let mut next = Some((run, prompt));
+    while let Some((run, prompt)) = next.take() {
+        let turn_env = collect_turn_env(&app, &run);
+        if let Err(error) = overlay.write(&turn_env) {
+            crate::diag::write(&format!("WARM env refresh failed {}: {error}", run.id));
+        }
+        match run_codex_turn(
+            &app,
+            &run,
+            &prompt,
+            &cwd,
+            &mut server,
+            &child,
+            &stderr_forward,
+            &supervisor_alive,
+            &process_alive,
+        ) {
+            WarmTurnEnd::Park
+                if process_alive.load(Ordering::SeqCst) && !process_exited(&child) =>
+            {
+                let _ = overlay.clear();
+                match wait_warm_turn(
+                    &key,
+                    generation,
+                    &fingerprint,
+                    &park_tx,
+                    &park_rx,
+                    &process_alive,
+                    &child,
+                ) {
+                    Some(turn) => next = Some((turn.run, turn.prompt)),
+                    None => break,
+                }
+            }
+            _ => break,
+        }
+    }
+    server.shutdown();
+    release(overlay);
+}
+
+fn run_codex_turn(
+    app: &AppHandle,
+    run: &QueuedRun,
+    prompt: &str,
+    cwd: &str,
+    server: &mut crate::codex_session::Server,
+    child: &Arc<Mutex<Child>>,
+    stderr_forward: &Arc<Mutex<Option<LineForward>>>,
+    supervisor_alive: &Arc<AtomicBool>,
+    process_alive: &Arc<AtomicBool>,
+) -> WarmTurnEnd {
+    if is_stopped(app, &run.id) {
+        finish(app, run, "stopped", "", None);
+        return WarmTurnEnd::Release;
+    }
+    if let Ok(mut active) = app.state::<AppState>().active_runs.lock() {
+        active.insert(
+            run.id.clone(),
+            ActiveRun {
+                child: child.clone(),
+                supervisor_alive: supervisor_alive.clone(),
+                session_id: run.session_id.clone(),
+                agent_id: run.agent_id.clone(),
+                provider: "codex".into(),
+                stdin: Arc::new(Mutex::new(None)),
+                permissions: Arc::new(Mutex::new(HashMap::new())),
+            },
+        );
+    }
+    let generation = Instant::now().elapsed().as_nanos() as u64;
+    let stderr_rx = attach_forward(stderr_forward, generation);
+    let output = Arc::new(Mutex::new(String::new()));
+    let stderr_output = Arc::new(Mutex::new(String::new()));
+    let event_seq = Arc::new(AtomicU32::new(0));
+    let usage = Arc::new(Mutex::new(UsageAccumulator::new(
+        run.model.clone(),
+        run.runtime_id.clone(),
+    )));
+    let (event_tx, event_rx) = mpsc::channel();
+    let stdout_reader = read_stream(
+        app.clone(),
+        run.id.clone(),
+        run.session_id.clone(),
+        run.agent_id.clone(),
+        run.runtime_id.clone(),
+        "codex".into(),
+        run.mode,
+        ChunkRead {
+            rx: event_rx,
+            buf: Vec::new(),
+            pos: 0,
+        },
+        output.clone(),
+        event_seq.clone(),
+        run.user_message_id.clone(),
+        usage,
+        Arc::new(Mutex::new(None)),
+        None,
+    );
+    let stderr_reader = read_error_stream(
+        app.clone(),
+        run.id.clone(),
+        run.session_id.clone(),
+        run.agent_id.clone(),
+        ChunkRead {
+            rx: stderr_rx,
+            buf: Vec::new(),
+            pos: 0,
+        },
+        stderr_output.clone(),
+        event_seq,
+    );
+    let resume_id = if server.thread_id.is_none() {
+        app.state::<AppState>().lock_db().ok().and_then(|db| {
+            conversation::load_id(&db, &run.session_id, &run.agent_id, &run.runtime_id)
+                .ok()
+                .flatten()
+        })
+    } else {
+        None
+    };
+    let prepared = server.ensure_thread(
+        resume_id.as_deref(),
+        cwd,
+        &run.model,
+        run.mode,
+        &event_tx,
+    );
+    let timeout = run_timeout(app);
+    let outcome = match prepared {
+        Ok(()) => {
+            let deadline = timeout.map(|limit| Instant::now() + limit);
+            server.turn(prompt, &event_tx, deadline, || is_stopped(app, &run.id))
+        }
+        Err(error) => crate::codex_session::TurnEnd::Failed(error),
+    };
+    drop(event_tx);
+    clear_forward(stderr_forward);
+    let grace = Instant::now() + READER_JOIN_TIMEOUT;
+    finish_reader(stdout_reader, grace);
+    finish_reader(stderr_reader, grace);
+    let text = output.lock().map(|value| value.clone()).unwrap_or_default();
+    forget_child(app, &run.id);
+    if !process_exited(child) {
+        process_alive.store(true, Ordering::SeqCst);
+    } else {
+        process_alive.store(false, Ordering::SeqCst);
+    }
+    match outcome {
+        crate::codex_session::TurnEnd::Completed
+            if process_alive.load(Ordering::SeqCst)
+                && !warm_pool_state().shutdown.load(Ordering::SeqCst) =>
+        {
+            finish(app, run, "completed", &text, None);
+            WarmTurnEnd::Park
+        }
+        crate::codex_session::TurnEnd::Stopped => {
+            finish(app, run, "stopped", &text, None);
+            WarmTurnEnd::Release
+        }
+        crate::codex_session::TurnEnd::TimedOut => {
+            let minutes = timeout.map(|limit| limit.as_secs() / 60).unwrap_or(0);
+            finish(
+                app,
+                run,
+                "failed",
+                &text,
+                Some(tr!(
+                    "任务超过 {minutes} 分钟，已自动停止",
+                    minutes = minutes
+                )),
+            );
+            WarmTurnEnd::Release
+        }
+        crate::codex_session::TurnEnd::Failed(error) => {
+            finish(app, run, "failed", &text, Some(error));
+            WarmTurnEnd::Release
+        }
+        crate::codex_session::TurnEnd::Completed => {
+            finish(
+                app,
+                run,
+                "failed",
+                &text,
+                Some(tr!("运行时已退出")),
+            );
+            WarmTurnEnd::Release
+        }
+    }
+}
+
+fn drive_cursor_warm(
+    app: AppHandle,
+    run: QueuedRun,
+    prompt: String,
+    cwd: String,
+    mut child: Child,
+    fingerprint: String,
+    key: String,
+    generation: u64,
+    overlay: crate::warm_pool::TaskOverlay,
+    mcp_servers: Vec<Value>,
+) {
+    let supervisor_alive = Arc::new(AtomicBool::new(true));
+    let _supervisor_guard = SupervisorGuard(supervisor_alive.clone());
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let stdin = child.stdin.take();
+    let pid = child.id();
+    let child = Arc::new(Mutex::new(child));
+    let stderr_forward = Arc::new(Mutex::new(None));
+    let process_alive = Arc::new(AtomicBool::new(true));
+    let permissions = Arc::new(Mutex::new(HashMap::<String, mpsc::Sender<String>>::new()));
+    let stderr_pump = stderr.map(|stream| pump_lines(stream, stderr_forward.clone(), None));
+    let release = |overlay: crate::warm_pool::TaskOverlay| {
+        let _ = overlay.clear();
+        kill_child(&child);
+        kill_process_group(pid);
+        clear_forward(&stderr_forward);
+        if let Some(pump) = stderr_pump {
+            finish_reader(pump, Instant::now() + READER_JOIN_TIMEOUT);
+        }
+        overlay.remove();
+        release_warm_slot(&key, generation);
+    };
+    let (Some(stdout), Some(stdin)) = (stdout, stdin) else {
+        finish(
+            &app,
+            &run,
+            "failed",
+            "",
+            Some(tr!("运行时标准输入不可用")),
+        );
+        release(overlay);
+        return;
+    };
+    let mut session = crate::protocol::AcpSession::attach(stdout, stdin);
+    let (park_tx, park_rx) = mpsc::channel();
+    let mut next = Some((run, prompt));
+    while let Some((run, prompt)) = next.take() {
+        let turn_env = collect_turn_env(&app, &run);
+        if let Err(error) = overlay.write(&turn_env) {
+            crate::diag::write(&format!("WARM env refresh failed {}: {error}", run.id));
+        }
+        match run_cursor_turn(
+            &app,
+            &run,
+            &prompt,
+            &cwd,
+            &mcp_servers,
+            &mut session,
+            &child,
+            &stderr_forward,
+            &supervisor_alive,
+            &process_alive,
+            &permissions,
+        ) {
+            WarmTurnEnd::Park
+                if process_alive.load(Ordering::SeqCst) && !process_exited(&child) =>
+            {
+                let _ = overlay.clear();
+                match wait_warm_turn(
+                    &key,
+                    generation,
+                    &fingerprint,
+                    &park_tx,
+                    &park_rx,
+                    &process_alive,
+                    &child,
+                ) {
+                    Some(turn) => next = Some((turn.run, turn.prompt)),
+                    None => break,
+                }
+            }
+            _ => break,
+        }
+    }
+    session.shutdown();
+    release(overlay);
+}
+
+fn run_cursor_turn(
+    app: &AppHandle,
+    run: &QueuedRun,
+    prompt: &str,
+    cwd: &str,
+    mcp_servers: &[Value],
+    session: &mut crate::protocol::AcpSession,
+    child: &Arc<Mutex<Child>>,
+    stderr_forward: &Arc<Mutex<Option<LineForward>>>,
+    supervisor_alive: &Arc<AtomicBool>,
+    process_alive: &Arc<AtomicBool>,
+    permissions: &Arc<Mutex<HashMap<String, mpsc::Sender<String>>>>,
+) -> WarmTurnEnd {
+    if is_stopped(app, &run.id) {
+        finish(app, run, "stopped", "", None);
+        return WarmTurnEnd::Release;
+    }
+    if let Ok(mut active) = app.state::<AppState>().active_runs.lock() {
+        active.insert(
+            run.id.clone(),
+            ActiveRun {
+                child: child.clone(),
+                supervisor_alive: supervisor_alive.clone(),
+                session_id: run.session_id.clone(),
+                agent_id: run.agent_id.clone(),
+                provider: "cursor".into(),
+                stdin: Arc::new(Mutex::new(None)),
+                permissions: permissions.clone(),
+            },
+        );
+    }
+    let generation = Instant::now().elapsed().as_nanos() as u64;
+    let stderr_rx = attach_forward(stderr_forward, generation);
+    let output = Arc::new(Mutex::new(String::new()));
+    let stderr_output = Arc::new(Mutex::new(String::new()));
+    let event_seq = Arc::new(AtomicU32::new(0));
+    let usage = Arc::new(Mutex::new(UsageAccumulator::new(
+        run.model.clone(),
+        run.runtime_id.clone(),
+    )));
+    let (event_tx, event_rx) = mpsc::channel();
+    let stdout_reader = read_stream(
+        app.clone(),
+        run.id.clone(),
+        run.session_id.clone(),
+        run.agent_id.clone(),
+        run.runtime_id.clone(),
+        "wire".into(),
+        run.mode,
+        ChunkRead {
+            rx: event_rx,
+            buf: Vec::new(),
+            pos: 0,
+        },
+        output.clone(),
+        event_seq.clone(),
+        run.user_message_id.clone(),
+        usage,
+        Arc::new(Mutex::new(None)),
+        None,
+    );
+    let stderr_reader = read_error_stream(
+        app.clone(),
+        run.id.clone(),
+        run.session_id.clone(),
+        run.agent_id.clone(),
+        ChunkRead {
+            rx: stderr_rx,
+            buf: Vec::new(),
+            pos: 0,
+        },
+        stderr_output.clone(),
+        event_seq,
+    );
+    let gate = crate::protocol::PermissionGate {
+        prompt: permission_prompt(app),
+        pending: permissions.clone(),
+        notify: {
+            let app = app.clone();
+            let session_id = run.session_id.clone();
+            let run_id = run.id.clone();
+            Some(Arc::new(move |request_id: &str, params: Option<&Value>| {
+                crate::channel::outbound::on_permission_request(
+                    &app,
+                    &session_id,
+                    &run_id,
+                    request_id,
+                    params,
+                );
+            }))
+        },
+    };
+    let resume_id = app.state::<AppState>().lock_db().ok().and_then(|db| {
+        conversation::load_id(&db, &run.session_id, &run.agent_id, &run.runtime_id)
+            .ok()
+            .flatten()
+    });
+    let prepared = session.open(
+        &run.runtime_id,
+        run.mode,
+        cwd,
+        mcp_servers,
+        resume_id.as_deref(),
+        Some(&gate),
+        &event_tx,
+    );
+    let timeout = run_timeout(app);
+    let outcome = match prepared {
+        Ok(()) => {
+            let deadline = timeout.map(|limit| Instant::now() + limit);
+            session.turn(prompt, Some(&gate), &event_tx, deadline, || {
+                is_stopped(app, &run.id)
+            })
+        }
+        Err(error) => crate::protocol::AcpTurnEnd::Failed(error),
+    };
+    drop(event_tx);
+    clear_forward(stderr_forward);
+    let grace = Instant::now() + READER_JOIN_TIMEOUT;
+    finish_reader(stdout_reader, grace);
+    finish_reader(stderr_reader, grace);
+    let text = output.lock().map(|value| value.clone()).unwrap_or_default();
+    forget_child(app, &run.id);
+    process_alive.store(!process_exited(child), Ordering::SeqCst);
+    if has_protocol_mode_error(app, &run.id) {
+        finish(
+            app,
+            run,
+            "failed",
+            &text,
+            Some(tr!("当前智能体不支持规划模式")),
+        );
+        return WarmTurnEnd::Release;
+    }
+    match outcome {
+        crate::protocol::AcpTurnEnd::Completed
+            if process_alive.load(Ordering::SeqCst)
+                && !warm_pool_state().shutdown.load(Ordering::SeqCst) =>
+        {
+            finish(app, run, "completed", &text, None);
+            WarmTurnEnd::Park
+        }
+        crate::protocol::AcpTurnEnd::Stopped => {
+            finish(app, run, "stopped", &text, None);
+            WarmTurnEnd::Release
+        }
+        crate::protocol::AcpTurnEnd::TimedOut => {
+            let minutes = timeout.map(|limit| limit.as_secs() / 60).unwrap_or(0);
+            finish(
+                app,
+                run,
+                "failed",
+                &text,
+                Some(tr!(
+                    "任务超过 {minutes} 分钟，已自动停止",
+                    minutes = minutes
+                )),
+            );
+            WarmTurnEnd::Release
+        }
+        crate::protocol::AcpTurnEnd::Failed(error) => {
+            finish(app, run, "failed", &text, Some(error));
+            WarmTurnEnd::Release
+        }
+        crate::protocol::AcpTurnEnd::Completed => {
+            finish(
+                app,
+                run,
+                "failed",
+                &text,
+                Some(tr!("运行时已退出")),
+            );
+            WarmTurnEnd::Release
+        }
+    }
+}
+
+fn run_warm_turn(
+    app: &AppHandle,
+    run: &QueuedRun,
+    prompt: &str,
+    provider: &str,
+    follow_up: bool,
+    child: &Arc<Mutex<Child>>,
+    stdin_slot: &StdinSlot,
+    stdout_forward: &Arc<Mutex<Option<LineForward>>>,
+    stderr_forward: &Arc<Mutex<Option<LineForward>>>,
+    permissions: &Arc<Mutex<HashMap<String, mpsc::Sender<String>>>>,
+    supervisor_alive: &Arc<AtomicBool>,
+    process_alive: &Arc<AtomicBool>,
+) -> WarmTurnEnd {
+    if is_stopped(app, &run.id) {
+        finish(app, run, "stopped", "", None);
+        return WarmTurnEnd::Release;
+    }
+    let payload = if follow_up {
+        runtime::stdin_follow_up(provider, prompt)
+    } else {
+        runtime::stdin_prompt_for_mode(provider, prompt, run.mode)
+    };
+    let Some(payload) = payload else {
+        finish(
+            app,
+            run,
+            "failed",
+            "",
+            Some(tr!("运行时标准输入不可用")),
+        );
+        return WarmTurnEnd::Release;
+    };
+    if let Ok(mut active) = app.state::<AppState>().active_runs.lock() {
+        active.insert(
+            run.id.clone(),
+            ActiveRun {
+                child: child.clone(),
+                supervisor_alive: supervisor_alive.clone(),
+                session_id: run.session_id.clone(),
+                agent_id: run.agent_id.clone(),
+                provider: provider.to_string(),
+                stdin: stdin_slot.clone(),
+                permissions: permissions.clone(),
+            },
+        );
+    }
+    let generation = Instant::now().elapsed().as_nanos() as u64;
+    let stdout_rx = attach_forward(stdout_forward, generation);
+    let stderr_rx = attach_forward(stderr_forward, generation.wrapping_add(1));
+    let output = Arc::new(Mutex::new(String::new()));
+    let stderr_output = Arc::new(Mutex::new(String::new()));
+    let event_seq = Arc::new(AtomicU32::new(0));
+    let usage = Arc::new(Mutex::new(UsageAccumulator::new(
+        run.model.clone(),
+        run.runtime_id.clone(),
+    )));
+    let (done_tx, done_rx) = mpsc::channel();
+    let stdout_reader = read_stream(
+        app.clone(),
+        run.id.clone(),
+        run.session_id.clone(),
+        run.agent_id.clone(),
+        run.runtime_id.clone(),
+        provider.to_string(),
+        run.mode,
+        ChunkRead {
+            rx: stdout_rx,
+            buf: Vec::new(),
+            pos: 0,
+        },
+        output.clone(),
+        event_seq.clone(),
+        run.user_message_id.clone(),
+        usage,
+        stdin_slot.clone(),
+        Some(done_tx),
+    );
+    let stderr_reader = read_error_stream(
+        app.clone(),
+        run.id.clone(),
+        run.session_id.clone(),
+        run.agent_id.clone(),
+        ChunkRead {
+            rx: stderr_rx,
+            buf: Vec::new(),
+            pos: 0,
+        },
+        stderr_output.clone(),
+        event_seq,
+    );
+    let write_slot = stdin_slot.clone();
+    let mut writer = Some(thread::spawn(move || -> Result<(), String> {
+        let mut stdin = write_slot
+            .lock()
+            .map_err(|_| tr!("运行时标准输入不可用"))?;
+        let stdin = stdin
+            .as_mut()
+            .ok_or_else(|| tr!("运行时标准输入不可用"))?;
+        stdin
+            .write_all(&payload)
+            .and_then(|_| stdin.flush())
+            .map_err(|error| tr!("发送任务到运行时失败：{error}", error = error))?;
+        Ok(())
+    }));
+    let timeout = run_timeout(app);
+    let started = Instant::now();
+    let mut timed_out = false;
+    let mut stdin_error = None;
+    let mut result_error = None;
+    let mut last_stop_check = Instant::now();
+    loop {
+        if stdin_error.is_none() && writer.as_ref().is_some_and(thread::JoinHandle::is_finished) {
+            if let Some(handle) = writer.take() {
+                match handle.join() {
+                    Ok(Err(error)) => stdin_error = Some(error),
+                    Err(_) => {
+                        stdin_error = Some(tr!("发送任务到运行时的线程异常退出"));
+                    }
+                    Ok(Ok(())) => {}
+                }
+            }
+        }
+        if let Ok(is_error) = done_rx.try_recv() {
+            result_error = Some(is_error);
+            break;
+        }
+        let stop_due = last_stop_check.elapsed() >= SUPERVISOR_STOP_CHECK_INTERVAL;
+        if stop_due {
+            last_stop_check = Instant::now();
+        }
+        let timeout_due = timeout.is_some_and(|limit| started.elapsed() >= limit);
+        timed_out |= timeout_due;
+        let stopped = stop_due && is_stopped(app, &run.id);
+        if stdin_error.is_some()
+            || timeout_due
+            || stopped
+            || !process_alive.load(Ordering::SeqCst)
+            || process_exited(child)
+        {
+            break;
+        }
+        thread::sleep(SUPERVISOR_POLL_INTERVAL);
+    }
+    clear_forward(stdout_forward);
+    clear_forward(stderr_forward);
+    let grace = Instant::now() + READER_JOIN_TIMEOUT;
+    finish_reader(stdout_reader, grace);
+    finish_reader(stderr_reader, grace);
+    let parking = matches!(result_error, Some(false))
+        && process_alive.load(Ordering::SeqCst)
+        && !process_exited(child)
+        && !timed_out
+        && stdin_error.is_none()
+        && !is_stopped(app, &run.id);
+    if !parking {
+        kill_child(child);
+    }
+    if let Some(handle) = writer.take() {
+        match handle.join() {
+            Ok(Err(error)) if stdin_error.is_none() => stdin_error = Some(error),
+            _ => {}
+        }
+    }
+    let text = output.lock().map(|value| value.clone()).unwrap_or_default();
+    let stderr_text = stderr_output
+        .lock()
+        .map(|value| value.clone())
+        .unwrap_or_default();
+    forget_child(app, &run.id);
+    let stopped = current_status(app, &run.id).as_deref() == Some("stopped");
+    if timed_out {
+        let minutes = timeout.map(|limit| limit.as_secs() / 60).unwrap_or(0);
+        finish(
+            app,
+            run,
+            "failed",
+            &text,
+            Some(tr!(
+                "任务超过 {minutes} 分钟，已自动停止",
+                minutes = minutes
+            )),
+        );
+        return WarmTurnEnd::Release;
+    }
+    if stopped {
+        finish(app, run, "stopped", &text, None);
+        return WarmTurnEnd::Release;
+    }
+    if let Some(error) = stdin_error {
+        finish(app, run, "failed", &text, Some(error));
+        return WarmTurnEnd::Release;
+    }
+    if has_protocol_mode_error(app, &run.id) {
+        finish(
+            app,
+            run,
+            "failed",
+            &text,
+            Some(tr!("当前智能体不支持规划模式")),
+        );
+        return WarmTurnEnd::Release;
+    }
+    match result_error {
+        Some(false)
+            if process_alive.load(Ordering::SeqCst)
+                && !process_exited(child)
+                && !warm_pool_state().shutdown.load(Ordering::SeqCst) =>
+        {
+            finish(app, run, "completed", &text, None);
+            WarmTurnEnd::Park
+        }
+        Some(true) => {
+            finish(
+                app,
+                run,
+                "failed",
+                &text,
+                Some(tr!("运行时返回了错误结果")),
+            );
+            WarmTurnEnd::Release
+        }
+        _ => {
+            let detail = stderr_text.trim();
+            let error = if detail.is_empty() {
+                tr!("运行时已退出")
+            } else {
+                tr!(
+                    "运行时已退出\n{detail}",
+                    detail = truncate_error(detail, 4000)
+                )
+            };
+            finish(app, run, "failed", &text, Some(error));
+            WarmTurnEnd::Release
+        }
+    }
 }
 
 fn close_active_stdin(app: &AppHandle, run_id: &str) {
@@ -1986,6 +3360,7 @@ fn read_stream<R: Read + Send + 'static>(
     message_id: Option<String>,
     usage: Arc<Mutex<UsageAccumulator>>,
     stdin_slot: StdinSlot,
+    warm_done: Option<mpsc::Sender<bool>>,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut previous: Option<TimelineItem> = None;
@@ -2039,6 +3414,7 @@ fn read_stream<R: Read + Send + 'static>(
                     break;
                 }
             }
+            let mut warm_end = None;
             let parsed = serde_json::from_str::<Value>(&line).ok();
             if let Some(value) = &parsed {
                 if parser_id == "claude" && run_mode == RunMode::Auto {
@@ -2065,9 +3441,13 @@ fn read_stream<R: Read + Send + 'static>(
                         }
                     }
                 }
-                // Claude/CodeBuddy 在 stream-json 下会等 stdin；收到 result 后关掉，否则一直「输入中」。
+                // 冷启动收到 result 就关 stdin，进程才会退出。热进程成功的一轮留着 stdin。
                 if is_stream_turn_result(&parser_id, value) {
-                    close_active_stdin(&app, &run_id);
+                    if warm_done.is_some() {
+                        warm_end = Some(stream_result_is_error(value));
+                    } else {
+                        close_active_stdin(&app, &run_id);
+                    }
                 }
             }
             let mut events = normalize_runtime_value(&parser_id, &line, parsed.clone());
@@ -2211,6 +3591,15 @@ fn read_stream<R: Read + Send + 'static>(
                 outgoing.timeline_item = Some(item);
                 outgoing.affected_file = affected_file;
                 let _ = app.emit("run-event", outgoing);
+            }
+            if let Some(is_error) = warm_end {
+                if !keep_warm_stdin(true, is_error) {
+                    close_active_stdin(&app, &run_id);
+                }
+                if let Some(done) = &warm_done {
+                    let _ = done.send(is_error);
+                }
+                break 'lines;
             }
         }
         for item in open_tools.values() {
@@ -5747,7 +7136,8 @@ fn persist_timeline_item(app: &AppHandle, run_id: &str, session_id: &str, item: 
 #[cfg(test)]
 mod tests {
     use super::{
-        claude_control_response, merge_timeline_item, normalize_runtime_line, push_tail,
+        claude_control_response, is_stream_turn_result, keep_warm_stdin, merge_timeline_item,
+        normalize_runtime_line, push_tail, stream_result_is_error,
         remember_claude_block, replace_assignment, runtime_stdin_payload, sanitize_value,
         should_merge_timeline, stamp_claude_tool_delta, timeline_item, tool_result_output_text,
         tool_use_event, truncate_and_redact, NormalizedEvent, PendingStream, ToolErrorActor,
@@ -5755,6 +7145,20 @@ mod tests {
     };
     use rusqlite::params;
     use serde_json::{json, Value};
+
+    #[test]
+    fn warm_pool_keeps_stdin_open_after_a_successful_result() {
+        let ok = json!({"type":"result","subtype":"success","is_error":false});
+        let err = json!({"type":"result","subtype":"error_during_execution","is_error":true});
+        assert!(is_stream_turn_result("claude", &ok));
+        assert!(is_stream_turn_result("codebuddy", &ok));
+        assert!(!is_stream_turn_result("cursor", &ok));
+        assert!(!stream_result_is_error(&ok));
+        assert!(stream_result_is_error(&err));
+        assert!(keep_warm_stdin(true, false));
+        assert!(!keep_warm_stdin(true, true));
+        assert!(!keep_warm_stdin(false, false));
+    }
 
     fn skill_resource(id: &str, name: &str, source_path: &str) -> crate::models::GlobalResource {
         crate::models::GlobalResource {

@@ -638,21 +638,32 @@ pub fn stdin_prompt_for_mode(provider: &str, prompt: &str, mode: RunMode) -> Opt
             );
             payload.push(b'\n');
         }
-        payload.extend(
-            serde_json::json!({
-                "type": "user",
-                "message": {
-                    "role": "user",
-                    "content": [{ "type": "text", "text": prompt }]
-                }
-            })
-            .to_string()
-            .as_bytes(),
-        );
-        payload.push(b'\n');
+        payload.extend(stream_json_user_message(prompt));
         return Some(payload);
     }
     Some(prompt.as_bytes().to_vec())
+}
+
+/// 热进程的后续轮次不再发 initialize，只写一条 user 消息。
+pub fn stdin_follow_up(provider: &str, prompt: &str) -> Option<Vec<u8>> {
+    if provider == "claude" || provider == "codebuddy" {
+        return Some(stream_json_user_message(prompt));
+    }
+    None
+}
+
+fn stream_json_user_message(prompt: &str) -> Vec<u8> {
+    let mut payload = serde_json::json!({
+        "type": "user",
+        "message": {
+            "role": "user",
+            "content": [{ "type": "text", "text": prompt }]
+        }
+    })
+    .to_string()
+    .into_bytes();
+    payload.push(b'\n');
+    payload
 }
 
 pub fn execution(
@@ -878,6 +889,40 @@ pub(crate) fn build_args(runtime_id: &str, assignment: &str, mode: RunMode) -> V
         "dsh" => vec!["--profile".into(), "multica".into(), "--stdio".into()],
         _ => vec![assignment.into()],
     }
+}
+
+/// 热进程用 `cursor-agent acp`。模型、本次 MCP 目录和 `--approve-mcps` 留着，
+/// `-p` / `--resume` / `--yolo` 丢掉：那些只属于一次性打印模式。
+pub fn cursor_acp_args(final_args: &[String]) -> Vec<String> {
+    let mut leading = Vec::new();
+    let mut trailing = Vec::new();
+    let mut index = 0;
+    while index < final_args.len() {
+        match final_args[index].as_str() {
+            "--model" | "--add-dir" => {
+                let Some(value) = final_args.get(index + 1) else {
+                    index += 1;
+                    continue;
+                };
+                let slot = if final_args[index] == "--model" {
+                    &mut leading
+                } else {
+                    &mut trailing
+                };
+                slot.push(final_args[index].clone());
+                slot.push(value.clone());
+                index += 2;
+            }
+            "--approve-mcps" => {
+                trailing.push(final_args[index].clone());
+                index += 1;
+            }
+            _ => index += 1,
+        }
+    }
+    leading.push("acp".into());
+    leading.extend(trailing);
+    leading
 }
 
 pub fn resolve_runtime_command(command: &str, provider: &str) -> Option<PathBuf> {
@@ -1640,6 +1685,10 @@ mod tests {
         assert!(lines.next().unwrap().contains(r#""subtype":"initialize""#));
         assert!(lines.next().unwrap().contains(r#""text":"hello""#));
         assert!(lines.next().is_none());
+        let follow_up = String::from_utf8(super::stdin_follow_up("claude", "hello").unwrap()).unwrap();
+        assert!(!follow_up.contains("initialize"));
+        assert!(follow_up.contains(r#""text":"hello""#));
+        assert_eq!(follow_up.lines().count(), 1);
     }
 
     #[test]
@@ -1689,6 +1738,34 @@ mod tests {
         assert!(!args
             .iter()
             .any(|arg| arg == "never put this prompt in argv"));
+    }
+
+    #[test]
+    fn cursor_acp_keeps_model_and_mcp_dir() {
+        let args = super::cursor_acp_args(&[
+            "--model".into(),
+            "composer-2.5".into(),
+            "-p".into(),
+            "--output-format".into(),
+            "stream-json".into(),
+            "--yolo".into(),
+            "--resume".into(),
+            "chat-1".into(),
+            "--add-dir".into(),
+            "/tmp/mcp".into(),
+            "--approve-mcps".into(),
+        ]);
+        assert_eq!(
+            args,
+            [
+                "--model",
+                "composer-2.5",
+                "acp",
+                "--add-dir",
+                "/tmp/mcp",
+                "--approve-mcps"
+            ]
+        );
     }
 
     #[test]

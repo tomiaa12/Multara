@@ -4,7 +4,8 @@ use std::sync::{
     mpsc::{self, Receiver, RecvTimeoutError, Sender},
     Arc, Mutex,
 };
-use std::thread;
+use std::process::{ChildStdin, ChildStdout};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const PERMISSION_TIMEOUT: Duration = Duration::from_secs(300);
@@ -16,6 +17,7 @@ const INITIALIZE_REQUEST_ID: u64 = 1;
 const SESSION_NEW_REQUEST_ID: u64 = 2;
 const PROMPT_REQUEST_ID: u64 = 3;
 const SET_MODE_REQUEST_ID: u64 = 4;
+const SESSION_RESUME_REQUEST_ID: u64 = 5;
 /// 错误事件的 `code`：会话建立或切换规划模式失败，执行器据此判定规划运行失败，不看文案。
 pub const MODE_ERROR_CODE: &str = "acp_mode";
 
@@ -98,6 +100,7 @@ pub fn drive<R: Read + Send + 'static, W: Write, E: Write>(
     events: &mut E,
     gate: Option<PermissionGate>,
     mcp_servers: &[Value],
+    resume_session: Option<&str>,
 ) {
     let (line_tx, lines) = mpsc::sync_channel::<String>(LINE_QUEUE_CAPACITY);
     thread::spawn(move || {
@@ -108,7 +111,15 @@ pub fn drive<R: Read + Send + 'static, W: Write, E: Write>(
         }
     });
     if kind == "dsh" {
-        drive_dsh(&lines, stdin, prompt, cwd, events, mcp_servers);
+        drive_dsh(
+            &lines,
+            stdin,
+            prompt,
+            cwd,
+            events,
+            mcp_servers,
+            resume_session,
+        );
     } else {
         drive_acp(
             &lines,
@@ -120,6 +131,7 @@ pub fn drive<R: Read + Send + 'static, W: Write, E: Write>(
             events,
             gate.as_ref(),
             mcp_servers,
+            resume_session,
         );
     }
 }
@@ -134,6 +146,7 @@ fn drive_acp<W: Write, E: Write>(
     events: &mut E,
     gate: Option<&PermissionGate>,
     mcp_servers: &[Value],
+    resume_session: Option<&str>,
 ) {
     if call(
         lines,
@@ -147,20 +160,41 @@ fn drive_acp<W: Write, E: Write>(
         }),
         events,
         gate,
+        true,
     )
     .is_none()
     {
         return;
     }
-    let Some(created) = call(
-        lines,
-        stdin,
-        SESSION_NEW_REQUEST_ID,
-        "session/new",
-        json!({ "cwd": cwd, "mcpServers": mcp_servers }),
-        events,
-        gate,
-    ) else {
+    let resume_session = resume_session
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    let created = if let Some(session_id) = resume_session {
+        call(
+            lines,
+            stdin,
+            SESSION_RESUME_REQUEST_ID,
+            "session/resume",
+            json!({ "cwd": cwd, "mcpServers": mcp_servers, "sessionId": session_id }),
+            events,
+            gate,
+            false,
+        )
+    } else {
+        None
+    };
+    let Some(created) = created.or_else(|| {
+        call(
+            lines,
+            stdin,
+            SESSION_NEW_REQUEST_ID,
+            "session/new",
+            json!({ "cwd": cwd, "mcpServers": mcp_servers }),
+            events,
+            gate,
+            true,
+        )
+    }) else {
         return;
     };
     let session_id = created
@@ -169,6 +203,12 @@ fn drive_acp<W: Write, E: Write>(
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
+    if !session_id.is_empty() {
+        emit(
+            events,
+            json!({"type":"system","session_id": session_id}),
+        );
+    }
     let available_modes = available_modes(&created);
     emit(
         events,
@@ -192,6 +232,7 @@ fn drive_acp<W: Write, E: Write>(
             json!({"sessionId":session_id,"modeId":mode_id}),
             events,
             gate,
+            true,
         )
         .is_none()
         {
@@ -316,6 +357,7 @@ fn drive_dsh<W: Write, E: Write>(
     cwd: &str,
     events: &mut E,
     mcp_servers: &[Value],
+    resume_session: Option<&str>,
 ) {
     let command = json!({
         "v": 1,
@@ -323,7 +365,8 @@ fn drive_dsh<W: Write, E: Write>(
         "request_id": "multara",
         "cwd": cwd,
         "prompt": prompt,
-        "mcp_servers": mcp_servers
+        "mcp_servers": mcp_servers,
+        "resume_session_id": resume_session.unwrap_or("")
     });
     if writeln!(stdin, "{command}").is_err() {
         return;
@@ -392,6 +435,7 @@ fn call<W: Write, E: Write>(
     params: Value,
     events: &mut E,
     gate: Option<&PermissionGate>,
+    report_error: bool,
 ) -> Option<Value> {
     if write_rpc(stdin, Some(id), method, params).is_err() {
         return None;
@@ -419,7 +463,10 @@ fn call<W: Write, E: Write>(
         if !id_matches(&value, id) {
             continue;
         }
-        if emit_rpc_error(&value, method, events) {
+        if report_error && emit_rpc_error(&value, method, events) {
+            return None;
+        }
+        if !report_error && value.get("error").is_some() {
             return None;
         }
         return Some(value.get("result").cloned().unwrap_or(Value::Null));
@@ -508,24 +555,32 @@ fn permission_option(params: Option<&Value>) -> String {
         .and_then(|params| params.get("options"))
         .and_then(Value::as_array);
     let options = options.map(Vec::as_slice).unwrap_or(&[]);
-    for want in ["allow_session", "approve_for_session"] {
+    for want in ["allow_session", "approve_for_session", "allow_always"] {
         if let Some(id) = options.iter().find_map(|option| {
             let id = option.get("optionId").and_then(Value::as_str)?;
-            let kind = option.get("kind").and_then(Value::as_str).unwrap_or("");
-            (id == want && kind.to_ascii_lowercase().starts_with("allow")).then_some(id)
+            let kind = permission_kind(option);
+            (id == want || kind == want).then_some(id)
         }) {
             return id.to_string();
         }
     }
     if let Some(id) = options.iter().find_map(|option| {
-        let kind = option.get("kind").and_then(Value::as_str).unwrap_or("");
-        (kind.eq_ignore_ascii_case("allow_once"))
+        (permission_kind(option) == "allow_once")
             .then(|| option.get("optionId").and_then(Value::as_str))
             .flatten()
     }) {
         return id.to_string();
     }
     reject_option(params)
+}
+
+fn permission_kind(option: &Value) -> String {
+    option
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .replace('-', "_")
+        .to_ascii_lowercase()
 }
 
 fn reject_option(params: Option<&Value>) -> String {
@@ -535,8 +590,7 @@ fn reject_option(params: Option<&Value>) -> String {
         .into_iter()
         .flatten()
         .find_map(|option| {
-            let kind = option.get("kind").and_then(Value::as_str).unwrap_or("");
-            kind.eq_ignore_ascii_case("reject_once")
+            (permission_kind(option) == "reject_once")
                 .then(|| option.get("optionId").and_then(Value::as_str))
                 .flatten()
         })
@@ -679,6 +733,309 @@ fn write_rpc_error<W: Write>(
     stdin.flush()
 }
 
+/// Cursor `agent acp`：进程留着，下一句只再发一次 `session/prompt`。
+pub struct AcpSession {
+    stdin: ChildStdin,
+    lines: Receiver<String>,
+    reader: Option<JoinHandle<()>>,
+    next_id: u64,
+    session_id: Option<String>,
+}
+
+#[derive(Debug)]
+pub enum AcpTurnEnd {
+    Completed,
+    Failed(String),
+    Stopped,
+    TimedOut,
+}
+
+struct EventWriter<'a>(&'a Sender<Vec<u8>>);
+
+impl Write for EventWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0
+            .send(buf.to_vec())
+            .map_err(|_| io::Error::other("event channel closed"))?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl AcpSession {
+    pub fn attach(stdout: ChildStdout, stdin: ChildStdin) -> Self {
+        let (tx, lines) = mpsc::channel();
+        let reader = thread::spawn(move || {
+            for line in crate::process::BoundedLines(BufReader::new(stdout)) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            stdin,
+            lines,
+            reader: Some(reader),
+            next_id: 0,
+            session_id: None,
+        }
+    }
+
+    pub fn open(
+        &mut self,
+        runtime_id: &str,
+        mode: RunMode,
+        cwd: &str,
+        mcp_servers: &[Value],
+        resume_id: Option<&str>,
+        gate: Option<&PermissionGate>,
+        events: &Sender<Vec<u8>>,
+    ) -> Result<(), String> {
+        if self.session_id.is_some() {
+            if let Some(id) = self.session_id.clone() {
+                emit(
+                    &mut EventWriter(events),
+                    json!({"type":"system","session_id": id}),
+                );
+            }
+            return Ok(());
+        }
+        let initialized = self.request(
+            "initialize",
+            json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {},
+                "clientInfo": { "name": "multara", "version": "0.1.0" }
+            }),
+            HANDSHAKE_TIMEOUT,
+            gate,
+            events,
+        )?;
+        if let Some(method_id) = initialized
+            .get("authMethods")
+            .and_then(Value::as_array)
+            .and_then(|methods| {
+                methods.iter().find_map(|method| {
+                    method
+                        .get("id")
+                        .or_else(|| method.get("methodId"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+            })
+        {
+            let _ = self.request(
+                "authenticate",
+                json!({ "methodId": method_id }),
+                HANDSHAKE_TIMEOUT,
+                gate,
+                events,
+            );
+        }
+        let resume_id = resume_id.map(str::trim).filter(|id| !id.is_empty());
+        let created = resume_id
+            .and_then(|session_id| {
+                self.request(
+                    "session/load",
+                    json!({ "cwd": cwd, "mcpServers": mcp_servers, "sessionId": session_id }),
+                    HANDSHAKE_TIMEOUT,
+                    gate,
+                    events,
+                )
+                .ok()
+                .filter(|value| session_id_of(value).is_some())
+            })
+            .or_else(|| {
+                self.request(
+                    "session/new",
+                    json!({ "cwd": cwd, "mcpServers": mcp_servers }),
+                    HANDSHAKE_TIMEOUT,
+                    gate,
+                    events,
+                )
+                .ok()
+            });
+        let Some(created) = created else {
+            return Err("Cursor 没有建立会话".into());
+        };
+        let session_id = session_id_of(&created).ok_or_else(|| "Cursor 没有返回会话".to_string())?;
+        let mut events_writer = EventWriter(events);
+        emit(
+            &mut events_writer,
+            json!({"type":"system","session_id": session_id}),
+        );
+        let modes = available_modes(&created);
+        emit(
+            &mut events_writer,
+            json!({"type":"acp_modes","runtimeId": runtime_id, "input": modes}),
+        );
+        let plan_mode = crate::runtime::find_plan_mode(&modes);
+        crate::runtime::cache_acp_plan_mode(runtime_id, plan_mode.as_deref());
+        if mode == RunMode::Plan {
+            let Some(mode_id) = plan_mode else {
+                emit(
+                    &mut events_writer,
+                    json!({"type":"error","code":MODE_ERROR_CODE,"error":tr!("当前智能体不支持规划模式")}),
+                );
+                return Err(tr!("当前智能体不支持规划模式"));
+            };
+            self.request(
+                "session/set_mode",
+                json!({"sessionId": session_id, "modeId": mode_id}),
+                HANDSHAKE_TIMEOUT,
+                gate,
+                events,
+            )?;
+        }
+        self.session_id = Some(session_id);
+        Ok(())
+    }
+
+    pub fn turn(
+        &mut self,
+        prompt: &str,
+        gate: Option<&PermissionGate>,
+        events: &Sender<Vec<u8>>,
+        deadline: Option<Instant>,
+        mut stop: impl FnMut() -> bool,
+    ) -> AcpTurnEnd {
+        let Some(session_id) = self.session_id.clone() else {
+            return AcpTurnEnd::Failed("Cursor 会话还没建立".into());
+        };
+        let id = self.alloc_id();
+        if write_rpc(
+            &mut self.stdin,
+            Some(id),
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": prompt }]
+            }),
+        )
+        .is_err()
+        {
+            return AcpTurnEnd::Failed("没能把这一轮发给 Cursor".into());
+        }
+        loop {
+            if stop() {
+                let _ = write_rpc(
+                    &mut self.stdin,
+                    None,
+                    "session/cancel",
+                    json!({ "sessionId": session_id }),
+                );
+                return AcpTurnEnd::Stopped;
+            }
+            if deadline.is_some_and(|limit| Instant::now() >= limit) {
+                return AcpTurnEnd::TimedOut;
+            }
+            let value = match self.lines.recv_timeout(Duration::from_millis(200)) {
+                Ok(line) => serde_json::from_str::<Value>(line.trim()).ok(),
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => {
+                    return AcpTurnEnd::Failed("Cursor 已退出".into());
+                }
+            };
+            let Some(value) = value else { continue };
+            if value.get("method").is_some() {
+                let _ = handle_agent_message(
+                    &value,
+                    &mut self.stdin,
+                    &mut EventWriter(events),
+                    gate,
+                );
+                continue;
+            }
+            if !id_matches(&value, id) {
+                continue;
+            }
+            if value.get("error").is_some() {
+                return AcpTurnEnd::Failed(rpc_error_text(&value, "Cursor 这一轮失败"));
+            }
+            let reason = value
+                .pointer("/result/stopReason")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if reason.eq_ignore_ascii_case("cancelled") || reason.eq_ignore_ascii_case("canceled")
+            {
+                return AcpTurnEnd::Stopped;
+            }
+            return AcpTurnEnd::Completed;
+        }
+    }
+
+    pub fn shutdown(mut self) {
+        drop(self.stdin);
+        if let Some(reader) = self.reader.take() {
+            let _ = reader.join();
+        }
+    }
+
+    fn request(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        gate: Option<&PermissionGate>,
+        events: &Sender<Vec<u8>>,
+    ) -> Result<Value, String> {
+        let id = self.alloc_id();
+        write_rpc(&mut self.stdin, Some(id), method, params).map_err(|error| error.to_string())?;
+        let deadline = Instant::now() + timeout;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(format!("Cursor {method} 超时"));
+            }
+            let line = self
+                .lines
+                .recv_timeout(remaining.min(Duration::from_millis(200)))
+                .map_err(|_| format!("Cursor {method} 没有应答"))?;
+            let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
+                continue;
+            };
+            if value.get("method").is_some() {
+                let _ = handle_agent_message(&value, &mut self.stdin, &mut EventWriter(events), gate);
+                continue;
+            }
+            if !id_matches(&value, id) {
+                continue;
+            }
+            if value.get("error").is_some() {
+                return Err(rpc_error_text(&value, &format!("Cursor {method} 失败")));
+            }
+            return Ok(value.get("result").cloned().unwrap_or(Value::Null));
+        }
+    }
+
+    fn alloc_id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+}
+
+fn session_id_of(value: &Value) -> Option<String> {
+    value
+        .pointer("/sessionId")
+        .or_else(|| value.pointer("/session/id"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+}
+
+fn rpc_error_text(value: &Value, fallback: &str) -> String {
+    value
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .unwrap_or(fallback)
+        .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{available_modes, drive, id_matches, reject_option, RunMode};
@@ -700,6 +1057,7 @@ mod tests {
             &mut events,
             None,
             &[],
+            None,
         );
         String::from_utf8(events).unwrap()
     }
@@ -750,6 +1108,7 @@ mod tests {
             &mut events,
             None,
             &[],
+            None,
         );
         let requests = String::from_utf8(stdin).unwrap();
         let set_at = requests.find("session/set_mode").unwrap();

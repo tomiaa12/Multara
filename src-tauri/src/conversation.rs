@@ -14,7 +14,19 @@ const ENTRY_CHAR_LIMIT: usize = 8_000;
 const MAX_CONVERSATION_ID_LEN: usize = 128;
 
 pub fn resumes_via_cli(runtime_id: &str) -> bool {
-    matches!(runtime_id, "cursor" | "claude" | "copilot" | "opencode")
+    matches!(
+        runtime_id,
+        "cursor"
+            | "claude"
+            | "copilot"
+            | "opencode"
+            | "qwen"
+            | "codebuddy"
+            | "codearts"
+            | "deveco"
+            | "antigravity"
+    ) || crate::runtime::protocol_driver(runtime_id).is_some()
+        || (runtime_id == "codex" && crate::warm_pool::eligible(runtime_id, true))
 }
 
 /// CLI 回报的会话 id 会拼进 transcripts 路径、也会作为 `--resume` 参数传回去，只接受安全字符。
@@ -56,14 +68,19 @@ pub fn apply_resume(
         return args;
     };
     match runtime_id {
-        "opencode" => {
+        "opencode" | "codearts" | "deveco" => {
             args.push("--session".into());
             args.push(id.into());
         }
-        "cursor" | "claude" | "copilot" => {
+        "antigravity" => {
+            args.push("--conversation".into());
+            args.push(id.into());
+        }
+        "cursor" | "claude" | "copilot" | "qwen" | "codebuddy" => {
             args.push("--resume".into());
             args.push(id.into());
         }
+        // Codex 的会话 id 交给常驻 app-server 的 thread/resume，不写进 `codex exec` 参数。
         _ => {}
     }
     args
@@ -556,6 +573,14 @@ mod tests {
         assert_eq!(
             apply_resume(vec!["exec".into()], "codex", Some("chat-1")),
             ["exec"]
+        );
+        assert_eq!(
+            apply_resume(vec!["--yolo".into()], "qwen", Some("q-1")),
+            ["--yolo", "--resume", "q-1"]
+        );
+        assert_eq!(
+            apply_resume(vec!["run".into()], "codearts", Some("ca-1")),
+            ["run", "--session", "ca-1"]
         );
         assert_eq!(
             apply_resume(vec!["run".into()], "opencode", Some("ses-1")),

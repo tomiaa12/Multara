@@ -97,6 +97,8 @@ pub fn run_args(
     mut stdout: impl io::Write,
     mut stderr: impl io::Write,
 ) -> Result<(), i32> {
+    // 热进程不把这一轮的运行 id 写进环境，CLI 从覆盖文件读。
+    crate::warm_pool::apply_task_env_overlay();
     // `-h` 只在开头才算求助，否则恰好等于 `-h` 的描述或评论会被吞掉。
     // canvas / terminal 有自己的 --help。
     let owns_help = matches!(
