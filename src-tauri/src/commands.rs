@@ -926,6 +926,20 @@ pub async fn git_stage_files(
 }
 
 #[tauri::command]
+pub async fn git_remove_files(
+    workspace_id: String,
+    paths: Vec<String>,
+    app: AppHandle,
+) -> Result<(), String> {
+    let _span = crate::diag::span("git_remove_files");
+    off_main(app, move |state| {
+        let (workspace, git_command) = git_workspace_and_command(state, &workspace_id)?;
+        git_manager::remove_files(&workspace.work_path, &git_command, &paths)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn git_stage_contents(
     workspace_id: String,
     path: String,

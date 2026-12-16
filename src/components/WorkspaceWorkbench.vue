@@ -70,6 +70,7 @@ import { collectDroppedItems, type DroppedItem } from "./workbench/explorer/expl
 import { explorerItemKey, useExplorer, type ExplorerItem } from "./workbench/explorer/use-explorer";
 import { treeGuideLeft, treeRowPad } from "./workbench/tree-layout";
 import * as explorerBackend from "../services/explorer-backend";
+import { diskChangedUnderEdits } from "./workbench/disk-under-edits";
 import {
   activateUnsavedEditor,
   askUnsaved,
@@ -115,6 +116,8 @@ import { scmGroups, type ScmOpenChangesPayload, type ScmOpenTarget } from "./wor
 import { bindEditorZoom } from "./workbench/monaco-zoom";
 import { createRefreshScheduler } from "./workbench/refresh-scheduler";
 import EditorWithDiff from "./workbench/EditorWithDiff.vue";
+import MergeEditorInputs from "./workbench/MergeEditorInputs.vue";
+import { compareConflictTexts, findMergeConflicts } from "./workbench/merge-conflict";
 import type { BlameWorkbenchAction } from "./workbench/git-blame-editor";
 import MediaPreview from "./workbench/MediaPreview.vue";
 import MarkdownPreview from "./workbench/MarkdownPreview.vue";
@@ -2832,6 +2835,49 @@ const activeGitDiff = computed(() => {
   return tab?.gitDiff ?? null;
 });
 
+const mergeEditorSides = ref<{ current: string; incoming: string } | null>(null);
+const activeConflictCount = computed(() => {
+  if (!activeFile.value || activeGitDiff.value) return 0;
+  return findMergeConflicts(activeFile.value.content).length;
+});
+
+watch(
+  () => [activeFile.value?.workspaceId, activeFile.value?.path, activeConflictCount.value] as const,
+  ([workspaceId, path, conflicts], previous) => {
+    if (!previous || previous[0] !== workspaceId || previous[1] !== path || conflicts === 0) {
+      mergeEditorSides.value = null;
+    }
+  },
+);
+
+async function readMergeSide(revision: string, workspaceId: string, path: string) {
+  try {
+    const file = await backend.gitRevisionFile(workspaceId, revision, path);
+    if (file.binary || !file.inRepo) return null;
+    return file.content;
+  } catch {
+    return null;
+  }
+}
+
+async function toggleMergeEditor() {
+  if (mergeEditorSides.value) {
+    mergeEditorSides.value = null;
+    return;
+  }
+  const file = activeFile.value;
+  if (!file) return;
+  const compared = compareConflictTexts(file.content);
+  const [ours, theirs] = await Promise.all([
+    readMergeSide(":2", file.workspaceId, file.path),
+    readMergeSide(":3", file.workspaceId, file.path),
+  ]);
+  mergeEditorSides.value = {
+    current: ours ?? compared?.current ?? "",
+    incoming: theirs ?? compared?.incoming ?? "",
+  };
+}
+
 const activeMedia = computed(() => {
   if (activeGitDiff.value) return "";
   const media = activeFile.value?.media;
@@ -4518,7 +4564,10 @@ async function openEditorFile(
             activeFile.value = existing.file;
             originalContent.value = file.content;
           }
-        } else if (options?.notifyIfDirty) {
+        } else if (
+          options?.notifyIfDirty &&
+          diskChangedUnderEdits(tabSavedContent(existing), tabBuffer(existing), file.content)
+        ) {
           noteDiskChange(workspaceId, path, AGENT_DISK_CHANGE());
         }
       } catch (cause) {
@@ -4758,7 +4807,9 @@ async function applyDiskToOpenTab(tab: EditorTab) {
     }
     return;
   }
-  if (tabBuffer(tab) !== content) noteDiskChange(tab.workspaceId, tab.path, GIT_DISK_CHANGE());
+  if (diskChangedUnderEdits(tabSavedContent(tab), tabBuffer(tab), content)) {
+    noteDiskChange(tab.workspaceId, tab.path, GIT_DISK_CHANGE());
+  }
 }
 
 async function reconcileOpenEditors(workspaceId: string, paths: string[]) {
@@ -4789,7 +4840,7 @@ async function refreshActiveFile(force = false) {
       };
     });
     if (!force && tab && userHoldsUnsavedEdits(tab, file.content)) {
-      if (tabBuffer(tab) !== file.content) {
+      if (diskChangedUnderEdits(tabSavedContent(tab), tabBuffer(tab), file.content)) {
         externalChangeMessage.value = AGENT_DISK_CHANGE();
         externalChangePending.value = true;
       }
@@ -7246,6 +7297,14 @@ defineExpose({
           <Codicon name="add" :size="16" />
         </UiButton>
         <UiButton
+          v-if="activeConflictCount && !activeMedia"
+          size="small"
+          class="workbench-editor-action"
+          @click="toggleMergeEditor"
+        >
+          {{ mergeEditorSides ? t('scm.closeMergeEditor') : t('scm.resolveInMergeEditor') }}
+        </UiButton>
+        <UiButton
           v-if="showEditorUnlock"
           size="small"
           class="workbench-editor-action"
@@ -7340,7 +7399,16 @@ defineExpose({
         :symbol="activeSymbol"
         @reveal="(line) => editorWithDiff?.reveal(line)"
       />
-      <div v-if="activeFile && !activeCanvas && !activeBrowser" class="editor-main">
+      <div
+        v-if="activeFile && !activeCanvas && !activeBrowser"
+        class="editor-main"
+        :class="{ 'is-merge-editor': mergeEditorSides }"
+      >
+        <MergeEditorInputs
+          v-if="mergeEditorSides"
+          :current="mergeEditorSides.current"
+          :incoming="mergeEditorSides.incoming"
+        />
         <MarkdownSourceSwitch
           v-if="markdownToggleVisible"
           :model-value="markdownMode"

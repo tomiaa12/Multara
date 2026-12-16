@@ -62,7 +62,7 @@ describe("scmGroups", () => {
     const both = file("src/app.ts", "A", "M");
     expect(scmResourceLetter(both, "staged")).toBe("A");
     expect(scmResourceLetter(both, "changes")).toBe("M");
-    expect(scmResourceLetter(file("src/app.ts", "U", "U"), "merge")).toBe("C");
+    expect(scmResourceLetter(file("src/app.ts", "U", "U"), "merge")).toBe("!");
   });
 });
 

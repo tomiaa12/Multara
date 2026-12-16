@@ -302,6 +302,24 @@ pub fn stage(root: &str, git_command: &str, paths: &[String], staged: bool) -> R
     run(git_command, root, &args)
 }
 
+/// 删除类冲突里选择「删除文件」。`git rm -f` 能处理未合并路径。
+pub fn remove_files(root: &str, git_command: &str, paths: &[String]) -> Result<(), String> {
+    if paths.is_empty() {
+        return Err(tr!("请选择文件"));
+    }
+    for path in paths {
+        validate_relative(path)?;
+    }
+    let mut args = vec![
+        LITERAL_PATHSPECS.to_string(),
+        "rm".to_string(),
+        "-f".to_string(),
+        "--".to_string(),
+    ];
+    args.extend(paths.iter().cloned());
+    run(git_command, root, &args)
+}
+
 pub fn discard(root: &str, git_command: &str, paths: &[String]) -> Result<(), String> {
     if paths.is_empty() {
         return Err(tr!("请选择文件"));
@@ -445,7 +463,9 @@ pub fn commit(
     if message.is_empty() || message.chars().count() > 500 {
         return Err(tr!("提交信息不能为空且不能超过 500 个字符"));
     }
-    if output(git_command, root, &["diff", "--cached", "--quiet"]).is_ok() {
+    // 合并已经解决完时，索引可能和 HEAD 一样，git commit 仍要写下合并提交。
+    let merging = git_dir(root, git_command).is_some_and(|dir| dir.join("MERGE_HEAD").is_file());
+    if !merging && output(git_command, root, &["diff", "--cached", "--quiet"]).is_ok() {
         return Err(tr!("没有已暂存的改动"));
     }
     let mut args = vec!["commit"];

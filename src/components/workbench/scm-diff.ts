@@ -60,10 +60,10 @@ export function isMediaPath(path: string) {
   return MEDIA_PATH_RE.test(path);
 }
 
-/** 工作区更改用状态字母（M/A/D/U/C），和 VS Code 标签上的 Git 装饰一致。 */
+/** 工作区更改用状态字母（M/A/D/U/!），和 VS Code 标签上的 Git 装饰一致。 */
 export function scmDiffBadge(group: ScmOpenTarget["group"], status?: string): string {
   if (group === "untracked") return "U";
-  if (group === "merge") return "C";
+  if (group === "merge") return "!";
   if (group === "commit" || group === "local") return "";
   const letter = status
     ? gitStatusLetter({
@@ -158,7 +158,7 @@ export function scmDiffPlan(
         modified: { rev: ":3" },
         label: tabName,
         short: t("scm.diff.short.merge"),
-        badge: "C",
+        badge: "!",
         tabName,
       };
     }
@@ -170,7 +170,7 @@ export function scmDiffPlan(
         modified: { rev: ":2" },
         label: tabName,
         short: t("scm.diff.short.merge"),
-        badge: "C",
+        badge: "!",
         tabName,
       };
     }
@@ -179,7 +179,7 @@ export function scmDiffPlan(
       modified: "worktree",
       label: scmGroupLabel("merge"),
       short: t("scm.diff.short.merge"),
-      badge: "C",
+      badge: "!",
     };
   }
   return {

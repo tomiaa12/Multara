@@ -19,14 +19,14 @@ describe("gitStatusLetter", () => {
     expect(gitStatusLetter({ worktreeStatus: "?", indexStatus: "?" })).toBe("U");
   });
 
-  it("maps porcelain unmerged U to conflict C", () => {
-    expect(gitStatusLetter({ worktreeStatus: "U", indexStatus: "U" })).toBe("C");
-    expect(gitStatusLetter({ worktreeStatus: "U", indexStatus: "A" })).toBe("C");
+  it("maps porcelain unmerged U to conflict !", () => {
+    expect(gitStatusLetter({ worktreeStatus: "U", indexStatus: "U" })).toBe("!");
+    expect(gitStatusLetter({ worktreeStatus: "U", indexStatus: "A" })).toBe("!");
   });
 
-  it("maps both-added and both-deleted unmerged states to C", () => {
-    expect(gitStatusLetter({ worktreeStatus: "A", indexStatus: "A" })).toBe("C");
-    expect(gitStatusLetter({ worktreeStatus: "D", indexStatus: "D" })).toBe("C");
+  it("maps both-added and both-deleted unmerged states to !", () => {
+    expect(gitStatusLetter({ worktreeStatus: "A", indexStatus: "A" })).toBe("!");
+    expect(gitStatusLetter({ worktreeStatus: "D", indexStatus: "D" })).toBe("!");
   });
 
   it("keeps added, deleted, renamed and modified", () => {
@@ -60,12 +60,14 @@ describe("gitStatusClass and title", () => {
     expect(gitStatusClass("A")).toBe("git-added");
     expect(gitStatusClass("D")).toBe("git-deleted");
     expect(gitStatusClass("R")).toBe("git-renamed");
+    expect(gitStatusClass("!")).toBe("git-conflict");
     expect(gitStatusClass("C")).toBe("git-conflict");
     expect(gitStatusTitle("M")).toBe("修改");
     expect(gitStatusTitle("U")).toBe("未跟踪");
     expect(gitStatusTitle("A")).toBe("新增");
     expect(gitStatusTitle("D")).toBe("删除");
     expect(gitStatusTitle("R")).toBe("重命名");
+    expect(gitStatusTitle("!")).toBe("冲突");
     expect(gitStatusTitle("C")).toBe("冲突");
   });
 
@@ -86,7 +88,7 @@ describe("gitStatusClass and title", () => {
 
 describe("folderGitStatus", () => {
   it("prefers conflict, then added, then renamed, and ignores deleted", () => {
-    expect(folderGitStatus(["M", "U", "C"])).toBe("C");
+    expect(folderGitStatus(["M", "U", "!"])).toBe("!");
     expect(folderGitStatus(["M", "U", "D"])).toBe("U");
     expect(folderGitStatus(["M", "A"])).toBe("U");
     expect(folderGitStatus(["A", "D"])).toBe("U");

@@ -2174,6 +2174,11 @@ export async function gitCommitFiles(workspaceId: string, hash: string): Promise
   return invoke<GitCommitFile[]>("git_commit_files", { workspaceId, hash });
 }
 
+export async function gitRemoveFiles(workspaceId: string, paths: string[]): Promise<void> {
+  if (!hasBackend()) return;
+  await invoke("git_remove_files", { workspaceId, paths });
+}
+
 export async function gitStageFiles(
   workspaceId: string,
   paths: string[],

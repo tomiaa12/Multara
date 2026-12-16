@@ -582,7 +582,8 @@ pub fn authorize(
             ws(false, &["path"])?;
             plan(Perm::GitRead, Post::None)
         }
-        "git_stage_files"
+        "git_remove_files"
+        | "git_stage_files"
         | "git_stage_contents"
         | "git_stage_repository"
         | "git_commit_workspace"

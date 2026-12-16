@@ -1,9 +1,13 @@
 import { t } from "../../i18n";
 
+export type ConfirmChoice = "primary" | "secondary" | "cancel";
+
 export type ConfirmDialogRequest = {
   message: string;
   detail?: string;
   primary?: string;
+  /** 主按钮旁边的第二项。取消仍是关掉弹窗。 */
+  secondary?: string;
   /** false 时只显示主按钮（如「了解」），不显示取消 */
   cancel?: string | false;
   type?: "warning" | "info";
@@ -12,7 +16,7 @@ export type ConfirmDialogRequest = {
 
 type Pending = {
   request: ConfirmDialogRequest;
-  resolve: (confirmed: boolean) => void;
+  resolve: (choice: ConfirmChoice) => void;
 };
 
 let pending: Pending | null = null;
@@ -36,7 +40,15 @@ export function confirmDialog(
   message: string,
   options: Omit<ConfirmDialogRequest, "message"> = {},
 ): Promise<boolean> {
-  pending?.resolve(false);
+  return chooseDialog(message, options).then((choice) => choice === "primary");
+}
+
+/** 两个操作加取消。主按钮、次按钮、关掉，对应 VS Code 模态框的多个选项。 */
+export function chooseDialog(
+  message: string,
+  options: Omit<ConfirmDialogRequest, "message"> = {},
+): Promise<ConfirmChoice> {
+  pending?.resolve("cancel");
   const danger = options.danger === true;
   const request: ConfirmDialogRequest = {
     message,
@@ -44,6 +56,7 @@ export function confirmDialog(
     type: options.type ?? (danger ? "warning" : "info"),
     danger,
     primary: options.primary ?? (danger ? t("common.delete") : t("common.confirm")),
+    secondary: options.secondary,
     cancel: options.cancel === false ? false : (options.cancel ?? t("common.cancel")),
   };
   return new Promise((resolve) => {
@@ -52,9 +65,9 @@ export function confirmDialog(
   });
 }
 
-export function finishConfirmDialog(confirmed: boolean) {
+export function finishConfirmDialog(choice: ConfirmChoice) {
   const current = pending;
   pending = null;
   notify();
-  current?.resolve(confirmed);
+  current?.resolve(choice);
 }

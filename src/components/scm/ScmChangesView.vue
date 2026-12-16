@@ -17,6 +17,7 @@ import {
   type ScmGroupId,
 } from "../workbench/scm-groups";
 import {
+  canCommitChanges,
   canPublishBranch,
   canSyncChanges,
   scmBusyTitle,
@@ -129,7 +130,12 @@ const action = computed(() =>
 );
 
 const canCommit = computed(() =>
-  Boolean(message.value.trim() && props.repository?.changes.some((item) => item.staged)),
+  canCommitChanges({
+    merging: Boolean(props.repository?.merging),
+    unresolved: props.repository ? scmGroups(props.repository.changes).merge.length : 0,
+    message: message.value,
+    staged: Boolean(props.repository?.changes.some((item) => item.staged)),
+  }),
 );
 
 const canPrimary = computed(() => {
@@ -572,6 +578,8 @@ function onPrimary() {
             :busy="busy"
             :can-commit="canCommit"
             :can-primary="canPrimary"
+            :continue-merge="Boolean(repository.merging)"
+            :blocked-tip="repository.merging && unresolvedCount ? t('scm.conflictsLeft', { count: unresolvedCount }) : ''"
             @submit="onPrimary"
             @menu="openAt($event, 'commit')"
             @generate="emit('generate')"

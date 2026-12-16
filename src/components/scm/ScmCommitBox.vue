@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { GitRepositoryStatus } from "../../domain/types";
+import { t } from "../../i18n";
 import Codicon from "../ui/Codicon.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiTextarea from "../ui/UiTextarea.vue";
@@ -22,6 +23,8 @@ const props = defineProps<{
   busy: string;
   canCommit: boolean;
   canPrimary: boolean;
+  continueMerge?: boolean;
+  blockedTip?: string;
 }>();
 const emit = defineEmits<{
   submit: [];
@@ -41,9 +44,16 @@ function placeholder() {
 }
 
 function primaryLabel() {
+  if (props.continueMerge) return t("scm.continueMerge");
   if (props.action === "publish") return "发布分支";
   if (props.action === "sync") return "同步更改";
   return "提交";
+}
+
+function primaryTip() {
+  if (props.continueMerge && !props.canPrimary && props.blockedTip) return props.blockedTip;
+  if (props.continueMerge && props.canPrimary) return t("scm.continueMergeTitle");
+  return primaryLock.value || scmBusyTitle(props.busy, [`commit:${props.workspaceId}`, `push:${props.workspaceId}`, `sync:${props.workspaceId}`], primaryLabel());
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -118,7 +128,7 @@ onMounted(() => void nextTick(syncInputHeight));
     <div class="scm-commit-split">
       <UiButton
         class="scm-commit-go"
-        :tip="primaryLock || scmBusyTitle(busy, [`commit:${workspaceId}`, `push:${workspaceId}`, `sync:${workspaceId}`], primaryLabel())"
+        :tip="primaryTip()"
         :disabled="repoBusy || !canPrimary || Boolean(primaryLock)"
         @click="emit('submit')"
       >
@@ -132,7 +142,7 @@ onMounted(() => void nextTick(syncInputHeight));
         </template>
       </UiButton>
       <UiButton
-        v-if="action === 'commit'"
+        v-if="action === 'commit' && !continueMerge"
         class="scm-commit-more"
         :tip="commitLock || scmBusyTitle(busy, `commit:${workspaceId}`, '更多提交操作')"
         :disabled="repoBusy || !canCommit || Boolean(commitLock)"

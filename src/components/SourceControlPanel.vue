@@ -16,7 +16,7 @@ import ScmTreemapView from "./scm/ScmTreemapView.vue";
 import MergeIntoDialog from "./scm/MergeIntoDialog.vue";
 import { useAppStore } from "../stores/app";
 import { parseGitHookFailure, type GitHookFailure } from "./workbench/git-hook-error";
-import { confirmDialog } from "./ui/confirm-dialog";
+import { chooseDialog, confirmDialog } from "./ui/confirm-dialog";
 import { t } from "../i18n";
 import * as backend from "../services/backend";
 import {
@@ -40,7 +40,12 @@ import {
 import { gitStatusForWorkspaces } from "./workbench/git-status-scope";
 import { renameBranchNotice } from "./workbench/scm-branch";
 import { sourceHasActiveMerge } from "./scm/merge-targets";
-import type { ScmGroupId, ScmOpenChangesPayload, ScmOpenTarget } from "./workbench/scm-groups";
+import { scmGroups, type ScmGroupId, type ScmOpenChangesPayload, type ScmOpenTarget } from "./workbench/scm-groups";
+import {
+  deletionConflictMessage,
+  resolveMergeStage,
+  unresolvedStageMessage,
+} from "./workbench/scm-stage-conflict";
 
 const props = withDefaults(defineProps<{
   projectId: string;
@@ -324,7 +329,34 @@ function stage(workspaceId: string, paths: string[], staged: boolean, all = fals
     return run(`stage:${workspaceId}`, () => backend.gitStageRepository(workspaceId, staged), undefined, { history: false });
   }
   if (!paths.length) return;
-  return run(`stage:${workspaceId}`, () => backend.gitStageFiles(workspaceId, paths, staged), undefined, { history: false });
+  if (!staged) {
+    return run(`stage:${workspaceId}`, () => backend.gitStageFiles(workspaceId, paths, false), undefined, { history: false });
+  }
+  return run(`stage:${workspaceId}`, async () => {
+    const changes = repositories.value.find((item) => item.workspaceId === workspaceId)?.changes ?? [];
+    await resolveMergeStage(changes, paths, {
+      read: async (path) => (await backend.readWorkspaceFile(workspaceId, path)).content,
+      confirmUnresolved: (pending) => confirmDialog(unresolvedStageMessage(pending), {
+        type: "warning",
+        primary: t("scm.stageConflict.yes"),
+      }),
+      chooseDeletion: async (file) => {
+        const keep = file.kind === "deleted-by-them"
+          ? t("scm.deletionConflict.keepOurs")
+          : t("scm.deletionConflict.keepTheirs");
+        const choice = await chooseDialog(deletionConflictMessage(file.path, file.kind), {
+          type: "info",
+          primary: keep,
+          secondary: t("scm.deletionConflict.deleteFile"),
+        });
+        if (choice === "primary") return "keep";
+        if (choice === "secondary") return "delete";
+        return "cancel";
+      },
+      remove: (pending) => backend.gitRemoveFiles(workspaceId, pending),
+      stage: (pending) => backend.gitStageFiles(workspaceId, pending, true),
+    });
+  }, undefined, { history: false });
 }
 
 function discard(workspaceId: string, files: { path: string; worktreeStatus: string }[]) {
@@ -363,7 +395,12 @@ async function generateMessage(workspaceId: string) {
 
 async function commit(workspace: Workspace, repository: GitRepositoryStatus, next?: "push" | "sync") {
   const message = messages[workspace.id]?.trim();
-  if (!message || !repository.changes.some((item) => item.staged)) return;
+  if (!message) return;
+  if (repository.merging && scmGroups(repository.changes).merge.length) {
+    notice.value = t("scm.commitConflicts");
+    return;
+  }
+  if (!repository.merging && !repository.changes.some((item) => item.staged)) return;
   const kind: HookPlanKind = next === "push" ? "commit-push" : next === "sync" ? "commit-sync" : "commit";
   return run(`commit:${workspace.id}`, async () => {
     rememberCommitMessage(workspace.id, message);

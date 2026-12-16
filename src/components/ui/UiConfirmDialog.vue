@@ -1,21 +1,21 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from "vue";
-import type { ConfirmDialogRequest } from "./confirm-dialog";
+import type { ConfirmChoice, ConfirmDialogRequest } from "./confirm-dialog";
 
 const props = defineProps<{ request: ConfirmDialogRequest }>();
-const emit = defineEmits<{ resolve: [confirmed: boolean] }>();
+const emit = defineEmits<{ resolve: [choice: ConfirmChoice] }>();
 
 const primaryButton = ref<{ $el?: HTMLElement } | null>(null);
 
-function finish(confirmed: boolean) {
-  emit("resolve", confirmed);
+function finish(choice: ConfirmChoice) {
+  emit("resolve", choice);
 }
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== "Escape") return;
-  event.preventDefault();
-  event.stopPropagation();
-  finish(false);
+    event.preventDefault();
+    event.stopPropagation();
+    finish("cancel");
 }
 
 onMounted(() => {
@@ -24,7 +24,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <UiModal class="is-confirm" @click.self="finish(false)" @keydown="onKeydown">
+  <UiModal class="is-confirm" @click.self="finish('cancel')" @keydown="onKeydown">
     <div
       class="modal ui-confirm-dialog"
       role="alertdialog"
@@ -43,11 +43,12 @@ onMounted(() => {
         </div>
       </div>
       <div class="modal-actions">
-        <UiButton v-if="props.request.cancel !== false" @click="finish(false)">{{ props.request.cancel }}</UiButton>
+        <UiButton v-if="props.request.cancel !== false" @click="finish('cancel')">{{ props.request.cancel }}</UiButton>
+        <UiButton v-if="props.request.secondary" @click="finish('secondary')">{{ props.request.secondary }}</UiButton>
         <UiButton
           ref="primaryButton"
           :variant="props.request.danger ? 'danger' : 'primary'"
-          @click="finish(true)"
+          @click="finish('primary')"
         >
           {{ props.request.primary }}
         </UiButton>
@@ -71,6 +72,7 @@ onMounted(() => {
   margin: 0 0 6px;
   font-size: 14px;
   line-height: 1.45;
+  white-space: pre-wrap;
   word-break: break-word;
 }
 

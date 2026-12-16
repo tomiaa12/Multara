@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { applyLanguageSetting } from "../../i18n";
 import {
+  canCommitChanges,
   canPublishBranch,
   canSyncChanges,
   discardConfirmMessage,
@@ -31,6 +32,21 @@ describe("workspaceBusyKey", () => {
     expect(workspaceBusyKey(both, "repo-a")).toBe("push:repo-a");
     expect(workspaceBusyKey(releaseBusyKey(both, "push:repo-b"), "repo-a")).toBe("push:repo-a");
     expect(workspaceBusyKey(releaseBusyKey(both, "push:repo-a"), "repo-a")).toBe("");
+  });
+});
+
+describe("canCommitChanges", () => {
+  test("merge with remaining conflicts cannot continue", () => {
+    expect(canCommitChanges({ merging: true, unresolved: 2, message: "Merge", staged: true })).toBe(false);
+  });
+
+  test("merge with every conflict resolved can continue without a separate staged flag", () => {
+    expect(canCommitChanges({ merging: true, unresolved: 0, message: "Merge branch", staged: false })).toBe(true);
+  });
+
+  test("a normal commit still needs staged changes", () => {
+    expect(canCommitChanges({ merging: false, unresolved: 0, message: "feat", staged: false })).toBe(false);
+    expect(canCommitChanges({ merging: false, unresolved: 0, message: "feat", staged: true })).toBe(true);
   });
 });
 

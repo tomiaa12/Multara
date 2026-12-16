@@ -6315,6 +6315,12 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
 .scm-file.git-strike .scm-file-path {
   text-decoration: line-through;
 }
+.scm-file.git-conflict .scm-file-name,
+.scm-file.git-conflict .scm-file-path,
+.scm-file-tree .tree-entry.git-conflict .tree-name,
+.file-tree .tree-entry.git-conflict .tree-name {
+  color: var(--color-error);
+}
 .scm-file > .ds-tooltip-trigger:has(> .tree-git-badge) {
   display: flex;
   flex: 0 0 auto;
@@ -7753,7 +7759,7 @@ body.is-dragging-workspace-file * {
 .tree-git-badge.git-untracked { color: var(--color-git-untracked); }
 .tree-git-badge.git-deleted { color: var(--color-git-deleted); }
 .tree-git-badge.git-renamed { color: var(--color-git-untracked); }
-.tree-git-badge.git-conflict { color: var(--color-error); }
+.tree-git-badge.git-conflict { color: var(--color-error); opacity: 1; }
 .file-tree .tree-entry > .ds-tooltip-trigger:has(> .tree-git-badge) {
   display: flex;
   flex: 0 0 auto;
@@ -7886,6 +7892,18 @@ body.is-dragging-workspace-file * {
   min-height: 0;
   height: 100%;
   overflow: hidden;
+}
+.editor-main.is-merge-editor {
+  display: flex;
+  flex-direction: column;
+}
+.editor-main.is-merge-editor > .monaco-host,
+.editor-main.is-merge-editor > .media-preview {
+  position: relative;
+  inset: auto;
+  flex: 1.2 1 50%;
+  width: 100%;
+  height: auto;
 }
 .editor-main > .chat-editor-overlay-widget {
   top: calc(8px + var(--editor-find-offset, 0px));

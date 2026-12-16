@@ -2,6 +2,18 @@ import { t } from "../../i18n";
 
 export type ScmPrimaryAction = "commit" | "publish" | "sync";
 
+/** 合并进行中：冲突组清空且说明非空才能继续。平时仍要有已暂存的改动。 */
+export function canCommitChanges(input: {
+  merging: boolean;
+  unresolved: number;
+  message: string;
+  staged: boolean;
+}): boolean {
+  if (!input.message.trim()) return false;
+  if (input.merging) return input.unresolved === 0;
+  return input.staged;
+}
+
 export function canPublishBranch(repository: {
   hasRemote: boolean;
   upstream: string | null;
