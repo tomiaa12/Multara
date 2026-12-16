@@ -36,6 +36,9 @@ jobs:
           #   args: --target x86_64-apple-darwin --bundles app,dmg
           #   rust_targets: x86_64-apple-darwin
     runs-on: ${{ matrix.platform }}
+    defaults:
+      run:
+        shell: bash
     env:
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
