@@ -84,15 +84,19 @@ export const useAppStore = defineStore("app", () => {
   const taskCreateLockStatus = ref(false);
   /** 待规划卡片点开时，接着编辑这一条，而不是新建。 */
   const taskCreateTaskId = ref("");
-  function openTaskCreate(status: TaskStatus = "todo", options?: { lockStatus?: boolean; taskId?: string }) {
+  /** Alt+C 打开时不把当前对话记成来源；菜单和列上的新建仍记。 */
+  const taskCreateOmitSource = ref(false);
+  function openTaskCreate(status: TaskStatus = "todo", options?: { lockStatus?: boolean; taskId?: string; omitSource?: boolean }) {
     taskCreateStatus.value = status;
     taskCreateLockStatus.value = options?.lockStatus === true;
     taskCreateTaskId.value = options?.taskId ?? "";
+    taskCreateOmitSource.value = options?.omitSource === true;
     taskCreateOpen.value = true;
   }
   function closeTaskCreate() {
     taskCreateOpen.value = false;
     taskCreateTaskId.value = "";
+    taskCreateOmitSource.value = false;
   }
   const activeSessionId = ref("welcome");
   /** 收件箱详情里当前打开的会话；该会话结束时只刷新条目、不增加未读。 */
@@ -2339,6 +2343,7 @@ export const useAppStore = defineStore("app", () => {
     taskCreateStatus,
     taskCreateLockStatus,
     taskCreateTaskId,
+    taskCreateOmitSource,
     openTaskCreate,
     closeTaskCreate,
     activeSessionId,

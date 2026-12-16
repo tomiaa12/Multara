@@ -331,7 +331,7 @@ async function pickFilesOrFolders() {
   }
 }
 
-/** 需求工作台、任务会话、右下角聊天里新建时，挂上来源会话；当前就在某条任务里则记成它的子任务。 */
+/** 需求工作台、任务会话、右下角聊天里新建时，挂上来源会话；当前就在某条任务里则记成它的子任务。Alt+C 不记来源。 */
 function taskCreateLink() {
   const sessionId = store.activeSessionId?.trim() ?? "";
   const tasks = store.data?.tasks ?? [];
@@ -340,17 +340,22 @@ function taskCreateLink() {
     const current = tasks.find((item) => item.id === routeTaskId);
     return {
       parentTaskId: routeTaskId,
-      sourceSessionId: current?.sessionId || sessionId || null,
+      sourceSessionId: store.taskCreateOmitSource ? null : (current?.sessionId || sessionId || null),
     };
   }
   if (!sessionId || sessionId === "welcome") return { parentTaskId: null, sourceSessionId: null };
   const owning = tasks.find((item) => item.sessionId === sessionId);
-  if (owning) return { parentTaskId: owning.id, sourceSessionId: sessionId };
+  if (owning) {
+    return {
+      parentTaskId: owning.id,
+      sourceSessionId: store.taskCreateOmitSource ? null : sessionId,
+    };
+  }
   const session = store.data?.sessions.find((item) => item.id === sessionId);
   if (!session || session.id.startsWith("automation-run:")) {
     return { parentTaskId: null, sourceSessionId: null };
   }
-  return { parentTaskId: null, sourceSessionId: sessionId };
+  return { parentTaskId: null, sourceSessionId: store.taskCreateOmitSource ? null : sessionId };
 }
 
 async function create() {

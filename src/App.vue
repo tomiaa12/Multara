@@ -422,7 +422,7 @@ function onTaskCreateShortcut(event: KeyboardEvent) {
   if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']")) return;
   event.preventDefault();
   if (remote.locked("taskCreate")) return;
-  store.openTaskCreate();
+  store.openTaskCreate("todo", { omitSource: true });
 }
 
 async function closeWindow() {
