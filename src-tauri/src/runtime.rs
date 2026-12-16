@@ -1685,7 +1685,8 @@ mod tests {
         assert!(lines.next().unwrap().contains(r#""subtype":"initialize""#));
         assert!(lines.next().unwrap().contains(r#""text":"hello""#));
         assert!(lines.next().is_none());
-        let follow_up = String::from_utf8(super::stdin_follow_up("claude", "hello").unwrap()).unwrap();
+        let follow_up =
+            String::from_utf8(super::stdin_follow_up("claude", "hello").unwrap()).unwrap();
         assert!(!follow_up.contains("initialize"));
         assert!(follow_up.contains(r#""text":"hello""#));
         assert_eq!(follow_up.lines().count(), 1);

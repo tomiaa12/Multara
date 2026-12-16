@@ -201,7 +201,8 @@ impl TaskOverlay {
 }
 
 fn shell_script(file: &TaskEnvFile) -> String {
-    let mut script = String::from("unset MULTARA_RUN_ID MULTARA_TASK_ID MULTARA_NODE_RUN_ID MULTARA_CTL\n");
+    let mut script =
+        String::from("unset MULTARA_RUN_ID MULTARA_TASK_ID MULTARA_NODE_RUN_ID MULTARA_CTL\n");
     if file.active {
         let mut keys: Vec<_> = file.env.keys().collect();
         keys.sort();
@@ -351,7 +352,10 @@ mod tests {
         let file: TaskEnvFile =
             serde_json::from_slice(&fs::read(overlay.json_path()).unwrap()).unwrap();
         assert!(file.active);
-        assert_eq!(file.env.get("MULTARA_RUN_ID").map(String::as_str), Some("run-1"));
+        assert_eq!(
+            file.env.get("MULTARA_RUN_ID").map(String::as_str),
+            Some("run-1")
+        );
         assert!(!file.env.contains_key("PATH"));
         let shell = fs::read_to_string(overlay.shell_path()).unwrap();
         assert!(shell.contains("export MULTARA_RUN_ID='run-1'"));

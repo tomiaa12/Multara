@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::io::{self, BufReader, Read, Write};
+use std::process::{ChildStdin, ChildStdout};
 use std::sync::{
     mpsc::{self, Receiver, RecvTimeoutError, Sender},
     Arc, Mutex,
 };
-use std::process::{ChildStdin, ChildStdout};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -166,9 +166,7 @@ fn drive_acp<W: Write, E: Write>(
     {
         return;
     }
-    let resume_session = resume_session
-        .map(str::trim)
-        .filter(|id| !id.is_empty());
+    let resume_session = resume_session.map(str::trim).filter(|id| !id.is_empty());
     let created = if let Some(session_id) = resume_session {
         call(
             lines,
@@ -204,10 +202,7 @@ fn drive_acp<W: Write, E: Write>(
         .unwrap_or_default()
         .to_string();
     if !session_id.is_empty() {
-        emit(
-            events,
-            json!({"type":"system","session_id": session_id}),
-        );
+        emit(events, json!({"type":"system","session_id": session_id}));
     }
     let available_modes = available_modes(&created);
     emit(
@@ -861,7 +856,8 @@ impl AcpSession {
         let Some(created) = created else {
             return Err("Cursor 没有建立会话".into());
         };
-        let session_id = session_id_of(&created).ok_or_else(|| "Cursor 没有返回会话".to_string())?;
+        let session_id =
+            session_id_of(&created).ok_or_else(|| "Cursor 没有返回会话".to_string())?;
         let mut events_writer = EventWriter(events);
         emit(
             &mut events_writer,
@@ -941,12 +937,8 @@ impl AcpSession {
             };
             let Some(value) = value else { continue };
             if value.get("method").is_some() {
-                let _ = handle_agent_message(
-                    &value,
-                    &mut self.stdin,
-                    &mut EventWriter(events),
-                    gate,
-                );
+                let _ =
+                    handle_agent_message(&value, &mut self.stdin, &mut EventWriter(events), gate);
                 continue;
             }
             if !id_matches(&value, id) {
@@ -959,8 +951,7 @@ impl AcpSession {
                 .pointer("/result/stopReason")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            if reason.eq_ignore_ascii_case("cancelled") || reason.eq_ignore_ascii_case("canceled")
-            {
+            if reason.eq_ignore_ascii_case("cancelled") || reason.eq_ignore_ascii_case("canceled") {
                 return AcpTurnEnd::Stopped;
             }
             return AcpTurnEnd::Completed;
@@ -998,7 +989,8 @@ impl AcpSession {
                 continue;
             };
             if value.get("method").is_some() {
-                let _ = handle_agent_message(&value, &mut self.stdin, &mut EventWriter(events), gate);
+                let _ =
+                    handle_agent_message(&value, &mut self.stdin, &mut EventWriter(events), gate);
                 continue;
             }
             if !id_matches(&value, id) {

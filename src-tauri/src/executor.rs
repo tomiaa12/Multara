@@ -1479,7 +1479,8 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 crate::diag::write(&format!("RAW invocation write failed {}: {error}", run.id));
             }
         }
-        let warm_key = crate::warm_pool::session_key(&launch_provider, &run.session_id, &run.agent_id);
+        let warm_key =
+            crate::warm_pool::session_key(&launch_provider, &run.session_id, &run.agent_id);
         // Codex 的提示词在每一轮都变。指纹用稳定的 app-server 参数，不把提示词算进去。
         let cursor_acp_args = runtime::cursor_acp_args(&final_args);
         let warm_launch_args = if launch_provider == "codex" {
@@ -1489,8 +1490,8 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
         } else {
             final_args.clone()
         };
-        let warm_fingerprint = crate::warm_pool::eligible(&launch_provider, custom_launch.is_none())
-            .then(|| {
+        let warm_fingerprint =
+            crate::warm_pool::eligible(&launch_provider, custom_launch.is_none()).then(|| {
                 crate::warm_pool::fingerprint(&crate::warm_pool::FingerprintInput {
                     provider: &launch_provider,
                     program: &program.to_string_lossy(),
@@ -2039,7 +2040,9 @@ enum WarmParkMsg {
 }
 
 enum WarmSlot {
-    Live { generation: u64 },
+    Live {
+        generation: u64,
+    },
     Idle {
         generation: u64,
         tx: mpsc::Sender<WarmParkMsg>,
@@ -2149,12 +2152,7 @@ fn warm_claim(key: &str, fingerprint: &str, turn: WarmTurn) -> WarmClaim {
                 if parked != fingerprint {
                     drop(slots);
                     let (reply_tx, reply_rx) = mpsc::channel();
-                    if tx
-                        .send(WarmParkMsg::Evict {
-                            reply: reply_tx,
-                        })
-                        .is_err()
-                    {
+                    if tx.send(WarmParkMsg::Evict { reply: reply_tx }).is_err() {
                         return claim_spawn(key);
                     }
                     let _ = reply_rx.recv_timeout(Duration::from_secs(5));
@@ -2259,7 +2257,8 @@ fn wait_warm_turn(
     let ttl = crate::warm_pool::idle_ttl();
     let parked = Instant::now();
     loop {
-        if warm_pool_state().shutdown.load(Ordering::SeqCst) || !process_alive.load(Ordering::SeqCst)
+        if warm_pool_state().shutdown.load(Ordering::SeqCst)
+            || !process_alive.load(Ordering::SeqCst)
         {
             release_warm_slot(key, generation);
             return None;
@@ -2388,10 +2387,7 @@ impl Read for ChunkRead {
     }
 }
 
-fn attach_forward(
-    slot: &Mutex<Option<LineForward>>,
-    generation: u64,
-) -> mpsc::Receiver<Vec<u8>> {
+fn attach_forward(slot: &Mutex<Option<LineForward>>, generation: u64) -> mpsc::Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel();
     if let Ok(mut guard) = slot.lock() {
         *guard = Some(LineForward { generation, tx });
@@ -2435,9 +2431,8 @@ fn drive_warm(
     let stdout_forward = Arc::new(Mutex::new(None));
     let stderr_forward = Arc::new(Mutex::new(None));
     let process_alive = Arc::new(AtomicBool::new(stdout.is_some()));
-    let stdout_pump = stdout.map(|stream| {
-        pump_lines(stream, stdout_forward.clone(), Some(process_alive.clone()))
-    });
+    let stdout_pump = stdout
+        .map(|stream| pump_lines(stream, stdout_forward.clone(), Some(process_alive.clone())));
     let stderr_pump = stderr.map(|stream| pump_lines(stream, stderr_forward.clone(), None));
     let (park_tx, park_rx) = mpsc::channel();
     let mut next = Some((run, prompt, false));
@@ -2532,13 +2527,7 @@ fn drive_codex_warm(
         release_warm_slot(&key, generation);
     };
     let (Some(stdout), Some(stdin)) = (stdout, stdin) else {
-        finish(
-            &app,
-            &run,
-            "failed",
-            "",
-            Some(tr!("运行时标准输入不可用")),
-        );
+        finish(&app, &run, "failed", "", Some(tr!("运行时标准输入不可用")));
         release(overlay);
         return;
     };
@@ -2672,13 +2661,7 @@ fn run_codex_turn(
     } else {
         None
     };
-    let prepared = server.ensure_thread(
-        resume_id.as_deref(),
-        cwd,
-        &run.model,
-        run.mode,
-        &event_tx,
-    );
+    let prepared = server.ensure_thread(resume_id.as_deref(), cwd, &run.model, run.mode, &event_tx);
     let timeout = run_timeout(app);
     let outcome = match prepared {
         Ok(()) => {
@@ -2730,13 +2713,7 @@ fn run_codex_turn(
             WarmTurnEnd::Release
         }
         crate::codex_session::TurnEnd::Completed => {
-            finish(
-                app,
-                run,
-                "failed",
-                &text,
-                Some(tr!("运行时已退出")),
-            );
+            finish(app, run, "failed", &text, Some(tr!("运行时已退出")));
             WarmTurnEnd::Release
         }
     }
@@ -2777,13 +2754,7 @@ fn drive_cursor_warm(
         release_warm_slot(&key, generation);
     };
     let (Some(stdout), Some(stdin)) = (stdout, stdin) else {
-        finish(
-            &app,
-            &run,
-            "failed",
-            "",
-            Some(tr!("运行时标准输入不可用")),
-        );
+        finish(&app, &run, "failed", "", Some(tr!("运行时标准输入不可用")));
         release(overlay);
         return;
     };
@@ -2997,13 +2968,7 @@ fn run_cursor_turn(
             WarmTurnEnd::Release
         }
         crate::protocol::AcpTurnEnd::Completed => {
-            finish(
-                app,
-                run,
-                "failed",
-                &text,
-                Some(tr!("运行时已退出")),
-            );
+            finish(app, run, "failed", &text, Some(tr!("运行时已退出")));
             WarmTurnEnd::Release
         }
     }
@@ -3033,13 +2998,7 @@ fn run_warm_turn(
         runtime::stdin_prompt_for_mode(provider, prompt, run.mode)
     };
     let Some(payload) = payload else {
-        finish(
-            app,
-            run,
-            "failed",
-            "",
-            Some(tr!("运行时标准输入不可用")),
-        );
+        finish(app, run, "failed", "", Some(tr!("运行时标准输入不可用")));
         return WarmTurnEnd::Release;
     };
     if let Ok(mut active) = app.state::<AppState>().active_runs.lock() {
@@ -3102,12 +3061,8 @@ fn run_warm_turn(
     );
     let write_slot = stdin_slot.clone();
     let mut writer = Some(thread::spawn(move || -> Result<(), String> {
-        let mut stdin = write_slot
-            .lock()
-            .map_err(|_| tr!("运行时标准输入不可用"))?;
-        let stdin = stdin
-            .as_mut()
-            .ok_or_else(|| tr!("运行时标准输入不可用"))?;
+        let mut stdin = write_slot.lock().map_err(|_| tr!("运行时标准输入不可用"))?;
+        let stdin = stdin.as_mut().ok_or_else(|| tr!("运行时标准输入不可用"))?;
         stdin
             .write_all(&payload)
             .and_then(|_| stdin.flush())
@@ -3222,13 +3177,7 @@ fn run_warm_turn(
             WarmTurnEnd::Park
         }
         Some(true) => {
-            finish(
-                app,
-                run,
-                "failed",
-                &text,
-                Some(tr!("运行时返回了错误结果")),
-            );
+            finish(app, run, "failed", &text, Some(tr!("运行时返回了错误结果")));
             WarmTurnEnd::Release
         }
         _ => {
@@ -7137,11 +7086,11 @@ fn persist_timeline_item(app: &AppHandle, run_id: &str, session_id: &str, item: 
 mod tests {
     use super::{
         claude_control_response, is_stream_turn_result, keep_warm_stdin, merge_timeline_item,
-        normalize_runtime_line, push_tail, stream_result_is_error,
-        remember_claude_block, replace_assignment, runtime_stdin_payload, sanitize_value,
-        should_merge_timeline, stamp_claude_tool_delta, timeline_item, tool_result_output_text,
-        tool_use_event, truncate_and_redact, NormalizedEvent, PendingStream, ToolErrorActor,
-        ToolErrorTracker, DIFF_OMITTED, MAX_CONSECUTIVE_TOOL_ERRORS,
+        normalize_runtime_line, push_tail, remember_claude_block, replace_assignment,
+        runtime_stdin_payload, sanitize_value, should_merge_timeline, stamp_claude_tool_delta,
+        stream_result_is_error, timeline_item, tool_result_output_text, tool_use_event,
+        truncate_and_redact, NormalizedEvent, PendingStream, ToolErrorActor, ToolErrorTracker,
+        DIFF_OMITTED, MAX_CONSECUTIVE_TOOL_ERRORS,
     };
     use rusqlite::params;
     use serde_json::{json, Value};

@@ -14,11 +14,7 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(120);
 const POLL: Duration = Duration::from_millis(200);
 
 pub fn app_server_args() -> Vec<String> {
-    vec![
-        "app-server".into(),
-        "--listen".into(),
-        "stdio://".into(),
-    ]
+    vec!["app-server".into(), "--listen".into(), "stdio://".into()]
 }
 
 pub struct Server {
@@ -264,16 +260,14 @@ fn thread_params(cwd: &str, model: &str, mode: RunMode) -> Value {
 }
 
 fn thread_id_from(value: &Value) -> Option<String> {
-    ["thread/id", "threadId", "id"]
-        .iter()
-        .find_map(|path| {
-            value
-                .pointer(&format!("/{path}"))
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|id| !id.is_empty())
-                .map(str::to_string)
-        })
+    ["thread/id", "threadId", "id"].iter().find_map(|path| {
+        value
+            .pointer(&format!("/{path}"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+    })
 }
 
 fn translate_notification(value: &Value, events: &mpsc::Sender<Vec<u8>>) -> Option<TurnEnd> {
@@ -377,10 +371,7 @@ mod tests {
 
     #[test]
     fn app_server_args_do_not_include_the_prompt() {
-        assert_eq!(
-            app_server_args(),
-            ["app-server", "--listen", "stdio://"]
-        );
+        assert_eq!(app_server_args(), ["app-server", "--listen", "stdio://"]);
     }
 
     #[test]

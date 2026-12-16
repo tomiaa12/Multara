@@ -13,6 +13,7 @@ pub mod channel;
 pub mod cli;
 pub mod cli_catalog;
 pub mod code_index;
+pub mod codex_session;
 pub mod commands;
 pub mod conversation;
 pub mod ctl;
@@ -49,7 +50,6 @@ pub mod plan_prompts;
 pub mod portable;
 pub mod process;
 pub mod project_skills;
-pub mod codex_session;
 pub mod protocol;
 pub mod raw_session;
 pub mod remote;
@@ -103,10 +103,9 @@ use commands::{
     git_blame_line, git_commit_files, git_commit_multiple, git_commit_workspace,
     git_compare_refs_workspace, git_discard_files, git_fetch_workspace, git_graph_commit_action,
     git_head_file, git_index_file, git_log_workspace, git_merge_workspace_branch,
-    git_pull_workspace, git_push_workspace, git_rename_workspace_branch,
+    git_pull_workspace, git_push_workspace, git_remove_files, git_rename_workspace_branch,
     git_repair_worktree_runtime, git_revision_file, git_set_branch_upstream, git_stage_contents,
-    git_remove_files, git_stage_files, git_stage_repository, git_switch_workspace_branch,
-    git_sync_workspace,
+    git_stage_files, git_stage_repository, git_switch_workspace_branch, git_sync_workspace,
     import_catalog, import_skill_from_folder, import_skill_from_url, install_mcp,
     list_active_merge_sessions, list_active_runs, list_agent_memory, list_agent_runs,
     list_agents_and_squads, list_automation_runs, list_chat_messages, list_external_directory,

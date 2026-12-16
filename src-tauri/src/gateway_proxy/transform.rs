@@ -654,6 +654,8 @@ fn chat_content_parts(parts: &[Part]) -> Vec<Value> {
 
 fn render_chat_request(request: &CanonicalRequest, model: &str) -> Value {
     let mut messages = Vec::new();
+    // Chat 的 tool 消息通常只能带文字。工具结果里的图片先攒着，并进下一条用户消息。
+    let mut pending_media = Vec::new();
     if !request.system.is_empty() {
         messages.push(json!({ "role": "system", "content": request.system }));
     }
@@ -712,11 +714,34 @@ fn render_chat_request(request: &CanonicalRequest, model: &str) -> Value {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        if !texts.is_empty() || !images.is_empty() || !documents.is_empty() || !calls.is_empty() {
-            let content = if images.is_empty() && documents.is_empty() {
+        let has_visible =
+            !texts.is_empty() || !images.is_empty() || !documents.is_empty() || !calls.is_empty();
+        let has_tool_result = message
+            .parts
+            .iter()
+            .any(|part| matches!(part, Part::ToolResult { .. }));
+        let tool_only = !has_visible && has_tool_result;
+        // 用户消息里的 tool_result 要紧跟助手的 tool_calls，图片再并进后面的用户内容。
+        let tools_before_content = message.role != "assistant" && has_tool_result;
+        if tools_before_content {
+            append_chat_tool_results(&mut messages, &mut pending_media, &message.parts);
+        }
+        if !pending_media.is_empty() && !tool_only {
+            let merge_into_user = message.role == "user" && has_visible && calls.is_empty();
+            if !merge_into_user {
+                messages.push(json!({
+                    "role": "user",
+                    "content": std::mem::take(&mut pending_media),
+                }));
+            }
+        }
+        if has_visible {
+            let content = if images.is_empty() && documents.is_empty() && pending_media.is_empty() {
                 Value::String(texts)
             } else {
-                Value::Array(chat_content_parts(&message.parts))
+                let mut parts = std::mem::take(&mut pending_media);
+                parts.extend(chat_content_parts(&message.parts));
+                Value::Array(parts)
             };
             let mut rendered = json!({ "role": message.role, "content": content });
             if !calls.is_empty() {
@@ -727,15 +752,12 @@ fn render_chat_request(request: &CanonicalRequest, model: &str) -> Value {
             }
             messages.push(rendered);
         }
-        for part in &message.parts {
-            if let Part::ToolResult { id, output, .. } = part {
-                messages.push(json!({
-                    "role": "tool",
-                    "tool_call_id": id,
-                    "content": text_value(Some(output)),
-                }));
-            }
+        if !tools_before_content {
+            append_chat_tool_results(&mut messages, &mut pending_media, &message.parts);
         }
+    }
+    if !pending_media.is_empty() {
+        messages.push(json!({ "role": "user", "content": pending_media }));
     }
     let mut body = json!({ "model": model, "messages": messages });
     insert_optional(
@@ -1741,6 +1763,84 @@ fn responses_file_part(url: &str, filename: &str) -> Value {
     }
 }
 
+fn append_chat_tool_results(
+    messages: &mut Vec<Value>,
+    pending_media: &mut Vec<Value>,
+    parts: &[Part],
+) {
+    for part in parts {
+        if let Part::ToolResult { id, output, .. } = part {
+            let text = text_value(Some(output));
+            let media = chat_tool_media(id, output);
+            let content = if text.is_empty() && !media.is_empty() {
+                "Attachment follows in the next message.".to_string()
+            } else {
+                text
+            };
+            messages.push(json!({
+                "role": "tool",
+                "tool_call_id": id,
+                "content": content,
+            }));
+            pending_media.extend(media);
+        }
+    }
+}
+
+fn chat_tool_media(tool_id: &str, output: &Value) -> Vec<Value> {
+    let parts = chat_media_parts(output);
+    if parts.is_empty() {
+        return parts;
+    }
+    let mut prefixed = vec![json!({
+        "type": "text",
+        "text": format!("Attachment from tool result {tool_id}:"),
+    })];
+    prefixed.extend(parts);
+    prefixed
+}
+
+fn chat_media_parts(output: &Value) -> Vec<Value> {
+    match output {
+        Value::Array(items) => items.iter().filter_map(chat_media_part).collect(),
+        Value::Object(object) => object
+            .get("parts")
+            .or_else(|| object.get("content"))
+            .map(chat_media_parts)
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+fn chat_media_part(item: &Value) -> Option<Value> {
+    match item.get("type").and_then(Value::as_str) {
+        Some("image" | "input_image" | "image_url") => {
+            let url = item
+                .get("source")
+                .and_then(image_url_from_anthropic_source)
+                .or_else(|| image_url_from_openai_block(item))?;
+            Some(json!({
+                "type": "image_url",
+                "image_url": { "url": url }
+            }))
+        }
+        Some("document" | "input_file" | "file") => {
+            let url = item
+                .get("source")
+                .and_then(image_url_from_anthropic_source)
+                .or_else(|| openai_file_url(item))?;
+            let filename = item
+                .get("title")
+                .or_else(|| item.get("filename"))
+                .or_else(|| item.pointer("/file/filename"))
+                .and_then(Value::as_str)
+                .unwrap_or("document");
+            Some(chat_file_part(&url, filename))
+        }
+        _ => None,
+    }
+}
+
 fn chat_file_part(url: &str, filename: &str) -> Value {
     if url.starts_with("data:") {
         json!({ "type": "file", "file": { "file_data": url, "filename": filename } })
@@ -2382,6 +2482,65 @@ mod tests {
         assert_eq!(mapped["messages"][1]["content"][0]["type"], "tool_result");
         assert_eq!(mapped["messages"][1]["content"][0]["content"], "done");
         assert_eq!(mapped["messages"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn moves_chat_tool_result_images_into_following_user_message() {
+        let body = json!({
+            "messages": [
+                {"role":"assistant","content":[
+                    {"type":"text","text":"看一下截图"},
+                    {"type":"tool_use","id":"call-1","name":"Read","input":{"path":"shot.png"}}
+                ]},
+                {"role":"user","content":[
+                    {"type":"tool_result","tool_use_id":"call-1","content":[
+                        {"type":"image","source":{"type":"base64","media_type":"image/png","data":"aW1n"}}
+                    ]}
+                ]}
+            ]
+        });
+        let (mapped, _) =
+            rewrite_request(body, ApiFormat::Anthropic, ApiFormat::Chat, "deepseek").unwrap();
+        let messages = mapped["messages"].as_array().unwrap();
+        assert_eq!(messages[1]["role"], "tool");
+        assert_eq!(messages[1]["tool_call_id"], "call-1");
+        assert_eq!(
+            messages[1]["content"],
+            "Attachment follows in the next message."
+        );
+        assert_eq!(messages[2]["role"], "user");
+        assert_eq!(messages[2]["content"][1]["type"], "image_url");
+        assert_eq!(
+            messages[2]["content"][1]["image_url"]["url"],
+            "data:image/png;base64,aW1n"
+        );
+    }
+
+    #[test]
+    fn keeps_tool_result_text_and_attaches_image_to_next_user_turn() {
+        let body = json!({
+            "messages": [
+                {"role":"assistant","content":[
+                    {"type":"tool_use","id":"call-1","name":"Read","input":{}}
+                ]},
+                {"role":"user","content":[
+                    {"type":"tool_result","tool_use_id":"call-1","content":[
+                        {"type":"text","text":"screenshot"},
+                        {"type":"image","source":{"type":"base64","media_type":"image/png","data":"aW1n"}}
+                    ]},
+                    {"type":"text","text":"这是什么？"}
+                ]}
+            ]
+        });
+        let (mapped, _) =
+            rewrite_request(body, ApiFormat::Anthropic, ApiFormat::Chat, "deepseek").unwrap();
+        let messages = mapped["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[1]["role"], "tool");
+        assert_eq!(messages[1]["content"], "screenshot");
+        assert_eq!(messages[2]["role"], "user");
+        assert_eq!(messages[2]["content"][1]["type"], "image_url");
+        assert_eq!(messages[2]["content"][2]["text"], "这是什么？");
     }
 
     #[test]
