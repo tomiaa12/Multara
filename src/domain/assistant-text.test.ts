@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, test } from "vitest";
-import { applyAssistantChunk, liveAssistantText } from "./assistant-text";
+import { applyAssistantChunk, liveAssistantText, stripPingTimeoutNotice } from "./assistant-text";
 
 describe("applyAssistantChunk", () => {
   test("replaces a complete assistant message instead of stacking it", () => {
@@ -58,5 +58,20 @@ describe("liveAssistantText", () => {
         { eventType: "text", content: " world" },
       ]),
     ).toBe("Hello world");
+  });
+
+  test("drops a ping timeout that arrived after the answer", () => {
+    const notice = "\n\nError: RetriableError: [unavailable] PING timed out";
+    expect(stripPingTimeoutNotice(`设置页会走一遍。${notice}`)).toBe("设置页会走一遍。");
+    expect(liveAssistantText([
+      { eventType: "text", content: "设置页会走一遍。" },
+      { eventType: "text", content: notice },
+    ])).toBe("设置页会走一遍。");
+    expect(applyAssistantChunk("设置页会走一遍。", notice, {})).toBe("设置页会走一遍。");
+  });
+
+  test("keeps a ping timeout when it is the whole reply", () => {
+    const notice = "\n\nError: RetriableError: [unavailable] PING timed out";
+    expect(stripPingTimeoutNotice(notice)).toBe(notice);
   });
 });

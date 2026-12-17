@@ -3701,9 +3701,30 @@ fn read_stream<R: Read + Send + 'static>(
                     stamp_claude_tool_delta(value, &mut events, &claude_blocks);
                 }
             }
-            for event in events {
+            for mut event in events {
                 if is_garbage_tool_use(&event) {
                     continue;
+                }
+                // Cursor 在回合结束后把 HTTP/2 心跳超时写成助手正文。回答已经出来了，这段不进回复。
+                if event.event_type == "text" {
+                    let notice = event
+                        .content
+                        .as_deref()
+                        .map(scrub_ping_timeout_text)
+                        .unwrap_or(PingTimeoutText::Keep);
+                    match notice {
+                        PingTimeoutText::Drop => {
+                            let has_answer = output
+                                .lock()
+                                .map(|full| !full.trim().is_empty())
+                                .unwrap_or(false);
+                            if has_answer {
+                                continue;
+                            }
+                        }
+                        PingTimeoutText::Replace(text) => event.content = Some(text),
+                        PingTimeoutText::Keep => {}
+                    }
                 }
                 if run_mode == RunMode::Auto
                     && event.event_type == "mode_change"
@@ -5152,6 +5173,15 @@ fn maybe_capture_file_snapshot(
     let Some(tool) = event.tool.as_deref() else {
         return;
     };
+    // 完成事件到来时文件已经写完，这时记的基线和盘上内容一样，差异是空的。
+    if event.status.as_deref().is_some_and(|status| {
+        matches!(
+            status.to_ascii_lowercase().as_str(),
+            "completed" | "failed" | "error"
+        )
+    }) {
+        return;
+    }
     if !snapshot::is_file_mutation_tool(tool, event.input.as_ref()) {
         return;
     }
@@ -6547,6 +6577,36 @@ fn tool_result_output_text(result: &Value) -> String {
     truncate_and_redact(&json_preview(&owned), TOOL_OUTPUT_CHARS)
 }
 
+/// Cursor ACP 捕获传输错误后，用 `\n\nError: ${String(error)}` 再发一块助手正文。
+/// `RetriableError: [unavailable] PING timed out` 是 HTTP/2 心跳超时，出现在回答已经写完之后。
+const PING_TIMEOUT_NOTICE: &str = "Error: RetriableError: [unavailable] PING timed out";
+
+enum PingTimeoutText {
+    Keep,
+    Drop,
+    Replace(String),
+}
+
+fn scrub_ping_timeout_text(text: &str) -> PingTimeoutText {
+    let end = text.trim_end();
+    let Some(at) = end.rfind(PING_TIMEOUT_NOTICE) else {
+        return PingTimeoutText::Keep;
+    };
+    if at + PING_TIMEOUT_NOTICE.len() != end.len() {
+        return PingTimeoutText::Keep;
+    }
+    let before = &end[..at];
+    if !before.is_empty() && !before.ends_with('\n') {
+        return PingTimeoutText::Keep;
+    }
+    let kept = before.trim_end_matches(['\n', '\r']);
+    if kept.trim().is_empty() {
+        PingTimeoutText::Drop
+    } else {
+        PingTimeoutText::Replace(kept.to_string())
+    }
+}
+
 fn is_codex_cli_noise(line: &str) -> bool {
     let trimmed = line.trim();
     trimmed.eq_ignore_ascii_case("Reading additional input from stdin...")
@@ -6906,7 +6966,7 @@ fn normalize_wire(value: &Value) -> Vec<NormalizedEvent> {
             output: None,
             replaces_final_text: false,
             parent_call_id: None,
-            status: None,
+            status: text_at(value, &["/status"]),
             output_json: None,
         }],
         "tool_result" => vec![NormalizedEvent {
@@ -7381,6 +7441,7 @@ fn persist_timeline_item(app: &AppHandle, run_id: &str, session_id: &str, item: 
 mod tests {
     use super::{
         claude_control_response, is_stream_turn_result, keep_warm_stdin, merge_timeline_item,
+        scrub_ping_timeout_text, PingTimeoutText,
         normalize_runtime_line, push_tail, remember_claude_block, replace_assignment,
         runtime_stdin_payload, sanitize_value, should_merge_timeline, stamp_claude_tool_delta,
         stream_result_is_error, timeline_item, tool_result_output_text, tool_use_event,
@@ -7389,6 +7450,23 @@ mod tests {
     };
     use rusqlite::params;
     use serde_json::{json, Value};
+
+    #[test]
+    fn ping_timeout_notice_is_removed_from_a_finished_answer() {
+        let notice = "\n\nError: RetriableError: [unavailable] PING timed out";
+        assert!(matches!(
+            scrub_ping_timeout_text(notice),
+            PingTimeoutText::Drop
+        ));
+        match scrub_ping_timeout_text(&format!("设置页会走一遍。{notice}")) {
+            PingTimeoutText::Replace(text) => assert_eq!(text, "设置页会走一遍。"),
+            _ => panic!("expected the answer to remain"),
+        }
+        assert!(matches!(
+            scrub_ping_timeout_text("正文里提到 Error: RetriableError: [unavailable] PING timed out 之后还有话"),
+            PingTimeoutText::Keep
+        ));
+    }
 
     #[test]
     fn testing_output_ignores_stdin_notice_and_uses_final_message() {

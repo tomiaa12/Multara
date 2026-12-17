@@ -42,7 +42,11 @@ const EDITOR_TOOLS_WITH_COMMAND: &[&str] = &["str_replace_editor", "StrReplaceEd
 
 pub fn is_file_mutation_tool(tool: &str, input: Option<&Value>) -> bool {
     let name = tool.trim();
-    if FILE_MUTATION_TOOLS.iter().any(|item| *item == name) {
+    // ACP 标题是 `Edit File` 或 `Edit \`path\``，工具名在第一个词上。
+    let head = name.split([' ', '`']).next().unwrap_or(name).trim();
+    if FILE_MUTATION_TOOLS.iter().any(|item| {
+        item.eq_ignore_ascii_case(name) || item.eq_ignore_ascii_case(head)
+    }) {
         return true;
     }
     let lower = name.to_ascii_lowercase();
@@ -309,6 +313,11 @@ mod tests {
         ));
         assert!(!is_file_mutation_tool("Read", None));
         assert!(!is_file_mutation_tool("Bash", None));
+        assert!(is_file_mutation_tool("Edit File", None));
+        assert!(is_file_mutation_tool(
+            "Edit `/Users/tomiaa/Documents/github/Multara/src/a.ts`",
+            None
+        ));
         assert!(!is_file_mutation_tool(
             "Bash",
             Some(&serde_json::json!({"command": "write"})),

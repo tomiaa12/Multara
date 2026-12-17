@@ -593,6 +593,158 @@ fn reject_option(params: Option<&Value>) -> String {
         .to_string()
 }
 
+fn acp_call_id(update: &Value) -> String {
+    update
+        .get("toolCallId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+fn acp_replay_call(call_id: &str) -> bool {
+    call_id.starts_with("replay-")
+}
+
+/// 热进程的标题是 `Edit \`path\`` 或 `Edit File`，快照和差异认的是工具名 `Edit`。
+fn acp_tool_name(update: &Value) -> String {
+    let kind = update.get("kind").and_then(Value::as_str).unwrap_or("");
+    let from_kind = match kind {
+        "edit" => Some("Edit"),
+        "delete" => Some("Delete"),
+        "execute" => Some("Shell"),
+        "read" => Some("Read"),
+        "search" => Some("Grep"),
+        "fetch" => Some("WebFetch"),
+        _ => None,
+    };
+    if let Some(name) = from_kind {
+        return name.to_string();
+    }
+    let title = update
+        .get("name")
+        .or_else(|| update.get("title"))
+        .and_then(Value::as_str)
+        .unwrap_or("tool");
+    let head = title.split([' ', '`']).next().unwrap_or(title).trim();
+    if head.is_empty() || head.contains('/') {
+        "tool".to_string()
+    } else {
+        head.to_string()
+    }
+}
+
+fn acp_tool_input(update: &Value) -> Value {
+    let mut input = update
+        .get("parameters")
+        .or_else(|| update.get("rawInput"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    if !input.is_object() {
+        input = json!({});
+    }
+    let Some(object) = input.as_object_mut() else {
+        return input;
+    };
+    let has_path = ["path", "file_path", "filePath", "target_file"]
+        .iter()
+        .any(|key| {
+            object
+                .get(*key)
+                .and_then(Value::as_str)
+                .is_some_and(|value| !value.trim().is_empty())
+        });
+    if !has_path {
+        if let Some(path) = acp_path_from_title(update).or_else(|| acp_path_from_locations(update))
+        {
+            object.insert("path".to_string(), Value::String(path));
+        }
+    }
+    input
+}
+
+fn acp_path_from_title(update: &Value) -> Option<String> {
+    let title = update
+        .get("title")
+        .or_else(|| update.get("name"))
+        .and_then(Value::as_str)?;
+    let start = title.find('`')?;
+    let rest = &title[start + 1..];
+    let end = rest.find('`')?;
+    let path = rest[..end].trim();
+    (!path.is_empty()).then(|| path.to_string())
+}
+
+fn acp_path_from_locations(update: &Value) -> Option<String> {
+    update
+        .get("locations")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find_map(|location| {
+            location
+                .get("path")
+                .or_else(|| location.get("uri"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .map(str::to_string)
+        })
+}
+
+fn acp_content_text(update: &Value) -> String {
+    update
+        .get("output")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            update
+                .pointer("/content/0/content/text")
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+                .map(str::to_string)
+        })
+        .or_else(|| {
+            update
+                .pointer("/content/0/text")
+                .and_then(Value::as_str)
+                .filter(|text| !text.is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_default()
+}
+
+/// 差异在 `rawOutput` 里。整段 JSON 被截断后前端解析不出 diff，过长时改成仍合法的省略标记。
+fn acp_tool_output(update: &Value) -> String {
+    let content = acp_content_text(update);
+    let Some(raw) = update.get("rawOutput").filter(|value| !value.is_null()) else {
+        return content;
+    };
+    let rendered = match raw {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    if rendered.chars().count() <= 32_000 {
+        if !rendered.is_empty() {
+            return rendered;
+        }
+        return content;
+    }
+    let diff = raw
+        .pointer("/success/diffString")
+        .or_else(|| raw.get("diffString"))
+        .or_else(|| raw.pointer("/success/diff"))
+        .and_then(Value::as_str);
+    if diff.is_some() || rendered.contains("diffString") || rendered.contains("\n@@ ") {
+        return json!({"success":{"diffString":"…（diff 过长已省略，请在文件中查看）"}}).to_string();
+    }
+    content
+}
+
 fn emit_acp_update<E: Write>(params: Option<&Value>, events: &mut E) {
     let Some(update) = params.and_then(|params| params.get("update")) else {
         return;
@@ -621,35 +773,58 @@ fn emit_acp_update<E: Write>(params: Option<&Value>, events: &mut E) {
                 emit(events, json!({"type":"thinking","thinking": text}));
             }
         }
-        "tool_call" | "toolcall" => emit(
-            events,
-            json!({
-            "type": "tool_use",
-            "id": update.get("toolCallId").and_then(Value::as_str).unwrap_or_default(),
-            "name": update.get("name").or_else(|| update.get("title")).and_then(Value::as_str).unwrap_or("tool"),
-            "input": update.get("parameters").or_else(|| update.get("rawInput")).cloned().unwrap_or(Value::Null),
-            "status": update.get("status").and_then(Value::as_str).unwrap_or("pending")
-            }),
-        ),
+        "tool_call" | "toolcall" => {
+            let call_id = acp_call_id(update);
+            // session/load 会把历史工具调用以 replay-* 再放一遍，参数里没有差异。
+            if acp_replay_call(&call_id) {
+                return;
+            }
+            emit(
+                events,
+                json!({
+                "type": "tool_use",
+                "id": call_id,
+                "name": acp_tool_name(update),
+                "input": acp_tool_input(update),
+                "status": update.get("status").and_then(Value::as_str).unwrap_or("pending")
+                }),
+            );
+        }
         "tool_call_update" | "toolcallupdate" => {
-            let call_id = update
-                .get("toolCallId")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
+            let call_id = acp_call_id(update);
+            if acp_replay_call(&call_id) {
+                return;
+            }
             let status = update.get("status").and_then(Value::as_str).unwrap_or("");
-            let output = update
-                .get("output")
-                .and_then(Value::as_str)
-                .or_else(|| {
-                    update
-                        .pointer("/content/0/content/text")
-                        .and_then(Value::as_str)
-                })
-                .or_else(|| update.pointer("/content/0/text").and_then(Value::as_str))
-                .unwrap_or("");
+            let output = acp_tool_output(update);
             let failed =
                 status.eq_ignore_ascii_case("failed") || status.eq_ignore_ascii_case("error");
             let finished = failed || status.eq_ignore_ascii_case("completed");
+            let input = acp_tool_input(update);
+            let has_input = input.as_object().is_some_and(|object| !object.is_empty());
+            let has_name = update.get("title").is_some() || update.get("name").is_some();
+            // 完成前把路径并进同一次调用，快照才能赶上写入。空对象不能覆盖已经拿到的参数。
+            if has_input || has_name {
+                let mut event = json!({
+                    "type": "tool_use",
+                    "id": call_id,
+                    "name": acp_tool_name(update),
+                    "status": if status.is_empty() { "pending" } else { status }
+                });
+                if has_input {
+                    event["input"] = input;
+                }
+                emit(events, event);
+            } else if !status.is_empty() && !finished {
+                emit(
+                    events,
+                    json!({
+                    "type": "tool_use",
+                    "id": call_id,
+                    "status": status
+                    }),
+                );
+            }
             // in_progress 带着中间输出时不能当成结果，否则会反复发出 ok 的 tool_result。
             if finished || (status.is_empty() && !output.is_empty()) {
                 emit(
@@ -659,15 +834,6 @@ fn emit_acp_update<E: Write>(params: Option<&Value>, events: &mut E) {
                     "call_id": call_id,
                     "output": output,
                     "status": if failed { "error" } else { "ok" }
-                    }),
-                );
-            } else if !status.is_empty() {
-                emit(
-                    events,
-                    json!({
-                    "type": "tool_use",
-                    "id": call_id,
-                    "status": status
                     }),
                 );
             }
@@ -1171,6 +1337,25 @@ mod tests {
         ]);
         assert!(events.contains(r#""type":"tool_result""#));
         assert!(events.contains(r#""status":"error""#));
+    }
+
+    #[test]
+    fn acp_edit_title_keeps_path_and_raw_diff() {
+        let events = run_acp(&[
+            r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}"#,
+            r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"replay-0-1","title":"Edit `src/old.ts`","kind":"edit","rawInput":{}}}}"#,
+            r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"call-1\nfc_2","title":"Edit File","kind":"edit","locations":[{"path":"src/a.ts"}]}}}"#,
+            r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call_update","toolCallId":"call-1\nfc_2","status":"completed","rawOutput":{"success":{"diffString":"@@ -1 +1 @@\n-a\n+b"}}}}}"#,
+            r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#,
+        ]);
+        assert!(!events.contains("replay-0-1"));
+        assert!(!events.contains("src/old.ts"));
+        assert!(events.contains(r#""name":"Edit""#));
+        assert!(events.contains(r#""path":"src/a.ts""#));
+        assert!(events.contains("diffString"));
+        assert!(events.contains(r#""call_id":"call-1""#));
+        assert!(!events.contains("fc_2"));
     }
 
     #[test]

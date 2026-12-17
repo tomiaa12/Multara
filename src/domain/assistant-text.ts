@@ -1,10 +1,20 @@
+/** Cursor 在回合结束后追加的 HTTP/2 心跳超时，不是回答的一部分。 */
+const PING_TIMEOUT_NOTICE = /(?:^|\n)[ \t]*Error:\s*RetriableError:\s*\[unavailable\]\s*PING timed out\s*$/;
+
+export function stripPingTimeoutNotice(text: string): string {
+  const match = PING_TIMEOUT_NOTICE.exec(text);
+  if (!match) return text;
+  const stripped = text.slice(0, match.index).replace(/[ \t\n\r]+$/, "");
+  return stripped.trim() ? stripped : text;
+}
+
 export function applyAssistantChunk(
   current: string,
   chunk: string,
   options: { replace?: boolean; completed?: boolean } = {},
 ): string {
-  if (options.completed || options.replace) return chunk;
-  return current ? `${current}${chunk}` : chunk;
+  const next = options.completed || options.replace ? chunk : current ? `${current}${chunk}` : chunk;
+  return stripPingTimeoutNotice(next);
 }
 
 export function liveAssistantText(
@@ -19,8 +29,10 @@ export function liveAssistantText(
       break;
     }
   }
-  return texts
-    .slice(start)
-    .map((item) => item.content ?? "")
-    .join("");
+  return stripPingTimeoutNotice(
+    texts
+      .slice(start)
+      .map((item) => item.content ?? "")
+      .join(""),
+  );
 }

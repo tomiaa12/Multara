@@ -5,7 +5,7 @@ import { RouterLink } from "vue-router";
 import type { ChatMessage, TimelineItem } from "../../domain/types";
 import AgentAvatar from "../AgentAvatar.vue";
 import AgentLiveStatus from "../AgentLiveStatus.vue";
-import { liveAssistantText } from "../../domain/assistant-text";
+import { liveAssistantText, stripPingTimeoutNotice } from "../../domain/assistant-text";
 import {
   assignmentVisibleText,
   isLeaderAssignment,
@@ -107,7 +107,9 @@ async function pickQuickAction(action: QuickActionLike) {
 const genUiEnabled = computed(() => isGenUiEnabled(store.data?.settings));
 const liveText = computed(() => liveAssistantText(props.message.timeline));
 const rawContent = computed(() =>
-  props.running ? liveText.value || props.message.content : props.message.content || liveText.value,
+  stripPingTimeoutNotice(
+    props.running ? liveText.value || props.message.content : props.message.content || liveText.value,
+  ),
 );
 const hidesAssignment = computed(() => isLeaderAssignment(props.message));
 const bodyRaw = computed(() =>
