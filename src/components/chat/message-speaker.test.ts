@@ -213,6 +213,51 @@ describe("assignmentReplies", () => {
     expect(grouped.get("a-second")?.map((item) => item.id)).toEqual(["r-second"]);
   });
 
+  it("同一人连续两张卡片时，回复按内容回到各自的卡片", () => {
+    const messages = [
+      message({ id: "u1", role: "user" }),
+      message({
+        id: "a-finance",
+        role: "assistant",
+        agentId: "lead",
+        messageKind: "assignment",
+        audienceType: "agent",
+        audienceId: "member",
+        content: "给 `fsw-vue-finance-apps` 提 MR，分支 `feat/7201726397-ca-force-upgrade`",
+      }),
+      message({
+        id: "a-npm",
+        role: "assistant",
+        agentId: "lead",
+        messageKind: "assignment",
+        audienceType: "agent",
+        audienceId: "member",
+        content: "给组件库 `fsw-npm-ui` 提 MR，分支 `feat/7165152969-esop-ca-open`",
+      }),
+      message({
+        id: "run:npm",
+        role: "assistant",
+        agentId: "member",
+        audienceType: "agent",
+        audienceId: "lead",
+        runId: "npm-run",
+        content: "搜索代码 fsw-npm-ui",
+      }),
+      message({
+        id: "run:finance",
+        role: "assistant",
+        agentId: "member",
+        audienceType: "agent",
+        audienceId: "lead",
+        runId: "finance-run",
+        content: "feat/7201726397-ca-force-upgrade 已提交",
+      }),
+    ];
+    const grouped = assignmentReplies(messages);
+    expect(grouped.get("a-finance")?.map((item) => item.id)).toEqual(["run:finance"]);
+    expect(grouped.get("a-npm")?.map((item) => item.id)).toEqual(["run:npm"]);
+  });
+
   it("被派的人再 @ 别人时留在原来的卡片，负责人再 @ 才新开", () => {
     const messages = [
       message({ id: "u1", role: "user" }),
@@ -526,7 +571,7 @@ describe("cardLiveAgentId", () => {
     expect(cardLiveAgentId(card, replies, states, "s1", messages)).toBe("member");
   });
 
-  it("上面的卡片只有落库回报时，不再显示正在跑的头像和状态", () => {
+  it("同一次运行留在先开口的卡片，后面新开的空卡片不再挂状态", () => {
     const earlier = assign("a1");
     const settled = message({
       id: "settled",
@@ -550,8 +595,9 @@ describe("cardLiveAgentId", () => {
     });
     const messages = [message({ id: "u1", role: "user" }), earlier, settled, summary, later, live];
     const grouped = assignmentReplies(messages);
-    expect(cardLiveAgentId(earlier, grouped.get("a1") ?? [], states, "s1", messages)).toBe("");
-    expect(cardLiveAgentId(later, grouped.get("a2") ?? [], states, "s1", messages)).toBe("member");
+    expect(grouped.get("a1")?.map((item) => item.id)).toEqual(["settled", "run:run-2"]);
+    expect(cardLiveAgentId(earlier, grouped.get("a1") ?? [], states, "s1", messages)).toBe("member");
+    expect(cardLiveAgentId(later, grouped.get("a2") ?? [], states, "s1", messages)).toBe("");
   });
 
   it("只写过一句没有 run 的评论时，也不要把后面的运行挂回来", () => {

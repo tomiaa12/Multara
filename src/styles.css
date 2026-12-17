@@ -3260,6 +3260,10 @@ body:has(.task-detail-page) .floating-chat-host > .ds-tooltip-trigger:has(> .cha
   /* 只压上下间距，别盖掉 .internal 卡片的左右 padding */
   padding-block: 7px;
 }
+/* 连续两张派活卡片不能贴边：上下 padding 在边框里面，外边距要单独留 */
+.shared-chat-panel.compact .assignment-stack + .assignment-stack {
+  margin-top: 10px;
+}
 .shared-chat-panel.compact .genui-block {
   gap: 4px;
   margin: 6px 0;

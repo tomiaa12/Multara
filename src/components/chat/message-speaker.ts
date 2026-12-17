@@ -135,20 +135,107 @@ export function sessionCardOwnerId(
   return null;
 }
 
+/** 派活正文里能对上回复的片段：仓库名、分支、路径。`release` / `main` 这种短词不算。 */
+function assignmentNeedles(content: string): string[] {
+  const found = new Set<string>();
+  const consider = (raw: string) => {
+    const token = raw.trim();
+    if (token.length < 6) return;
+    if (token.length < 8 && !/\d/.test(token) && !token.includes("/")) return;
+    found.add(token);
+  };
+  for (const match of content.matchAll(/`([^`]+)`/g)) consider(match[1] ?? "");
+  for (const match of content.matchAll(/[A-Za-z0-9][A-Za-z0-9_./-]{7,}/g)) consider(match[0] ?? "");
+  return [...found];
+}
+
+function replyHaystack(message: ChatMessage): string {
+  const parts = [message.content ?? ""];
+  for (const item of message.timeline ?? []) {
+    if (item.content) parts.push(item.content);
+    if (item.output) parts.push(item.output);
+    if (item.input) parts.push(JSON.stringify(item.input));
+  }
+  return parts.join("\n");
+}
+
+function needleScore(needles: string[], haystack: string): number {
+  if (!haystack) return 0;
+  let score = 0;
+  for (const needle of needles) {
+    if (haystack.includes(needle)) score += needle.length;
+  }
+  return score;
+}
+
+interface OpenCard {
+  id: string;
+  leaderId: string;
+  needles: string[];
+}
+
+/**
+ * 同一人有多张还开着的卡片时，用回复正文和工具参数对上那张派活。
+ * 同一次运行的后一条跟着前面已经对上的卡片。对不上就放进最近的一张。
+ */
+function cardForMemberReply(
+  message: ChatMessage,
+  index: number,
+  messages: ChatMessage[],
+  cards: OpenCard[],
+  runCard: Map<string, string>,
+): string {
+  const latest = cards[cards.length - 1];
+  if (!latest) return "";
+  if (message.runId && runCard.has(message.runId)) return runCard.get(message.runId) ?? latest.id;
+  if (cards.length === 1) {
+    if (message.runId) runCard.set(message.runId, latest.id);
+    return latest.id;
+  }
+  const blobs = [replyHaystack(message)];
+  if (message.runId) {
+    for (let cursor = index + 1; cursor < messages.length; cursor += 1) {
+      const later = messages[cursor];
+      if (!later || later.role === "user") break;
+      if (later.runId === message.runId) blobs.push(replyHaystack(later));
+    }
+  }
+  const haystack = blobs.join("\n");
+  let best = "";
+  let bestScore = 0;
+  for (const card of cards) {
+    const score = needleScore(card.needles, haystack);
+    if (score > bestScore) {
+      best = card.id;
+      bestScore = score;
+    }
+  }
+  const chosen = best || latest.id;
+  // 还对不上时不要钉死，下一条正文或工具参数出现后再归到对应卡片。
+  if (message.runId && best) runCard.set(message.runId, chosen);
+  return chosen;
+}
+
 /**
  * 每张派活卡片收回自己队员的回复。
  * 只有负责人的 @ 新开卡片。被派的人再 @ 别人，留在原来那张卡片里。
- * 同一个队员可能被连续派活两次：回复只归到它前面最近的那张卡片。
+ * 同一个队员被连续派了多张时，回复归到内容对得上的那张；对不上就归最近的一张。
  */
 export function assignmentReplies(
   messages: ChatMessage[],
   ownerId: string | null = null,
 ): Map<string, ChatMessage[]> {
   const byAssignment = new Map<string, ChatMessage[]>();
-  const latestFor = new Map<string, { id: string; leaderId: string }>();
-  for (const message of messages) {
+  const latestFor = new Map<string, OpenCard>();
+  const openCards = new Map<string, OpenCard[]>();
+  const runCard = new Map<string, string>();
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (!message) continue;
     if (message.role === "user") {
       latestFor.clear();
+      openCards.clear();
+      runCard.clear();
       continue;
     }
     if (isLeaderAssignment(message) && message.audienceId && message.agentId) {
@@ -157,17 +244,29 @@ export function assignmentReplies(
         byAssignment.get(home.id)?.push(message);
         if (message.audienceId !== home.leaderId && message.audienceId !== ownerId) {
           latestFor.set(message.audienceId, home);
+          const queued = openCards.get(message.audienceId) ?? [];
+          if (!queued.includes(home)) queued.push(home);
+          openCards.set(message.audienceId, queued);
         }
         continue;
       }
+      const card: OpenCard = {
+        id: message.id,
+        leaderId: message.agentId,
+        needles: assignmentNeedles(message.content),
+      };
       byAssignment.set(message.id, []);
-      latestFor.set(message.audienceId, { id: message.id, leaderId: message.agentId });
+      latestFor.set(message.audienceId, card);
+      const queued = openCards.get(message.audienceId) ?? [];
+      queued.push(card);
+      openCards.set(message.audienceId, queued);
       continue;
     }
     if (message.role !== "assistant" || message.messageKind === "assignment") continue;
-    const memberCard = message.agentId ? latestFor.get(message.agentId) : undefined;
-    if (memberCard) {
-      byAssignment.get(memberCard.id)?.push(message);
+    const memberCards = message.agentId ? openCards.get(message.agentId) : undefined;
+    if (memberCards?.length) {
+      const cardId = cardForMemberReply(message, index, messages, memberCards, runCard);
+      if (cardId) byAssignment.get(cardId)?.push(message);
       continue;
     }
     // 负责人回到这张卡片里 @ 对方，或只评论一句。给用户的总结 audience 是 user，留在卡片外。
@@ -254,6 +353,9 @@ export function cardLiveAgentId(
   const spoken = new Set(replies.map((item) => item.agentId).filter((id): id is string => Boolean(id)));
   const waiting = runningEvents.find((event) => event.agentId && !spoken.has(event.agentId));
   if (!waiting?.agentId) return "";
+  const liveId = `run:${waiting.runId}`;
+  // 直播已经在别的卡片里，这张只是还没开口，不要再挂一头像。
+  if (messages.some((item) => item.id === liveId)) return "";
   if (laterCardClaimsAgent(messages, card.id, waiting.agentId)) return "";
   return waiting.agentId;
 }
