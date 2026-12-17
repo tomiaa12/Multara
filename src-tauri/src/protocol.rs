@@ -168,6 +168,7 @@ fn drive_acp<W: Write, E: Write>(
     }
     let resume_session = resume_session.map(str::trim).filter(|id| !id.is_empty());
     let created = if let Some(session_id) = resume_session {
+        // 续上的应答常常不带 sessionId，请求里的 id 就是这次会话。
         call(
             lines,
             stdin,
@@ -178,6 +179,7 @@ fn drive_acp<W: Write, E: Write>(
             gate,
             false,
         )
+        .map(|value| with_session_id(value, session_id))
     } else {
         None
     };
@@ -452,6 +454,10 @@ fn call<W: Write, E: Write>(
             continue;
         };
         if value.get("method").is_some() {
+            // session/load、session/resume 会把历史正文再播一遍，那不是这一轮的回答。
+            if suppresses_replay(method) && is_replayed_transcript(&value) {
+                continue;
+            }
             let _ = handle_agent_message(&value, stdin, events, gate);
             continue;
         }
@@ -776,6 +782,7 @@ fn emit_acp_update<E: Write>(params: Option<&Value>, events: &mut E) {
         "tool_call" | "toolcall" => {
             let call_id = acp_call_id(update);
             // session/load 会把历史工具调用以 replay-* 再放一遍，参数里没有差异。
+            // 历史正文在等 load/resume 应答时丢掉，不进这一轮。
             if acp_replay_call(&call_id) {
                 return;
             }
@@ -913,7 +920,7 @@ pub(crate) fn response_line(
 
 /// Cursor `agent acp`：进程留着，下一句只再发一次 `session/prompt`。
 pub struct AcpSession {
-    stdin: ChildStdin,
+    stdin: Box<dyn Write + Send>,
     lines: Receiver<String>,
     reader: Option<JoinHandle<()>>,
     next_id: u64,
@@ -954,7 +961,7 @@ impl AcpSession {
             }
         });
         Self {
-            stdin,
+            stdin: Box::new(stdin),
             lines,
             reader: Some(reader),
             next_id: 0,
@@ -1024,8 +1031,9 @@ impl AcpSession {
                     gate,
                     events,
                 ) {
-                    Ok(value) if session_id_of(&value).is_some() => Some(value),
-                    Ok(_) => None,
+                    // Cursor 的 load 成功时只回 modes，不带 sessionId。
+                    // 不能因此再 session/new，否则历史回放进了正文，会话却是新的。
+                    Ok(value) => Some(with_session_id(value, session_id)),
                     Err(error) => {
                         handshake_error = Some(error);
                         None
@@ -1176,6 +1184,9 @@ impl AcpSession {
                 continue;
             };
             if value.get("method").is_some() {
+                if suppresses_replay(method) && is_replayed_transcript(&value) {
+                    continue;
+                }
                 let _ =
                     handle_agent_message(&value, &mut self.stdin, &mut EventWriter(events), gate);
                 continue;
@@ -1194,6 +1205,38 @@ impl AcpSession {
         self.next_id += 1;
         self.next_id
     }
+}
+
+/// `session/load` 和 `session/resume` 在应答前会把上一轮的正文、思考再发一遍。
+fn suppresses_replay(method: &str) -> bool {
+    matches!(method, "session/load" | "session/resume")
+}
+
+fn is_replayed_transcript(value: &Value) -> bool {
+    if value.get("method").and_then(Value::as_str) != Some("session/update") {
+        return false;
+    }
+    let kind = value
+        .pointer("/params/update/sessionUpdate")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .replace('_', "")
+        .to_ascii_lowercase();
+    matches!(
+        kind.as_str(),
+        "agentmessagechunk" | "agentthoughtchunk" | "usermessagechunk"
+    )
+}
+
+fn with_session_id(mut value: Value, session_id: &str) -> Value {
+    if session_id_of(&value).is_some() {
+        return value;
+    }
+    if let Some(object) = value.as_object_mut() {
+        object.insert("sessionId".to_string(), Value::String(session_id.to_string()));
+        return value;
+    }
+    json!({ "sessionId": session_id })
 }
 
 fn session_id_of(value: &Value) -> Option<String> {
@@ -1356,6 +1399,129 @@ mod tests {
         assert!(events.contains("diffString"));
         assert!(events.contains(r#""call_id":"call-1""#));
         assert!(!events.contains("fc_2"));
+    }
+
+    #[test]
+    fn resume_replay_does_not_become_the_new_answer() {
+        let stdout = Cursor::new(
+            [
+                r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+                r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"上次的回答"}}}}"#,
+                r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"text":"上次在想"}}}}"#,
+                r#"{"jsonrpc":"2.0","id":5,"result":{"modes":{"availableModes":[{"id":"agent","name":"Agent"}]}}}"#,
+                r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"新的回答"}}}}"#,
+                r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#,
+            ]
+            .join("\n")
+            .into_bytes(),
+        );
+        let mut stdin = Vec::new();
+        let mut events = Vec::new();
+        drive(
+            "acp",
+            "kimi",
+            RunMode::Auto,
+            stdout,
+            &mut stdin,
+            "hi",
+            "/tmp",
+            &mut events,
+            None,
+            &[],
+            Some("sess-keep"),
+        );
+        let requests = String::from_utf8(stdin).unwrap();
+        let events = String::from_utf8(events).unwrap();
+        assert!(requests.contains("session/resume"));
+        assert!(!requests.contains("session/new"));
+        assert!(requests.contains("sess-keep"));
+        assert!(events.contains(r#""session_id":"sess-keep""#));
+        assert!(events.contains("新的回答"));
+        assert!(!events.contains("上次的回答"));
+        assert!(!events.contains("上次在想"));
+    }
+
+    #[test]
+    fn load_replay_stays_out_of_the_turn_and_keeps_the_session() {
+        use std::sync::{Arc, Mutex};
+
+        struct Mem(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Mem {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(data);
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let (line_tx, lines) = std::sync::mpsc::channel();
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let mut session = super::AcpSession {
+            stdin: Box::new(Mem(written.clone())),
+            lines,
+            reader: None,
+            next_id: 0,
+            session_id: None,
+        };
+        let (event_tx, event_rx) = std::sync::mpsc::channel();
+        line_tx
+            .send(r#"{"jsonrpc":"2.0","id":1,"result":{}}"#.to_string())
+            .unwrap();
+        line_tx
+            .send(
+                r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"上次的回答"}}}}"#
+                    .to_string(),
+            )
+            .unwrap();
+        line_tx
+            .send(
+                r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"replay-0-1","title":"Edit `src/old.ts`","kind":"edit","rawInput":{}}}}"#
+                    .to_string(),
+            )
+            .unwrap();
+        line_tx
+            .send(
+                r#"{"jsonrpc":"2.0","id":2,"result":{"modes":{"availableModes":[{"id":"agent","name":"Agent"}]}}}"#
+                    .to_string(),
+            )
+            .unwrap();
+        session
+            .open(
+                "cursor",
+                RunMode::Auto,
+                "/tmp",
+                &[],
+                Some("sess-keep"),
+                None,
+                &event_tx,
+            )
+            .unwrap();
+        assert_eq!(session.session_id.as_deref(), Some("sess-keep"));
+        let requests = String::from_utf8(written.lock().unwrap().clone()).unwrap();
+        assert!(requests.contains("session/load"));
+        assert!(!requests.contains("session/new"));
+        line_tx
+            .send(
+                r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"新的回答"}}}}"#
+                    .to_string(),
+            )
+            .unwrap();
+        line_tx
+            .send(r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#.to_string())
+            .unwrap();
+        let end = session.turn("补上 worktree", None, &event_tx, None, || false);
+        assert!(matches!(end, super::AcpTurnEnd::Completed));
+        drop(event_tx);
+        let mut events = String::new();
+        while let Ok(chunk) = event_rx.recv() {
+            events.push_str(&String::from_utf8_lossy(&chunk));
+        }
+        assert!(events.contains("新的回答"));
+        assert!(events.contains(r#""session_id":"sess-keep""#));
+        assert!(!events.contains("上次的回答"));
+        assert!(!events.contains("src/old.ts"));
     }
 
     #[test]
