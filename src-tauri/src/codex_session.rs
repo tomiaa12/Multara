@@ -123,10 +123,9 @@ impl Server {
         params
     }
 
-    /// 进程刚拉起时恢复上次的 thread；已经在这个进程里就什么都不做。
+    /// 仅在当前进程复用临时线程，冷启动由 Multara 回放历史。
     pub fn ensure_thread(
         &mut self,
-        resume_id: Option<&str>,
         cwd: &str,
         model: &str,
         mode: RunMode,
@@ -139,19 +138,7 @@ impl Server {
             return Ok(());
         }
         let params = self.resolved_thread_params(cwd, model, mode);
-        let resumed = resume_id.and_then(|id| {
-            let mut resume = params.clone();
-            resume["threadId"] = json!(id);
-            resume["excludeTurns"] = json!(true);
-            self.request("thread/resume", resume, HANDSHAKE_TIMEOUT)
-                .ok()
-                .filter(|created| thread_id_from(created).is_some())
-        });
-        let created = if let Some(created) = resumed {
-            created
-        } else {
-            self.request("thread/start", params, HANDSHAKE_TIMEOUT)?
-        };
+        let created = self.request("thread/start", params, HANDSHAKE_TIMEOUT)?;
         let thread_id = thread_id_from(&created).ok_or_else(|| "Codex 没有返回会话".to_string())?;
         emit_line(events, &json!({"type":"system","session_id": thread_id}));
         self.thread_id = Some(thread_id);
@@ -318,7 +305,8 @@ fn thread_params(cwd: &str, model: &str, mode: RunMode) -> Value {
         "sandbox": sandbox,
         "config": { "project_doc_max_bytes": 4 << 20 },
         "experimentalRawEvents": false,
-        "persistExtendedHistory": true
+        "ephemeral": true,
+        "persistExtendedHistory": false
     })
 }
 
@@ -469,10 +457,10 @@ mod tests {
             .unwrap();
         let mut server = Server::attach(child.stdout.take().unwrap(), child.stdin.take().unwrap());
         server.handshake().unwrap();
-        let mut params =
+        let params =
             server.resolved_thread_params(&dir.path().to_string_lossy(), "auto", RunMode::Plan);
-        params["ephemeral"] = json!(true);
-        params["persistExtendedHistory"] = json!(false);
+        assert_eq!(params["ephemeral"], true);
+        assert_eq!(params["persistExtendedHistory"], false);
         let selected = params["model"].clone();
         let result = server.request("thread/start", params, Duration::from_secs(15));
         // 先关闭输入，让 CLI 正常退出，避免管道被子进程继承导致 join 卡住。
@@ -496,6 +484,8 @@ mod tests {
     fn thread_params_leave_auto_to_codex_and_preserve_explicit_models() {
         for model in ["", "  ", "auto", " auto "] {
             let params = thread_params(".", model, RunMode::Auto);
+            assert_eq!(params["ephemeral"], true);
+            assert_eq!(params["persistExtendedHistory"], false);
             assert_eq!(params.get("model"), Some(&Value::Null));
         }
         let params = thread_params(".", " custom-model ", RunMode::Auto);

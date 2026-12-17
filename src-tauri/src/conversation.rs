@@ -76,11 +76,11 @@ pub fn apply_resume(
             args.push("--conversation".into());
             args.push(id.into());
         }
-        "cursor" | "claude" | "copilot" | "qwen" | "codebuddy" => {
+        "cursor" | "copilot" | "qwen" | "codebuddy" => {
             args.push("--resume".into());
             args.push(id.into());
         }
-        // Codex 的会话 id 交给常驻 app-server 的 thread/resume，不写进 `codex exec` 参数。
+        // Claude 和 Codex 只在当前进程中复用上下文。
         _ => {}
     }
     args
@@ -115,7 +115,7 @@ pub fn load_id(
     db.query_row(
         "SELECT conversation_id FROM session_runtime_chats
          WHERE session_id=?1 AND agent_id=?2 AND runtime_id=?3",
-        params![session_id, agent_id, runtime_id],
+        params![session_id, agent_id, crate::cli_history::storage_key(runtime_id)],
         |row| row.get(0),
     )
     .optional()
@@ -146,7 +146,7 @@ pub fn save_id(
         params![
             session_id,
             agent_id,
-            runtime_id,
+            crate::cli_history::storage_key(runtime_id),
             id,
             chrono::Utc::now().to_rfc3339()
         ],
@@ -320,7 +320,7 @@ pub fn prepare(
     let db = state.lock_db()?;
     let mut resume_id = load_id(&db, session_id, agent_id, runtime_id)?;
     let rollback_note = take_rollback_note(&db, session_id)?;
-    if rollback_note.is_some() {
+    if rollback_note.is_some() || crate::cli_history::ephemeral(provider) {
         resume_id = None;
     }
     let mut history = if resume_id.is_some() && resumes_via_cli(provider) {
@@ -568,7 +568,7 @@ mod tests {
         );
         assert_eq!(
             apply_resume(vec!["-p".into()], "claude", Some("sess-9")),
-            ["-p", "--resume", "sess-9"]
+            ["-p"]
         );
         assert_eq!(
             apply_resume(vec!["exec".into()], "codex", Some("chat-1")),
@@ -699,6 +699,8 @@ mod tests {
     #[test]
     fn stores_and_clears_runtime_chat_ids() {
         let db = db();
+        db.execute("INSERT INTO session_runtime_chats VALUES ('sess','agent-1','cursor','native','old')", []).unwrap();
+        assert_eq!(load_id(&db, "sess", "agent-1", "cursor").unwrap(), None);
         save_id(&db, "sess", "agent-1", "cursor", "chat-1").unwrap();
         assert_eq!(
             load_id(&db, "sess", "agent-1", "cursor")
