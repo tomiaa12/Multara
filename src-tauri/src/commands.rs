@@ -1040,7 +1040,7 @@ pub async fn generate_branch_name(
     .await
 }
 
-fn helper_source_from_db(db: &rusqlite::Connection, kind: &str) -> executor::HelperSource {
+pub(crate) fn helper_source_from_db(db: &rusqlite::Connection, kind: &str) -> executor::HelperSource {
     let (mode_key, agent_key) = if kind == "commit" {
         ("commitGenMode", "commitAgentId")
     } else {

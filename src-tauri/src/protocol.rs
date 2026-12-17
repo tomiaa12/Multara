@@ -728,6 +728,23 @@ fn write_rpc_error<W: Write>(
     stdin.flush()
 }
 
+/// 常驻 CLI 握手等待完整剩余时间，收到其他通知也不能重置截止时间。
+pub(crate) fn response_line(
+    lines: &Receiver<String>,
+    client: &str,
+    method: &str,
+    deadline: Instant,
+) -> Result<String, String> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(format!("{client} {method} 超时"));
+    }
+    lines.recv_timeout(remaining).map_err(|error| match error {
+        RecvTimeoutError::Timeout => format!("{client} {method} 超时"),
+        RecvTimeoutError::Disconnected => format!("{client} {method} 应答前输出流已关闭"),
+    })
+}
+
 /// Cursor `agent acp`：进程留着，下一句只再发一次 `session/prompt`。
 pub struct AcpSession {
     stdin: ChildStdin,
@@ -977,14 +994,7 @@ impl AcpSession {
         write_rpc(&mut self.stdin, Some(id), method, params).map_err(|error| error.to_string())?;
         let deadline = Instant::now() + timeout;
         loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(format!("Cursor {method} 超时"));
-            }
-            let line = self
-                .lines
-                .recv_timeout(remaining.min(Duration::from_millis(200)))
-                .map_err(|_| format!("Cursor {method} 没有应答"))?;
+            let line = response_line(&self.lines, "Cursor", method, deadline)?;
             let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
                 continue;
             };

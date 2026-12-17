@@ -248,6 +248,14 @@ pub fn native_api_format(provider: &str) -> &'static str {
     }
 }
 
+/// 自动选择由 CLI 自己处理，不能把界面占位值作为模型 ID 发送。
+pub(crate) fn explicit_cli_model(model: &str) -> Option<&str> {
+    match model.trim() {
+        "" | "auto" => None,
+        id => Some(id),
+    }
+}
+
 pub fn gateway_client_model(provider: &str) -> &'static str {
     match provider {
         "claude" => CLAUDE_PROXY_ALIAS,
@@ -452,8 +460,7 @@ pub fn gateway_env(
     let mut env = HashMap::new();
     let base = trim_base_url(url);
     let token = key.trim();
-    let model = model.trim();
-    let model = (model != "auto").then_some(model).unwrap_or("");
+    let model = explicit_cli_model(model).unwrap_or_default();
     match provider {
         "claude" => {
             if !base.is_empty() {
@@ -579,8 +586,7 @@ pub fn gateway_args(provider: &str, url: &str, model: &str, wire_api: &str) -> V
         "-c".into(),
         format!("model_providers.multara.wire_api={wire}"),
     ];
-    let model = model.trim();
-    if !model.is_empty() && model != "auto" {
+    if let Some(model) = explicit_cli_model(model) {
         args.push("-m".into());
         args.push(model.into());
     }

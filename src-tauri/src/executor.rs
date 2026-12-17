@@ -341,7 +341,7 @@ fn message_content_text(value: &Value) -> Option<String> {
     }
 }
 
-fn generate_text_via_api(
+pub(crate) fn generate_text_via_api(
     prompt: &str,
     label: &str,
     timeout: Duration,
@@ -425,7 +425,7 @@ pub fn generate_skill_markdown(app: &AppHandle, requirement: &str) -> Result<Str
     Ok(text[start..].trim().to_string())
 }
 
-fn generate_text(
+pub(crate) fn generate_text(
     app: &AppHandle,
     prompt: &str,
     label: &str,
@@ -577,10 +577,20 @@ fn generate_text(
         ));
     }
     if !status.success() {
+        let raw = if stderr.trim().is_empty() {
+            stdout.trim()
+        } else {
+            stderr.trim()
+        };
+        let detail = if raw.is_empty() {
+            "进程已退出，但没有输出".to_string()
+        } else {
+            truncate_error(raw, 1_000)
+        };
         return Err(tr!(
             "生成{label}失败：{detail}",
             label = label,
-            detail = truncate_error(stderr.trim(), 1_000)
+            detail = detail
         ));
     }
     let mut message = String::new();
@@ -602,6 +612,259 @@ fn generate_text(
         return Err(tr!("运行时没有生成{label}", label = label));
     }
     Ok(message.to_string())
+}
+
+fn drive_output(
+    stream: impl Read,
+    provider: &str,
+    progress: Option<tauri::ipc::Channel<TimelineItem>>,
+) -> (String, String) {
+    let mut text = String::new();
+    let mut error = String::new();
+    let mut seq = 0;
+    for line in crate::process::BoundedLines(BufReader::new(stream)) {
+        for event in normalize_runtime_line(provider, &line, false) {
+            match event.event_type {
+                "text" => {
+                    if event.replaces_final_text {
+                        text.clear();
+                    }
+                    if text.len() < crate::process::MAX_LINE_BYTES {
+                        text.push_str(event.content.as_deref().unwrap_or_default());
+                    }
+                }
+                "error" => {
+                    error = event.content.unwrap_or_default();
+                    continue;
+                }
+                "tool_use" | "tool_result" => {}
+                _ => continue,
+            }
+            if let Some(channel) = &progress {
+                seq += 1;
+                let mut item = timeline_item(seq, event);
+                item.output_json = None;
+                item.output = item.output.map(|s| truncate_and_redact(&s, 4096));
+                let _ = channel.send(item);
+            }
+        }
+    }
+    (text.trim().to_owned(), error)
+}
+
+/// 用和聊天相同的运行时启动一次测试。工作目录里写报告，子进程继承网页通道端口，因此能调用 `multara web` / `multara device`。
+pub(crate) fn drive_agent(
+    app: &AppHandle,
+    prompt: &str,
+    cwd: &std::path::Path,
+    timeout: Duration,
+    preferred_agent_id: Option<&str>,
+    web_port: u16,
+    progress: Option<tauri::ipc::Channel<TimelineItem>>,
+) -> Result<String, String> {
+    let label = "测试";
+    let agents = {
+        let state = app.state::<AppState>();
+        let db = state.lock_db()?;
+        let mut statement = db
+            .prepare(
+                "SELECT id, runtime_id, instructions, model, name, system_key
+                 FROM agents ORDER BY id",
+            )
+            .map_err(|error| error.to_string())?;
+        let agents = statement
+            .query_map([], |row| {
+                Ok(QueuedRun {
+                    id: "test-drive".to_string(),
+                    session_id: "test-drive".to_string(),
+                    turn_id: None,
+                    agent_id: row.get(0)?,
+                    runtime_id: row.get(1)?,
+                    assignment: String::new(),
+                    instructions: row.get(2)?,
+                    model: row.get(3)?,
+                    user_message_id: None,
+                    agent_name: row.get(4)?,
+                    system_key: row.get(5)?,
+                    mode: RunMode::Auto,
+                })
+            })
+            .map_err(|error| error.to_string())?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|error| error.to_string())?;
+        agents
+    };
+    let preferred = preferred_agent_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    let mut selected = None;
+    if let Some(id) = preferred {
+        let mut agent = agents
+            .into_iter()
+            .find(|agent| agent.agent_id == id)
+            .ok_or_else(|| tr!("找不到指定的智能体：{id}", id = id))?;
+        agent.assignment = prompt.to_string();
+        let execution = execution_for(app, &agent, prompt)
+            .map_err(|_| tr!("指定的智能体暂时不可用：{id}", id = id))?;
+        selected = Some((agent, execution));
+    }
+    let (agent, (program, args, _)) =
+        selected.ok_or_else(|| tr!("没有可用的智能体运行时来生成{label}", label = label))?;
+    let provider = provider_for(app, &agent.runtime_id);
+    let final_args = apply_options(
+        replace_assignment(args, &prompt, &prompt),
+        &provider,
+        &agent.model,
+        &[],
+        None,
+    );
+    let prompt_via_stdin = runtime::prompt_via_stdin(&provider);
+    let mut path = std::env::var_os("PATH").unwrap_or_default();
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.to_path_buf()))
+    {
+        let mut combined = dir.into_os_string();
+        combined.push(if cfg!(windows) { ";" } else { ":" });
+        combined.push(&path);
+        path = combined;
+    }
+    let codex = agent.runtime_id == "codex";
+    let mut command = crate::process::command(program);
+    command
+        .args(if codex {
+            crate::codex_session::app_server_args()
+        } else {
+            final_args
+        })
+        .current_dir(cwd)
+        .env("CI", "1")
+        .env("PATH", path)
+        .env("MULTARA_WEB_PORT", web_port.to_string())
+        .stdin(if codex || prompt_via_stdin {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(|error| {
+        tr!(
+            "启动{label}智能体失败：{error}",
+            label = label,
+            error = error
+        )
+    })?;
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take();
+    let stderr_reader = thread::spawn(move || read_capped(stderr));
+    if codex {
+        use crate::codex_session::{Server, TurnEnd};
+        let mut server = Server::attach(stdout, child.stdin.take().unwrap());
+        let (tx, rx) = mpsc::channel();
+        let reader = thread::spawn(move || {
+            drive_output(
+                ChunkRead {
+                    rx,
+                    buf: Vec::new(),
+                    pos: 0,
+                },
+                "codex",
+                progress,
+            )
+        });
+        let deadline = Instant::now() + timeout;
+        let result = server
+            .handshake()
+            .and_then(|_| {
+                server.ensure_thread(None, &cwd.to_string_lossy(), &agent.model, agent.mode, &tx)
+            })
+            .and_then(
+                |_| match server.turn(prompt, &tx, Some(deadline), || false) {
+                    TurnEnd::Completed => Ok(()),
+                    TurnEnd::Failed(message) => Err(message),
+                    TurnEnd::TimedOut => Err("测试超时".into()),
+                    TurnEnd::Stopped => Err("测试已停止".into()),
+                },
+            );
+        drop(tx);
+        drop(server);
+        if child.try_wait().ok().flatten().is_none() {
+            kill_process(&mut child);
+        }
+        let _ = child.wait();
+        let (text, _) = reader.join().unwrap_or_default();
+        result.map_err(|e| format!("测试失败：{}", truncate_and_redact(&e, 1500)))?;
+        return Ok(text);
+    }
+    let runtime = provider.clone();
+    let stdout_reader = thread::spawn(move || drive_output(stdout, &runtime, progress));
+    let stdin_writer = prompt_via_stdin.then(|| {
+        let stdin = child.stdin.take();
+        let payload = runtime::stdin_prompt(&provider, prompt).unwrap_or_default();
+        thread::spawn(move || {
+            stdin
+                .ok_or_else(|| tr!("运行时标准输入不可用"))?
+                .write_all(&payload)
+                .map_err(|error| error.to_string())
+        })
+    });
+    let started = Instant::now();
+    let mut timed_out = false;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            break status;
+        }
+        if started.elapsed() > timeout {
+            kill_process(&mut child);
+            timed_out = true;
+            break child.wait().map_err(|error| error.to_string())?;
+        }
+        thread::sleep(GENERATE_POLL_INTERVAL);
+    };
+    let deadline = Instant::now() + READER_JOIN_TIMEOUT;
+    let drained = wait_until_finished(&stdout_reader, deadline)
+        && wait_until_finished(&stderr_reader, deadline);
+    kill_process_group(child.id());
+    if !drained {
+        crate::diag::write("DRIVE test readers stuck, process group killed");
+    }
+    let grace = Instant::now() + READER_KILL_GRACE;
+    let (message, error) = finish_reader(stdout_reader, grace);
+    let stderr = finish_reader(stderr_reader, grace);
+    if timed_out {
+        return Err(tr!("测试超时"));
+    }
+    let stdin_error = stdin_writer
+        .filter(|writer| writer.is_finished())
+        .and_then(|writer| writer.join().ok())
+        .and_then(Result::err);
+    if let Some(error) = stdin_error {
+        return Err(tr!(
+            "发送{label}提示失败：{error}",
+            label = label,
+            error = error
+        ));
+    }
+    if !status.success() {
+        let raw = [error.as_str(), stderr.as_str(), message.as_str()]
+            .into_iter()
+            .map(str::trim)
+            .find(|s| !s.is_empty() && !is_codex_cli_noise(s))
+            .unwrap_or_default();
+        let detail = if raw.is_empty() {
+            "进程已退出，但没有输出".to_string()
+        } else {
+            truncate_and_redact(raw, 1_000)
+        };
+        return Err(tr!("测试失败：{detail}", detail = detail));
+    }
+    Ok(message)
 }
 
 /// 读到 EOF，最多保留 `MAX_LINE_BYTES`，其余丢弃但继续排空管道；非法 UTF-8 按 lossy 转换。
@@ -3607,7 +3870,7 @@ fn read_error_stream<R: Read + Send + 'static>(
                     break;
                 }
             }
-            if line.trim().is_empty() {
+            if line.trim().is_empty() || is_codex_cli_noise(&line) {
                 continue;
             }
             let line = truncate_and_redact(&line, STDERR_LINE_CHARS);
@@ -5173,25 +5436,11 @@ fn apply_options(
             args.push(path.clone());
         }
     }
-    if model != "auto"
-        && matches!(
-            runtime_id,
-            "cursor"
-                | "claude"
-                | "codebuddy"
-                | "codex"
-                | "copilot"
-                | "opencode"
-                | "codearts"
-                | "deveco"
-                | "gemini"
-                | "qwen"
-                | "pi"
-                | "omp"
-        )
-    {
-        args.push("--model".into());
-        args.push(model.into());
+    if crate::runtime_models::supports_model(runtime_id) {
+        if let Some(model) = runtime::explicit_cli_model(model) {
+            args.push("--model".into());
+            args.push(model.into());
+        }
     }
     if matches!(runtime_id, "cursor" | "claude" | "codex") {
         for path in workspace_paths.iter().skip(1) {
@@ -5532,11 +5781,8 @@ struct PreparedGateway {
 fn prepare_gateway(launch: &CustomLaunch, selected_model: &str) -> Result<PreparedGateway, String> {
     use crate::gateway_proxy::{ApiFormat, GatewayProxy, GatewayProxyConfig};
 
-    let model = if selected_model.trim().is_empty() || selected_model == "auto" {
-        launch.models.first().map(String::as_str).unwrap_or("")
-    } else {
-        selected_model.trim()
-    };
+    let model = runtime::explicit_cli_model(selected_model)
+        .unwrap_or_else(|| launch.models.first().map(String::as_str).unwrap_or(""));
     if model.is_empty() {
         return Err(tr!("自定义 API 中转站需要配置默认模型"));
     }
@@ -6287,8 +6533,13 @@ fn normalize_codex(value: &Value) -> Vec<NormalizedEvent> {
         return normalize_generic(value);
     }
     let item = value.get("item").unwrap_or(value);
-    match item.get("type").and_then(Value::as_str).unwrap_or_default() {
-        "agent_message" => text_at(item, &["/text", "/content"])
+    let item_kind = item
+        .get("type")
+        .or_else(|| item.get("item_type"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    match item_kind {
+        "agent_message" | "assistant_message" => text_at(item, &["/text", "/content"])
             .map(|text| {
                 let event = normalized("text", Some(text));
                 if event_type == "item.completed" {
@@ -6310,9 +6561,21 @@ fn normalize_codex(value: &Value) -> Vec<NormalizedEvent> {
             } else {
                 tool_use_event(item)
             };
+            // 命令在 item.command 上。通用解析会把它当成工具名，折叠里就认不出这是一条 shell。
+            if item_kind == "command_execution" {
+                if let Some(command) = item
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|command| !command.is_empty())
+                {
+                    event.tool = Some("bash".to_string());
+                    event.input = Some(serde_json::json!({ "command": command }));
+                }
+            }
             // codex 的 MCP 调用把 server 和 tool 分开放；通用解析只留了 tool，
             // 这里统一成 claude 的 mcp__<server>__<tool>，MCP Apps 才能找到是哪个 server（R27）
-            if item.get("type").and_then(Value::as_str) == Some("mcp_tool_call") {
+            if item_kind == "mcp_tool_call" {
                 if let (Some(server), Some(tool)) = (
                     item.get("server").and_then(Value::as_str),
                     item.get("tool").and_then(Value::as_str),
@@ -7094,6 +7357,43 @@ mod tests {
     };
     use rusqlite::params;
     use serde_json::{json, Value};
+
+    #[test]
+    fn testing_output_ignores_stdin_notice_and_uses_final_message() {
+        let stream = concat!(
+            "Reading additional input from stdin...\n",
+            r#"{"type":"item.updated","item":{"type":"agent_message","text":"hel"}}"#,
+            "\n",
+            r#"{"type":"item.completed","item":{"type":"agent_message","text":"hello"}}"#,
+        );
+        let (reply, error) = super::drive_output(stream.as_bytes(), "codex", None);
+        assert_eq!(reply, "hello");
+        assert!(error.is_empty());
+    }
+
+    #[test]
+    fn cli_model_selection_skips_placeholders_and_preserves_explicit_ids() {
+        for provider in [
+            "cursor",
+            "claude",
+            "codebuddy",
+            "codex",
+            "copilot",
+            "opencode",
+            "codearts",
+            "deveco",
+            "gemini",
+            "qwen",
+            "pi",
+            "omp",
+        ] {
+            let args = |model| super::apply_options(vec![], provider, model, &[], None);
+            for model in ["auto", "", "  ", " auto "] {
+                assert!(args(model).is_empty(), "{provider} {model:?}");
+            }
+            assert_eq!(args(" my-model "), ["--model", "my-model"], "{provider}");
+        }
+    }
 
     #[test]
     fn warm_pool_keeps_stdin_open_after_a_successful_result() {
@@ -8016,6 +8316,30 @@ mod tests {
             normalize_runtime_line("codex", "Reading additional input from stdin...", false,)
                 .is_empty()
         );
+        let command = normalize_runtime_line(
+            "codex",
+            r#"{"type":"item.started","item":{"id":"item_3","item_type":"command_execution","command":"bash -lc ls","aggregated_output":"","status":"in_progress"}}"#,
+            false,
+        );
+        assert_eq!(command[0].event_type, "tool_use");
+        assert_eq!(command[0].tool.as_deref(), Some("bash"));
+        assert_eq!(command[0].input.as_ref().unwrap()["command"], "bash -lc ls");
+        let finished = normalize_runtime_line(
+            "codex",
+            r#"{"type":"item.completed","item":{"id":"item_3","item_type":"command_execution","command":"bash -lc ls","aggregated_output":"src\n","exit_code":0,"status":"completed"}}"#,
+            false,
+        );
+        assert_eq!(finished[0].event_type, "tool_result");
+        assert_eq!(finished[0].call_id.as_deref(), Some("item_3"));
+        assert_eq!(
+            finished[0].input.as_ref().unwrap()["command"],
+            "bash -lc ls"
+        );
+        assert!(finished[0]
+            .output
+            .as_deref()
+            .unwrap_or_default()
+            .contains("src"));
         let qwen = normalize_runtime_line(
             "qwen",
             r#"{"type":"tool_result","call_id":"q1","output":"saved"}"#,

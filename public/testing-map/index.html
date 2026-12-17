@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App map</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <button id="back" class="ghost">Back</button><div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <div class="brand-text">
+      <strong id="app-name">App map</strong>
+      <span class="run" id="run-name"></span>
+    </div>
+  </div>
+  <button id="help" class="ghost" aria-haspopup="dialog">How to read this map</button>
+  <button id="details" class="ghost">Run details</button>
+  <div class="actions">
+    <button id="undo" class="icon">↶</button>
+    <button id="redo" class="icon">↷</button>
+    <span class="status" id="status" aria-live="polite"></span>
+    <button id="save" class="primary">Save</button>
+  </div>
+</header>
+
+<section class="map" id="map">
+  <div class="map-canvas" id="map-canvas">
+    <div class="map-world" id="map-world"></div>
+    <div class="map-tools">
+      <div class="testers" id="map-testers" role="group"></div>
+      <div class="tool-row">
+        <label class="select">Heat map
+          <select id="map-heat">
+            <option value="taps">Real taps</option>
+            <option value="both">Taps and estimate</option>
+            <option value="estimated">Estimate only</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
+        <label class="select">Device <select id="map-device"></select></label>
+        <button id="map-fit">Fit</button>
+        <button id="map-zoom-in" class="icon">+</button>
+        <button id="map-zoom-out" class="icon">−</button>
+      </div>
+    </div>
+    <div class="map-legend">
+      <span><i class="lg-lane"></i>A tester's path</span>
+      <span><i class="lg-dash"></i>Only the robot went there</span>
+      <span><i class="lg-card"></i>No tester reached it</span>
+      <span><i class="lg-heat"></i>Where fingers land</span>
+    </div>
+  </div>
+  <aside class="panel map-side" id="map-side"></aside>
+</section>
+
+<div class="help" id="help-box" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+  <div class="help-card">
+    <h2 id="help-title">How to read this map</h2>
+    <ol><li>Select a screen to view screenshots, findings, comments and checks.</li><li>Drag to pan. Use the wheel to zoom or Fit to see the whole map.</li><li>Select a tester to highlight their path from launch.</li><li>Dashed lines show robot paths. Heat maps use recorded taps or estimates.</li></ol><button class="primary" id="help-close">Got it</button>
+  </div>
+</div>
+
+<div class="empty-state" id="loading">…</div>
+<script src="app.js"></script>
+</body>
+</html>

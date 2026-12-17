@@ -139,6 +139,7 @@ const catalog: MessageCatalog = {
   "nav.projects": "需求",
   "nav.inbox": "收件箱",
   "nav.tasks": "任务",
+  "nav.testing": "测试",
   "nav.automation": "自动化",
   "nav.channels": "集成",
   "nav.agents": "智能体",

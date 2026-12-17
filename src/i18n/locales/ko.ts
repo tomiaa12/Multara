@@ -139,6 +139,7 @@ const catalog: MessageCatalog = {
   "nav.projects": "요구사항",
   "nav.inbox": "받은편지함",
   "nav.tasks": "작업",
+  "nav.testing": "테스트",
   "nav.automation": "자동화",
   "nav.agents": "에이전트",
   "nav.squads": "스쿼드",

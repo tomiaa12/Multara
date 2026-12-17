@@ -43,6 +43,7 @@ export const router = createRouter({
       component: () => import("./views/workflows/WorkflowRunView.vue"),
       meta: { titleKey: "route.workflowRun", parent: "/workflows" },
     },
+    { path: "/testing", component: () => import("./views/testing/TestingView.vue"), meta: { titleKey: "nav.testing" } },
     { path: "/automation", component: () => import("./views/AutomationView.vue"), meta: { titleKey: "nav.automation" } },
     { path: "/channels", component: () => import("./views/ChannelsView.vue"), meta: { titleKey: "nav.channels" } },
     { path: "/remote", component: () => import("./views/remote/RemoteView.vue"), meta: { titleKey: "nav.remote" } },

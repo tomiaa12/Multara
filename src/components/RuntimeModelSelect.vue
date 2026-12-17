@@ -23,13 +23,18 @@ const model = defineModel<string>({ required: true });
 
 const info = ref<RuntimeModels | null>(null);
 const loading = ref(false);
+const editing = ref(false);
 let requestId = 0;
 
 async function load(refresh = false) {
   const runtimeId = props.runtimeId;
   const current = ++requestId;
-  if (!runtimeId) {
+  if (!refresh) {
     info.value = null;
+    editing.value = false;
+  }
+  if (!runtimeId) {
+    loading.value = false;
     return;
   }
   loading.value = true;
@@ -63,7 +68,8 @@ const options = computed<SelectOption[]>(() => {
   return list;
 });
 
-const useSelect = computed(() => Boolean(info.value?.supported && info.value.models.length));
+// 列表异步返回时，不打断正在输入模型名的用户。
+const useSelect = computed(() => Boolean(!editing.value && info.value?.supported && info.value.models.length));
 const selectValue = computed({
   get: () => model.value || "auto",
   set: (value: string | null) => { model.value = value || "auto"; },
@@ -74,7 +80,7 @@ const selectValue = computed({
   <div class="runtime-model-select" :class="{ 'is-compact': compact }">
     <div class="runtime-model-control">
       <UiButton
-        v-if="!compact && (info?.source === 'cli' || info?.error)"
+        v-if="!compact && (loading || info?.source === 'cli' || info?.error)"
         variant="ghost"
         size="icon"
         type="button"
@@ -97,8 +103,11 @@ const selectValue = computed({
       />
       <UiInput
         v-else
+        :key="runtimeId"
         v-model="model"
-        :disabled="info?.supported === false"
+        :disabled="!runtimeId || info?.supported === false"
+        @focus="editing = true"
+        @blur="editing = false"
         :placeholder="loading ? t('runtimeModel.loadingList') : 'auto'"
       />
     </div>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { invoke as invokeTesting, inTauri as testingDesktop } from "../../services/dev-backend";
 import { t } from "../../i18n";
 import { dismissToast, showToast } from "../ui/toast";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -56,6 +57,21 @@ const hostTarget = ref("");
 const devices = ref<HostDevice[]>([]);
 const notes = ref<string[]>([]);
 const selectedId = ref("");
+const testBusy = ref(false);
+watch(() => props.active && props.mode === "screen" && selectedId.value, (id, _, cleanup) => {
+  testBusy.value = false;
+  if (!id || !testingDesktop()) return;
+  let disposed = false;
+  const check = async () => {
+    const busy = await invokeTesting<boolean>("test_busy", { id }).catch(() => false);
+    if (disposed) return;
+    if (busy && !testBusy.value) releaseGesture();
+    testBusy.value = busy;
+  };
+  void check();
+  const timer = setInterval(check, 800);
+  cleanup(() => { disposed = true; clearInterval(timer); });
+});
 const streamUrl = ref("");
 const size = ref({ width: 0, height: 0 });
 const status = ref("");
@@ -1077,7 +1093,8 @@ onBeforeUnmount(() => {
       </div>
     </div>
   </div>
-  <div v-else class="device-panel is-screen" :class="{ 'has-tools': toolsOpen, 'is-float': placed === 'float', 'is-compact': !showRail }">
+  <div v-else class="device-panel is-screen" :inert="testBusy" :class="{ 'has-tools': toolsOpen, 'is-float': placed === 'float', 'is-compact': !showRail }">
+    <span v-if="testBusy" class="test-readonly">{{t("nav.testing")}} · {{t("device.running")}}</span>
     <section class="device-stage">
       <div ref="screenHost" class="device-screen">
         <canvas

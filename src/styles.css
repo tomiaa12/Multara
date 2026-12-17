@@ -727,6 +727,7 @@
 }
 /* 悬停任意聊天标签就显示关闭按钮，不必先切过去；键盘聚焦时同样可关 */
 .chat-session-tab:hover .tab-close,
+.app-shell.is-windows .floating-chat .chat-session-tab.active .tab-close,
 .chat-session-tab:focus-visible .tab-close,
 .editor-tab:hover .tab-close,
 .editor-tab.active .tab-close,
@@ -3106,6 +3107,10 @@ textarea:not(.inputarea):not(.ui-textarea):not(.ds-input) {
   background: var(--color-primary);
   box-shadow: var(--shadow-md);
   color: var(--color-on-primary);
+}
+/* WebView2 的原生标题栏拖动区域会穿透覆盖层，显式让浮窗和遮罩接收鼠标事件。 */
+.app-shell.is-windows:has(.floating-chat-backdrop.open) :is(.titlebar, .titlebar-brand) {
+  -webkit-app-region: no-drag;
 }
 .floating-chat-backdrop {
   position: fixed;

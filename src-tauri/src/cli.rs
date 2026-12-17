@@ -36,6 +36,7 @@ multara — Multara 内置 CLI
   session      history|reply|resume
   terminal     list|read|open|run|write|focus
   device       list|boot|tap|text|home
+  web          snapshot|screen|click|fill|tap|type|enter|scroll|back
   ext          list|get|install|dev|scaffold|export
   workflow     list|get|draft|create|rename|delete|enable|disable|publish|duplicate|node|edge|input|runs|run
   node         status|next|fail
@@ -84,6 +85,7 @@ pub fn should_run_as_cli(args: &[String]) -> bool {
             | "session"
             | "terminal"
             | "device"
+            | "web"
             | "ext"
             | "surface"
             | "canvas"
@@ -109,6 +111,18 @@ pub fn run_args(
     {
         let _ = writeln!(stderr, "{}", help());
         return Ok(());
+    }
+    if args.first().map(String::as_str) == Some("web") {
+        return match crate::testing::web_cli(args) {
+            Ok(text) => {
+                let _ = writeln!(stdout, "{text}");
+                Ok(())
+            }
+            Err(error) => {
+                let _ = writeln!(stderr, "{error}");
+                Err(1)
+            }
+        };
     }
     let mut db = match open_db() {
         Ok(db) => db,

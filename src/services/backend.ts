@@ -806,10 +806,8 @@ export async function listRuntimeModels(runtimeId: string, refresh = false): Pro
         ],
       };
     }
-    if (runtimeId === "claude") {
-      return { supported: true, source: "preset", models: [{ id: "sonnet", label: "Sonnet（最新）" }, { id: "opus", label: "Opus（最新）" }] };
-    }
-    return { supported: runtimeId === "codex", source: "manual", models: [] };
+    const supported = ["claude", "codebuddy", "codex", "copilot", "opencode", "codearts", "deveco", "gemini", "qwen", "pi", "omp"].includes(runtimeId);
+    return { supported, source: "manual", models: [] };
   }
   return invoke<RuntimeModels>("list_runtime_models", { runtimeId, refresh });
 }

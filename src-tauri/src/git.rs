@@ -1589,7 +1589,7 @@ fn spawn_reader(
     receiver
 }
 
-fn kill_process_tree(pid: u32) {
+pub(crate) fn kill_process_tree(pid: u32) {
     #[cfg(unix)]
     let _ = crate::process::command("kill")
         .args(["-KILL", &format!("-{pid}")])

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{ChildStderr, Command, Stdio};
+use std::process::{ChildStderr, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -256,19 +256,37 @@ fn android_toolchain_note() -> String {
     }
 }
 
-fn sdk_roots() -> Vec<PathBuf> {
+pub(crate) fn sdk_roots() -> Vec<PathBuf> {
+    sdk_root_candidates(|key| std::env::var_os(key))
+        .into_iter().filter(|root| root.is_dir()).collect()
+}
+
+fn sdk_root_candidates(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     for key in ["ANDROID_SDK_ROOT", "ANDROID_HOME"] {
-        if let Some(value) = std::env::var_os(key) {
+        if let Some(value) = env(key).filter(|value| !value.is_empty()) {
             roots.push(PathBuf::from(value));
         }
     }
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+    if let Some(local) = env("LOCALAPPDATA").filter(|value| !value.is_empty()) {
+        roots.push(PathBuf::from(local).join("Android/Sdk"));
+    }
+    if let Some(profile) = env("USERPROFILE").filter(|value| !value.is_empty()) {
+        roots.push(PathBuf::from(profile).join("AppData/Local/Android/Sdk"));
+    }
+    if let Some(home) = env("HOME").or_else(|| env("USERPROFILE")) {
         let home = PathBuf::from(home);
         roots.push(home.join("Library/Android/sdk"));
         roots.push(home.join("Android/Sdk"));
     }
-    roots.into_iter().filter(|root| root.is_dir()).collect()
+    // ANDROID_SDK_HOME normally points to the Android user-data parent.
+    // Accept a legacy SDK-valued setting only when it contains SDK tools.
+    if let Some(legacy) = env("ANDROID_SDK_HOME").map(PathBuf::from) {
+        if legacy.join("platform-tools").is_dir() { roots.push(legacy); }
+    }
+    let mut unique = Vec::new();
+    for root in roots { if !unique.contains(&root) { unique.push(root); } }
+    unique
 }
 
 fn local_android_notes(devices: &[DeviceInfo]) -> Vec<String> {
@@ -322,7 +340,7 @@ fn ffmpeg_ready() -> bool {
 }
 
 fn ffmpeg_has_libx264(bin: &Path) -> bool {
-    let Ok(output) = Command::new(bin)
+    let Ok(output) = crate::process::command(bin)
         .args(["-hide_banner", "-encoders"])
         .output()
     else {
@@ -426,7 +444,7 @@ fn launch_avd(name: &str) -> Result<(), String> {
         return ssh_script(&script).map(|_| ());
     }
     let emulator = resolve_emulator().ok_or_else(|| "device.noEmulator".to_string())?;
-    let mut command = Command::new(&emulator);
+    let mut command = crate::process::command(&emulator);
     command
         .args(["-avd", name])
         .stdin(Stdio::null())
@@ -632,7 +650,7 @@ fn adb_bytes(args: &[&str]) -> Result<Vec<u8>, String> {
             .map_err(|error| error.to_string());
     }
     let bin = resolve_adb().ok_or_else(|| "device.noAdb".to_string())?;
-    let output = Command::new(bin)
+    let output = crate::process::command(bin)
         .args(full)
         .output()
         .map_err(|error| error.to_string())?;
@@ -647,7 +665,7 @@ fn command_stdout(bin: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 fn command_stdout_timeout(bin: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
-    let mut child = Command::new(bin)
+    let mut child = crate::process::command(bin)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -918,7 +936,7 @@ fn ssh_script_to(target: &str, script: &str) -> Result<String, String> {
     let wrapped = format!(
         r#"export PATH="$HOME/Library/Android/sdk/platform-tools:$HOME/Library/Android/sdk/emulator:$HOME/Android/Sdk/platform-tools:$HOME/Android/Sdk/emulator:/opt/homebrew/bin:/usr/local/bin:$PATH"; {script}"#
     );
-    let output = Command::new("ssh")
+    let output = crate::process::command("ssh")
         .args([
             "-T",
             "-o",
@@ -1031,7 +1049,7 @@ fn simulator_was_used(udid: &str) -> bool {
 
 fn plutil_has_date(plist: &Path) -> bool {
     ["lastBootedAt", "lastUsedAt"].into_iter().any(|key| {
-        Command::new("plutil")
+        crate::process::command("plutil")
             .args(["-extract", key, "raw", "-o", "-"])
             .arg(plist)
             .output()
@@ -1211,19 +1229,7 @@ fn sdk_tool(relative: &str) -> Option<PathBuf> {
     } else {
         relative.to_string()
     };
-    let mut roots = Vec::new();
-    if let Some(home) = std::env::var_os("ANDROID_HOME") {
-        roots.push(PathBuf::from(home));
-    }
-    if let Some(home) = std::env::var_os("ANDROID_SDK_ROOT") {
-        roots.push(PathBuf::from(home));
-    }
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        let home = PathBuf::from(home);
-        roots.push(home.join("Library/Android/sdk"));
-        roots.push(home.join("Android/Sdk"));
-    }
-    roots
+    sdk_roots()
         .into_iter()
         .find_map(|root| existing(root.join(relative.as_str())))
 }
@@ -1278,9 +1284,16 @@ pub fn cli(args: &[String]) -> Result<String, String> {
         "fill" => {
             let id = id.ok_or_else(|| "multara device fill <id> \"@eN\" <text> [--settle]".to_string())?;
             let refer = unquote(args.get(3).map(String::as_str).unwrap_or(""));
-            tap_ref(id, &refer)?;
+            if saved_ref(id, &refer)?["kind"] != "field" {
+                return Err("Not an input field. Inspect snapshot or tap the field then use type.".into());
+            }
             let text = args[4..].iter().filter(|arg| arg.as_str() != "--settle").cloned().collect::<Vec<_>>().join(" ");
             let text = unquote(&text);
+            if text.is_empty() {
+                return Err("Missing input text".into());
+            }
+            tap_ref(id, &refer)?;
+            std::thread::sleep(Duration::from_millis(300));
             input(id, "text", None, None, None, None, Some(&text))?;
             settle(&args[3..]);
             Ok(format!("filled: {refer}"))
@@ -1531,23 +1544,20 @@ fn live_ref_point(id: &str, refer: &str) -> Result<(u32, u32), String> {
                 node_id.is_empty() && element_kind(line) == kind && quoted_label(line) == label
             })
             .collect();
-        if let Some(line) = matches.first() {
-            if let Some(point) = centre_of(line) {
-                return Ok(point);
+        let original = (saved["x"].as_u64().unwrap_or_default() as u32,
+            saved["y"].as_u64().unwrap_or_default() as u32);
+        let mut points = matches.iter().filter_map(|line| centre_of(line));
+        if let Some(first) = points.next() {
+            if points.next().is_none() {
+                return Ok(first);
+            }
+            if matches.iter().filter(|line| centre_of(line) == Some(original)).count() == 1 {
+                return Ok(original);
             }
         }
+        return Err(format!("Stale or ambiguous {refer}; run snapshot -i again"));
     }
-    let x = saved
-        .get("x")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| format!("unknown element {refer}; run snapshot -i again"))?
-        as u32;
-    let y = saved
-        .get("y")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| format!("unknown element {refer}; run snapshot -i again"))?
-        as u32;
-    Ok((x, y))
+    Err(format!("Cannot verify {refer}; run snapshot -i again"))
 }
 
 fn saved_ref(id: &str, refer: &str) -> Result<Value, String> {
@@ -1722,6 +1732,7 @@ fn record_state_path(id: &str) -> Option<PathBuf> {
 }
 
 fn record_start(id: &str, file: &str) -> Result<String, String> {
+    let recording = uuid::Uuid::new_v4().to_string();
     let (host, _) = unprefix(id)?;
     if host.is_some() {
         return Err("record works on this machine; a remote host is not recorded".into());
@@ -1735,7 +1746,7 @@ fn record_start(id: &str, file: &str) -> Result<String, String> {
     }
     let mut command = if kind == "ios" {
         let bin = resolve_xcrun().ok_or_else(|| "device.noXcode".to_string())?;
-        let mut command = Command::new(bin);
+        let mut command = crate::process::command(bin);
         command.args([
             "simctl",
             "io",
@@ -1748,13 +1759,13 @@ fn record_start(id: &str, file: &str) -> Result<String, String> {
         command
     } else {
         let bin = resolve_adb().ok_or_else(|| "device.noAdb".to_string())?;
-        let mut command = Command::new(bin);
+        let mut command = crate::process::command(bin);
         command.args([
             "-s",
             &value,
             "shell",
             "screenrecord",
-            "/sdcard/multara-rec.mp4",
+            &format!("/sdcard/multara-{recording}.mp4"),
         ]);
         command
     };
@@ -1765,13 +1776,16 @@ fn record_start(id: &str, file: &str) -> Result<String, String> {
         .spawn()
         .map_err(|error| error.to_string())?;
     let state =
-        serde_json::json!({ "pid": child.id(), "path": path, "kind": kind, "serial": value });
+        serde_json::json!({ "pid": child.id(), "path": path, "kind": kind, "serial": value, "recording": recording });
     let state_path = record_state_path(id).ok_or_else(|| "device.unknown".to_string())?;
     if let Some(parent) = state_path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     fs::write(&state_path, state.to_string()).map_err(|error| error.to_string())?;
-    std::mem::forget(child);
+    std::thread::spawn(move || {
+        let mut child = child;
+        let _ = child.wait();
+    });
     Ok(format!("recording: {}", path.display()))
 }
 
@@ -1783,10 +1797,10 @@ fn record_stop(id: &str) -> Result<String, String> {
         .get("pid")
         .and_then(Value::as_u64)
         .ok_or_else(|| "record start first".to_string())?;
-    let _ = Command::new("kill")
-        .args(["-INT", &pid.to_string()])
-        .status();
-    std::thread::sleep(Duration::from_millis(400));
+    if state["kind"] == "ios" {
+        let _ = crate::process::command("kill").args(["-INT", &pid.to_string()]).status();
+        std::thread::sleep(Duration::from_millis(650));
+    }
     let path = state
         .get("path")
         .and_then(Value::as_str)
@@ -1794,14 +1808,36 @@ fn record_stop(id: &str) -> Result<String, String> {
         .to_string();
     if state.get("kind").and_then(Value::as_str) != Some("ios") {
         let serial = state.get("serial").and_then(Value::as_str).unwrap_or("");
-        adb(&[serial, "pull", "/sdcard/multara-rec.mp4", &path])?;
-        let _ = adb(&[serial, "shell", "rm", "-f", "/sdcard/multara-rec.mp4"]);
+        let recording = uuid::Uuid::parse_str(state["recording"].as_str().unwrap_or_default())
+            .map_err(|e| e.to_string())?;
+        let remote = format!("/sdcard/multara-{recording}.mp4");
+        // Match only this session's output file, even if another recorder is active.
+        let script = format!(r#"for p in $(pidof screenrecord); do
+          case "$(cat /proc/$p/cmdline 2>/dev/null | tr '\000' ' ')" in
+            *' {remote} '*) kill -2 "$p" || exit 1
+              for i in 1 2 3 4 5 6 7 8 9 10; do
+                [ ! -e /proc/$p ] && exit 0
+                sleep 0.3
+              done
+              exit 1 ;;
+          esac
+        done
+        test -s {remote}"#);
+        adb(&[serial, "shell", &script])?;
+        adb(&[serial, "pull", &remote, &path])?;
+        if fs::metadata(&path).map_or(true, |m| m.len() == 0) {
+            return Err("录屏文件为空".into());
+        }
+        let _ = adb(&[serial, "shell", "rm", "-f", &remote]);
+    }
+    if fs::metadata(&path).map_or(true, |m| m.len() == 0) {
+        return Err("录屏文件不可用".into());
     }
     let _ = fs::remove_file(&state_path);
     Ok(format!("recorded: {path}"))
 }
 
-fn device_kind(id: &str) -> Result<(String, String), String> {
+pub(crate) fn device_kind(id: &str) -> Result<(String, String), String> {
     let (host, id) = unprefix(id)?;
     with_host(host, || {
         let (kind, value) = split_id(&id)?;
@@ -1815,7 +1851,8 @@ fn device_kind(id: &str) -> Result<(String, String), String> {
 fn device_point_size(id: &str) -> Result<(u32, u32), String> {
     let (kind, value) = device_kind(id)?;
     if kind == "ios" {
-        return Ok((390, 844));
+        return Ok(ios_elements(&value).ok().and_then(|(_, size)| size)
+            .filter(|&(w, h)| w > 0 && h > 0).unwrap_or((390, 844)));
     }
     let text = adb(&[&value, "shell", "wm", "size"])?;
     parse_wm_size(&text).ok_or_else(|| "device.unknown".into())
@@ -1834,6 +1871,8 @@ fn element_report(id: &str, image_w: u32, image_h: u32) -> Result<(Vec<String>, 
     if kind == "ios" {
         let (lines, points) = ios_elements(&value)?;
         let note = match points {
+            Some((w, h)) if image_w == u32::MAX => format!("tap space {w}x{h} points"),
+            None if image_w == u32::MAX => "tap coordinates are points".into(),
             Some((w, h)) if w > 0 && image_w > w => format!(
                 "image {image_w}x{image_h} px, tap space {w}x{h} points; divide a position read on the image by {}",
                 image_w / w
@@ -1871,11 +1910,17 @@ fn android_elements(xml: &str, width: u32, height: u32) -> Vec<String> {
         if cx > width || cy > height {
             continue;
         }
-        let text = xml_attr(node, "text").unwrap_or_default();
+        let text = if xml_attr(node, "password").as_deref() == Some("true") {
+            String::new()
+        } else {
+            xml_attr(node, "text").unwrap_or_default()
+        };
         let desc = xml_attr(node, "content-desc").unwrap_or_default();
         let class_name = xml_attr(node, "class").unwrap_or_default();
         let edit = class_name.ends_with("EditText");
-        if text.is_empty() && desc.is_empty() && !edit {
+        let clickable = xml_attr(node, "clickable").as_deref() == Some("true")
+            || xml_attr(node, "checkable").as_deref() == Some("true");
+        if text.is_empty() && desc.is_empty() && !edit && !clickable {
             continue;
         }
         if x2.saturating_sub(x1) + 8 >= width && y2.saturating_sub(y1) + 8 >= height {
@@ -1883,12 +1928,14 @@ fn android_elements(xml: &str, width: u32, height: u32) -> Vec<String> {
         }
         let kind = if edit {
             "field"
-        } else if xml_attr(node, "clickable").as_deref() == Some("true") {
+        } else if clickable {
             "button"
         } else {
             "text"
         };
-        let label = if text.is_empty() { desc } else { text };
+        let label = if text.is_empty() && desc.is_empty() {
+            xml_attr(node, "hint").unwrap_or_default()
+        } else if text.is_empty() { desc } else { text };
         let label: String = label.chars().take(70).collect();
         let node_id = xml_attr(node, "resource-id").unwrap_or_default();
         let id_suffix = if node_id.is_empty() {
@@ -1979,16 +2026,19 @@ fn walk_ios_tree(node: &Value, lines: &mut Vec<String>, points: &mut Option<(u32
         let y = json_u32(frame.get("y"));
         let width = json_u32(frame.get("width"));
         let height = json_u32(frame.get("height"));
-        let field = kind.contains("Field") || kind.contains("TextArea");
+        let role = kind.to_ascii_lowercase().replace(' ', "");
+        let field = role.contains("textfield") || role.contains("textarea")
+            || role.contains("textview") || role.contains("searchfield") || role == "field";
+        let button = role.ends_with("button") || role.ends_with("switch") || role.ends_with("checkbox");
         if width > 0
             && height > 0
-            && (!label.is_empty() || !value.is_empty() || field || kind == "Button")
+            && (!label.is_empty() || !value.is_empty() || field || button)
         {
-            let shown = if label.is_empty() { value } else { label };
+            let shown = if label.is_empty() && !role.contains("secure") { value } else { label };
             let shown: String = shown.chars().take(70).collect();
             let name = if field {
                 "field"
-            } else if kind == "Button" {
+            } else if button {
                 "button"
             } else {
                 "text"
@@ -2061,7 +2111,7 @@ pub async fn list_host_devices() -> DeviceList {
 
 #[tauri::command]
 pub async fn device_power(id: String, on: bool) -> Result<(), String> {
-    off_main(move || set_power(&id, on)).await?
+    off_main(move || {let _guard=crate::testing::manual(&id)?; set_power(&id, on)}).await?
 }
 
 #[tauri::command]
@@ -2103,6 +2153,7 @@ pub fn device_input(
     y2: Option<u32>,
     text: Option<String>,
 ) -> Result<(), String> {
+    let _guard=crate::testing::manual(&id)?;
     input(&id, &action, x, y, x2, y2, text.as_deref())
 }
 
@@ -2435,6 +2486,7 @@ pub async fn device_action(
     longitude: Option<f64>,
 ) -> Result<(), String> {
     off_main(move || {
+        let _guard=crate::testing::manual(&id)?;
         apply_action(
             &id,
             &action,
@@ -2451,11 +2503,47 @@ pub async fn device_action(
 
 #[tauri::command]
 pub async fn device_ui(id: String, action: String, value: String) -> Result<(), String> {
-    off_main(move || set_ui(&id, &action, &value)).await?
+    off_main(move || {let _guard=crate::testing::manual(&id)?; set_ui(&id, &action, &value)}).await?
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sdk_candidates_include_windows_defaults_after_explicit_roots() {
+        let roots = super::sdk_root_candidates(|key| match key {
+            "ANDROID_HOME" => Some("explicit-sdk".into()),
+            "LOCALAPPDATA" => Some("local-app-data".into()),
+            "USERPROFILE" => Some("windows-profile".into()),
+            "HOME" => Some("shell-home".into()),
+            _ => None,
+        });
+        assert_eq!(roots[0], std::path::PathBuf::from("explicit-sdk"));
+        assert_eq!(roots[1], std::path::PathBuf::from("local-app-data").join("Android/Sdk"));
+        assert!(roots.contains(&std::path::PathBuf::from("windows-profile").join("AppData/Local/Android/Sdk")));
+    }
+
+    #[test]
+    fn installed_sdk_can_list_existing_local_avds() {
+        // Integration check only when this machine has the SDK installed.
+        let Some(bin) = super::resolve_emulator() else { return; };
+        if std::env::var_os("MULTARA_TEST_LOCAL_AVDS").is_none() { return; }
+        let list = super::command_stdout(&bin, &["-list-avds"]).expect("list local AVDs");
+        assert!(!super::parse_avds(&list).is_empty(), "expected a configured local AVD");
+        assert!(super::resolve_adb().is_some());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn device_probe_has_no_console_window() {
+        let shell = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        let probe = r#"Add-Type -Name ConsoleProbe -Namespace Multara -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();' -ErrorAction Stop
+[Multara.ConsoleProbe]::GetConsoleWindow().ToInt64()"#;
+        let output = super::command_stdout(&shell, &["-NoProfile", "-NonInteractive", "-Command", probe])
+            .expect("run console probe through device discovery");
+        assert_eq!(output.trim(), "0", "device probe has a console window");
+    }
+
     use super::{
         android_elements, avdmanager_failure_note, element_node_id, emulator_failure,
         encode_adb_text, parse_adb, parse_avds, parse_simctl, png_size, simulator_plist_used,
@@ -2571,6 +2659,14 @@ FATAL        | Your device does not have enough disk space to run avd: `Pixel_9a
         let xml = r#"<hierarchy><node text="" content-desc="" class="android.widget.FrameLayout" bounds="[0,0][100,200]" clickable="false"><node text="Save" content-desc="" class="android.widget.Button" clickable="true" bounds="[10,20][90,60]" /></node></hierarchy>"#;
         let lines = android_elements(xml, 100, 200);
         assert_eq!(lines, vec!["- button \"Save\" centre=(50,40)".to_string()]);
+    }
+
+    #[test]
+    fn login_controls_include_anonymous_toggles_and_hide_passwords() {
+        let xml = r#"<hierarchy><node checkable="true" bounds="[10,20][30,40]"/><node class="android.widget.EditText" text="secret" password="true" hint="PIN" bounds="[0,50][80,80]"/></hierarchy>"#;
+        assert_eq!(android_elements(xml, 100, 200), vec![
+            "- button \"\" centre=(20,30)", "- field \"PIN\" centre=(40,65)"
+        ]);
     }
 
     #[test]

@@ -26,6 +26,7 @@ import {
   FolderKanban,
   Inbox,
   ListTodo,
+  FlaskConical,
   MessagesSquare,
   MonitorSmartphone,
   Network,
@@ -471,6 +472,7 @@ const primary = computed(() => [
   ...(import.meta.env.DEV
     ? [{ to: "/workflows", label: t("nav.workflows"), icon: GitBranch }]
     : []),
+  { to: "/testing", label: t("nav.testing"), icon: FlaskConical },
   { to: "/automation", label: t("nav.automation"), icon: Workflow },
   { to: "/agents", label: t("nav.agents"), icon: Bot },
   { to: "/squads", label: t("nav.squads"), icon: Users },

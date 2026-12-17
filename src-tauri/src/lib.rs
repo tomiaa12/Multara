@@ -21,6 +21,7 @@ pub mod cursor_mcp_state;
 pub mod database;
 pub mod device;
 pub mod device_hub;
+mod testing;
 pub mod diag;
 pub mod diff_state_db;
 pub mod executor;
@@ -132,10 +133,7 @@ use commands::{
     update_task, update_task_meta, update_task_status, upsert_inbox_item,
     workspace_directory_sizes, write_agent_memory, write_skill_file, write_workspace_file,
 };
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::time::Duration;
 use tauri::{Manager, WindowEvent};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags, WindowExt};
@@ -252,8 +250,6 @@ fn reveal_main_window(app: &tauri::App, theme_setting: Option<&str>) -> tauri::R
     Ok(())
 }
 
-/// 插件默认只在进程 Exit 时写盘；`tauri:dev` 热重载会直接杀掉进程，位置大小就丢了。
-/// 移动 / 缩放后防抖落盘，关闭前再写一次。
 #[tauri::command]
 fn open_devtools(window: tauri::WebviewWindow) {
     #[cfg(debug_assertions)]
@@ -262,21 +258,32 @@ fn open_devtools(window: tauri::WebviewWindow) {
     let _ = window;
 }
 
+/// dev 热重载可能跳过 Exit，移动或缩放停止后也要保存位置。
 fn persist_main_window_state(window: &tauri::WebviewWindow) {
     let app = window.app_handle().clone();
-    let scheduled = Arc::new(AtomicBool::new(false));
-    window.on_window_event(move |event| match event {
-        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-            if scheduled.swap(true, Ordering::SeqCst) {
-                return;
+    let timer_app = app.clone();
+    let (changed, changes) = sync_channel(1);
+    std::thread::spawn(move || {
+        while changes.recv().is_ok() {
+            loop {
+                match changes.recv_timeout(Duration::from_millis(400)) {
+                    Ok(()) => continue,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                    Err(RecvTimeoutError::Timeout) => break,
+                }
             }
-            let app = app.clone();
-            let scheduled = Arc::clone(&scheduled);
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(400));
-                scheduled.store(false, Ordering::SeqCst);
+            // 插件持有缓存锁时会同步查询窗口。后台线程只能计时，否则 Windows
+            // 主线程处理 Moved/Resized 时等同一把锁，双方会互相等待。
+            let app = timer_app.clone();
+            let _ = timer_app.run_on_main_thread(move || {
                 let _ = app.save_window_state(RESTORED_WINDOW_FLAGS);
             });
+        }
+    });
+    window.on_window_event(move |event| match event {
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            // 已有待处理事件时合并，窗口线程永不等待计时线程。
+            let _ = changed.try_send(());
         }
         WindowEvent::CloseRequested { .. } => {
             let _ = app.save_window_state(RESTORED_WINDOW_FLAGS);
@@ -482,6 +489,18 @@ pub fn run() {
             device::remove_device_host,
             device::device_power,
             device::device_screenshot,
+            testing::test_step,
+            testing::test_data,
+            testing::test_advice,
+            testing::test_drive,
+            testing::test_findings,
+            testing::test_lease,
+            testing::test_busy,
+            testing::test_environment,
+            testing::test_reveal,
+            testing::test_process,
+            testing::test_stop,
+            testing::test_detect,
             device::write_user_file,
             device::device_input,
             device::device_ui,

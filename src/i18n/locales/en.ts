@@ -139,6 +139,7 @@ const catalog: MessageCatalog = {
   "nav.projects": "Projects",
   "nav.inbox": "Inbox",
   "nav.tasks": "Tasks",
+  "nav.testing": "Testing",
   "nav.automation": "Automation",
   "nav.channels": "Integrations",
   "nav.agents": "Agents",

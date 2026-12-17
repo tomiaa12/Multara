@@ -77,6 +77,52 @@ impl Server {
         Ok(())
     }
 
+    // 以正在运行的 CLI 为准，避免使用另一账号或 UI 缓存中的模型目录。
+    fn chatgpt_auto_model(&mut self) -> Option<String> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut query = |method: &str, params| {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return None;
+            }
+            self.request(method, params, remaining).ok()
+        };
+        let account = query("account/read", json!({"refreshToken":false}))?;
+        if account.pointer("/account/type")?.as_str()? != "chatgpt" {
+            return None;
+        }
+        let config = query("config/read", json!({"includeLayers":false}))?;
+        let config = config.get("config")?;
+        if config["model_provider"]
+            .as_str()
+            .is_some_and(|id| id != "openai")
+        {
+            return None;
+        }
+        let mut models = Vec::new();
+        let mut cursor = Value::Null;
+        loop {
+            let page = query("model/list", json!({"limit":100, "cursor":cursor}))?;
+            models.extend(page["data"].as_array()?.iter().cloned());
+            let next = &page["nextCursor"];
+            if next.as_str().unwrap_or("").is_empty() || next == &cursor {
+                break;
+            }
+            cursor = next.clone();
+        }
+        catalog_model(config["model"].as_str(), &models)
+    }
+
+    fn resolved_thread_params(&mut self, cwd: &str, model: &str, mode: RunMode) -> Value {
+        let mut params = thread_params(cwd, model, mode);
+        if params["model"].is_null() {
+            if let Some(id) = self.chatgpt_auto_model() {
+                params["model"] = json!(id);
+            }
+        }
+        params
+    }
+
     /// 进程刚拉起时恢复上次的 thread；已经在这个进程里就什么都不做。
     pub fn ensure_thread(
         &mut self,
@@ -92,7 +138,7 @@ impl Server {
             }
             return Ok(());
         }
-        let params = thread_params(cwd, model, mode);
+        let params = self.resolved_thread_params(cwd, model, mode);
         let resumed = resume_id.and_then(|id| {
             let mut resume = params.clone();
             resume["threadId"] = json!(id);
@@ -190,14 +236,7 @@ impl Server {
         }))?;
         let deadline = Instant::now() + timeout;
         loop {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(format!("Codex {method} 超时"));
-            }
-            let line = self
-                .lines
-                .recv_timeout(remaining.min(POLL))
-                .map_err(|_| format!("Codex {method} 没有应答"))?;
+            let line = crate::protocol::response_line(&self.lines, "Codex", method, deadline)?;
             let Ok(value) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
@@ -242,14 +281,38 @@ impl Server {
     }
 }
 
+/// 优先保留目录内的本地配置。缺失时只使用账号明确标记的默认项。
+fn catalog_model(configured: Option<&str>, models: &[Value]) -> Option<String> {
+    let mut default = None;
+    for item in models {
+        if item["hidden"] == true {
+            continue;
+        }
+        let Some(id) = item["model"]
+            .as_str()
+            .and_then(crate::runtime::explicit_cli_model)
+        else {
+            continue;
+        };
+        if Some(id) == configured {
+            return Some(id.to_owned());
+        }
+        if item["isDefault"] == true {
+            default = Some(id.to_owned());
+        }
+    }
+    default
+}
+
 fn thread_params(cwd: &str, model: &str, mode: RunMode) -> Value {
+    let model = crate::runtime::explicit_cli_model(model);
     let (sandbox, approval) = if mode == RunMode::Plan {
         ("read-only", "never")
     } else {
         ("danger-full-access", "never")
     };
     json!({
-        "model": if model.is_empty() { Value::Null } else { json!(model) },
+        "model": model,
         "cwd": cwd,
         "approvalPolicy": approval,
         "sandbox": sandbox,
@@ -368,6 +431,114 @@ fn error_message(value: &Value, fallback: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_uses_catalog_default_only_when_configured_model_is_unavailable() {
+        let models = [
+            json!({"model":"recommended","isDefault":true}),
+            json!({"model":"preferred"}),
+            json!({"model":"hidden","hidden":true}),
+        ];
+        assert_eq!(
+            catalog_model(Some("preferred"), &models).as_deref(),
+            Some("preferred")
+        );
+        for configured in [None, Some("unavailable"), Some("hidden"), Some("auto")] {
+            assert_eq!(
+                catalog_model(configured, &models).as_deref(),
+                Some("recommended")
+            );
+        }
+        assert_eq!(catalog_model(Some("unavailable"), &models[1..]), None);
+        assert_eq!(catalog_model(None, &[]), None);
+    }
+
+    #[test]
+    #[ignore = "requires local ChatGPT login and Codex CLI"]
+    fn local_auto_uses_account_model_for_ephemeral_thread() {
+        use std::process::Stdio;
+        let (path, _, _) = crate::runtime::execution("codex", "", RunMode::Auto).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = crate::process::command(path)
+            .args(app_server_args())
+            .current_dir(dir.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut server = Server::attach(child.stdout.take().unwrap(), child.stdin.take().unwrap());
+        server.handshake().unwrap();
+        let mut params =
+            server.resolved_thread_params(&dir.path().to_string_lossy(), "auto", RunMode::Plan);
+        params["ephemeral"] = json!(true);
+        params["persistExtendedHistory"] = json!(false);
+        let selected = params["model"].clone();
+        let result = server.request("thread/start", params, Duration::from_secs(15));
+        // 先关闭输入，让 CLI 正常退出，避免管道被子进程继承导致 join 卡住。
+        drop(server);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() >= deadline {
+                crate::executor::kill_process(&mut child);
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        let _ = child.wait();
+        let created = result.unwrap();
+        assert!(selected.is_string());
+        assert_eq!(created["model"], selected);
+        println!("Codex Auto: {selected}");
+    }
+
+    #[test]
+    fn thread_params_leave_auto_to_codex_and_preserve_explicit_models() {
+        for model in ["", "  ", "auto", " auto "] {
+            let params = thread_params(".", model, RunMode::Auto);
+            assert_eq!(params.get("model"), Some(&Value::Null));
+        }
+        let params = thread_params(".", " custom-model ", RunMode::Auto);
+        assert_eq!(params["model"], "custom-model");
+    }
+
+    #[test]
+    fn initialize_can_reply_after_a_poll_interval() {
+        let (tx, rx) = mpsc::channel();
+        let sender = thread::spawn(move || {
+            thread::sleep(POLL + Duration::from_millis(100));
+            tx.send("ready".to_owned()).unwrap();
+        });
+        let reply = crate::protocol::response_line(
+            &rx,
+            "Codex",
+            "initialize",
+            Instant::now() + Duration::from_secs(5),
+        );
+        sender.join().unwrap();
+        assert_eq!(reply.as_deref(), Ok("ready"));
+    }
+
+    #[test]
+    fn request_distinguishes_expiry_from_closed_stdout() {
+        let (tx, rx) = mpsc::channel();
+        tx.send("notification".to_owned()).unwrap();
+        let expired = Instant::now();
+        assert_eq!(
+            crate::protocol::response_line(&rx, "Codex", "thread/start", expired).unwrap_err(),
+            "Codex thread/start 超时"
+        );
+        drop(tx);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert_eq!(
+            crate::protocol::response_line(&rx, "Codex", "initialize", deadline).unwrap(),
+            "notification"
+        );
+        assert_eq!(
+            crate::protocol::response_line(&rx, "Codex", "initialize", deadline).unwrap_err(),
+            "Codex initialize 应答前输出流已关闭"
+        );
+    }
 
     #[test]
     fn app_server_args_do_not_include_the_prompt() {

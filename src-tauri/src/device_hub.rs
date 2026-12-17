@@ -222,7 +222,7 @@ export EXPO_DEVICE_HUB_STATE_DIR="$HOME/.multara/device-hub-state"
 exec node "$ENTRY" --port {port} --host 127.0.0.1 --require-token --hide-sidebar --hide-boot-device
 "#
     );
-    let mut child = Command::new("ssh")
+    let mut child = crate::process::command("ssh")
         .args([
             "-T",
             "-o",
@@ -697,22 +697,12 @@ fn apply_sdk_env(command: &mut Command) {
 }
 
 fn sdk_root() -> Option<PathBuf> {
-    for key in ["ANDROID_SDK_ROOT", "ANDROID_HOME"] {
-        if let Some(value) = std::env::var_os(key) {
-            let path = PathBuf::from(value);
-            if path.join("platform-tools").is_dir() {
-                return Some(path);
-            }
-        }
-    }
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    let home = PathBuf::from(home);
-    [home.join("Library/Android/sdk"), home.join("Android/Sdk")]
+    crate::device::sdk_roots()
         .into_iter()
         .find(|path| path.join("platform-tools").is_dir())
 }
 
-fn find_node() -> Option<PathBuf> {
+pub(crate) fn find_node() -> Option<PathBuf> {
     if let Some(path) = which_node() {
         return Some(path);
     }
