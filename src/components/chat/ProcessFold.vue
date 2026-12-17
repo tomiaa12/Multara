@@ -12,6 +12,7 @@ import SubAgentCard from "./SubAgentCard.vue";
 import ModeTransitionRow from "./ModeTransitionRow.vue";
 import ThinkingLine from "./ThinkingLine.vue";
 import TodoProgressCard from "./TodoProgressCard.vue";
+import RichContent from "./RichContent.vue";
 import ToolCallRow from "./ToolCallRow.vue";
 import { groupTimeline, processFoldCollapsed, timelineElapsedMs, workFoldLabel, type TimelineBlock } from "./timeline-display";
 import { subAgentTallyLabel } from "./subagent-display";
@@ -58,7 +59,7 @@ const expandedSubagentId = computed(() => {
 });
 
 function blockKey(block: TimelineBlock, index: number) {
-  if (block.type === "thinking" || block.type === "error" || block.type === "permission" || block.type === "mode") {
+  if (block.type === "thinking" || block.type === "error" || block.type === "permission" || block.type === "mode" || block.type === "narration") {
     return `${block.type}-${block.item.seq}`;
   }
   if (block.type === "plan") return `plan-${index}`;
@@ -90,6 +91,7 @@ function errorText(block: TimelineBlock) {
     <div v-if="opened" class="process-stream">
       <template v-for="(block, index) in blocks" :key="blockKey(block, index)">
         <ThinkingLine v-if="block.type === 'thinking'" :item="block.item" />
+        <RichContent v-else-if="block.type === 'narration'" class="process-narration" :content="block.item.content || ''" />
         <p v-else-if="block.type === 'error'" class="process-error">{{ errorText(block) }}</p>
         <TodoProgressCard v-else-if="block.type === 'plan'" :todos="block.todos" />
         <ModeTransitionRow v-else-if="block.type === 'mode'" :item="block.item" />
@@ -126,6 +128,7 @@ function errorText(block: TimelineBlock) {
   <div v-else-if="blocks.length" class="process-stream">
     <template v-for="(block, index) in blocks" :key="blockKey(block, index)">
       <ThinkingLine v-if="block.type === 'thinking'" :item="block.item" :running="running && index === blocks.length - 1" />
+      <RichContent v-else-if="block.type === 'narration'" class="process-narration" :content="block.item.content || ''" />
       <p v-else-if="block.type === 'error'" class="process-error">{{ errorText(block) }}</p>
       <TodoProgressCard v-else-if="block.type === 'plan'" :todos="block.todos" />
       <ModeTransitionRow v-else-if="block.type === 'mode'" :item="block.item" />

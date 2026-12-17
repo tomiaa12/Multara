@@ -6,6 +6,7 @@ import type { ChatMessage, TimelineItem } from "../../domain/types";
 import AgentAvatar from "../AgentAvatar.vue";
 import AgentLiveStatus from "../AgentLiveStatus.vue";
 import { liveAssistantText, stripPingTimeoutNotice } from "../../domain/assistant-text";
+import { splitWorkAndSummary, timelineElapsedMs } from "./timeline-display";
 import {
   assignmentVisibleText,
   isLeaderAssignment,
@@ -106,11 +107,19 @@ async function pickQuickAction(action: QuickActionLike) {
 // 生成式界面开关：提问别名和界面块渲染都跟它走
 const genUiEnabled = computed(() => isGenUiEnabled(store.data?.settings));
 const liveText = computed(() => liveAssistantText(props.message.timeline));
-const rawContent = computed(() =>
-  stripPingTimeoutNotice(
+const turn = computed(() => splitWorkAndSummary(props.message.timeline));
+const foldElapsedMs = computed(() => props.message.elapsedMs ?? timelineElapsedMs(props.message.timeline));
+const rawContent = computed(() => {
+  const fallback = stripPingTimeoutNotice(
     props.running ? liveText.value || props.message.content : props.message.content || liveText.value,
-  ),
-);
+  );
+  if (!turn.value.hasWork) return fallback;
+  const summary = stripPingTimeoutNotice(turn.value.summary);
+  if (summary.trim()) return summary;
+  // 过程说明已经穿在分组之间，结尾总结还没写出来时不再把它们铺到折叠下面。
+  if (turn.value.work.some((item) => item.eventType === "text" && item.content?.trim())) return "";
+  return fallback;
+});
 const hidesAssignment = computed(() => isLeaderAssignment(props.message));
 const bodyRaw = computed(() =>
   props.message.failureReason ? liveText.value : rawContent.value,
@@ -357,9 +366,9 @@ const outboundRecipient = computed(() => {
     </div>
     <div class="assistant-main">
       <ProcessFold
-        :items="message.timeline"
+        :items="turn.work"
         :running="running"
-        :elapsed-ms="message.elapsedMs"
+        :elapsed-ms="foldElapsedMs"
         :run-id="message.runId"
         :default-collapse-subagents="defaultCollapseSubagents"
       />

@@ -982,7 +982,7 @@ pub fn resolve_permission(
     app: &AppHandle,
     request_id: &str,
     option_id: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     resolve_run_permission(app, None, request_id, option_id)
 }
 
@@ -992,7 +992,7 @@ pub fn resolve_run_permission(
     run_id: Option<&str>,
     request_id: &str,
     option_id: &str,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let permissions: Vec<_> = {
         let state = app.state::<AppState>();
         let active = state
@@ -1015,9 +1015,13 @@ pub fn resolve_run_permission(
         Some(sender) => {
             let _ = sender.send(option_id.to_string());
             record_permission_choice(app, run_id, request_id, option_id);
-            Ok(())
+            Ok(true)
         }
-        None => Err(tr!("没有等待确认的权限请求")),
+        // 工具已经按策略放行、超时拒绝，或这一轮已经结束。点一下不再报错。
+        None => {
+            settle_permission_if_pending(app, run_id, request_id);
+            Ok(false)
+        }
     }
 }
 
@@ -1028,27 +1032,102 @@ fn record_permission_choice(
     request_id: &str,
     option_id: &str,
 ) {
-    let state = app.state::<AppState>();
-    let Ok(db) = state.lock_db() else {
-        return;
+    let saved = {
+        let state = app.state::<AppState>();
+        let Ok(db) = state.lock_db() else {
+            return;
+        };
+        if let Some(run_id) = run_id {
+            db.execute(
+                "UPDATE run_events SET status=?1
+                 WHERE event_type='permission' AND call_id=?2 AND run_id=?3",
+                params![option_id, request_id, run_id],
+            )
+        } else {
+            db.execute(
+                "UPDATE run_events SET status=?1
+                 WHERE event_type='permission' AND call_id=?2",
+                params![option_id, request_id],
+            )
+        }
     };
-    let result = if let Some(run_id) = run_id {
-        db.execute(
-            "UPDATE run_events SET status=?1
-             WHERE event_type='permission' AND call_id=?2 AND run_id=?3",
-            params![option_id, request_id, run_id],
-        )
-    } else {
-        db.execute(
-            "UPDATE run_events SET status=?1
-             WHERE event_type='permission' AND call_id=?2",
-            params![option_id, request_id],
-        )
-    };
-    if let Err(error) = result {
+    if let Err(error) = saved {
         crate::diag::write(&format!(
             "permission choice {request_id} not saved: {error}"
         ));
+        return;
+    }
+    republish_permission(app, run_id, request_id);
+}
+
+/// 没有人在等这次点击时，只收起仍显示按钮的卡片，不覆盖已经记下的允许或拒绝。
+fn settle_permission_if_pending(app: &AppHandle, run_id: Option<&str>, request_id: &str) {
+    let changed = {
+        let state = app.state::<AppState>();
+        let Ok(db) = state.lock_db() else {
+            return;
+        };
+        db.execute(
+            "UPDATE run_events SET status='settled'
+             WHERE event_type='permission' AND call_id=?1
+               AND (?2 IS NULL OR run_id=?2)
+               AND (status IS NULL OR status='' OR status='pending')",
+            params![request_id, run_id],
+        )
+        .unwrap_or(0)
+    };
+    if changed > 0 {
+        republish_permission(app, run_id, request_id);
+    }
+}
+
+fn republish_permission(app: &AppHandle, run_id: Option<&str>, request_id: &str) {
+    let rows = {
+        let state = app.state::<AppState>();
+        let Ok(db) = state.lock_db() else {
+            return;
+        };
+        let Ok(mut statement) = db.prepare(
+            "SELECT e.run_id, e.session_id, r.agent_id, e.seq, e.call_id, e.tool, e.content,
+                    e.input_json, e.output, e.created_at, e.parent_call_id, e.status, e.output_json
+             FROM run_events e
+             JOIN agent_runs r ON r.id = e.run_id
+             WHERE e.event_type='permission' AND e.call_id=?1
+               AND (?2 IS NULL OR e.run_id=?2)",
+        ) else {
+            return;
+        };
+        let Ok(mapped) = statement.query_map(params![request_id, run_id], |row| {
+            let input_json: Option<String> = row.get(7)?;
+            let output_json: Option<String> = row.get(12)?;
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                TimelineItem {
+                    seq: row.get::<_, i64>(3)?.max(0) as u32,
+                    event_type: "permission",
+                    call_id: row.get(4)?,
+                    tool: row.get(5)?,
+                    content: row.get(6)?,
+                    input: input_json.and_then(|value| serde_json::from_str(&value).ok()),
+                    output: row.get(8)?,
+                    created_at: row.get(9)?,
+                    replaces_final_text: false,
+                    parent_call_id: row.get(10)?,
+                    status: row.get(11)?,
+                    output_json: output_json.and_then(|raw| serde_json::from_str(&raw).ok()),
+                },
+            ))
+        }) else {
+            return;
+        };
+        mapped.filter_map(Result::ok).collect::<Vec<_>>()
+    };
+    for (run_id, session_id, agent_id, item) in rows {
+        let mut outgoing = run_event(&run_id, &session_id, &agent_id, "running");
+        outgoing.timeline_item = Some(item);
+        let _ = app.emit("run-event", outgoing);
     }
 }
 
@@ -2009,6 +2088,13 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                             request_id,
                             params,
                         );
+                    }))
+                },
+                on_decided: {
+                    let app = app.clone();
+                    let run_id = run.id.clone();
+                    Some(Arc::new(move |request_id: &str, option_id: &str| {
+                        record_permission_choice(&app, Some(&run_id), request_id, option_id);
                     }))
                 },
             };
@@ -3189,6 +3275,13 @@ fn run_cursor_turn(
                 );
             }))
         },
+        on_decided: {
+            let app = app.clone();
+            let run_id = run.id.clone();
+            Some(Arc::new(move |request_id: &str, option_id: &str| {
+                record_permission_choice(&app, Some(&run_id), request_id, option_id);
+            }))
+        },
     };
     let resume_id = app.state::<AppState>().lock_db().ok().and_then(|db| {
         conversation::load_id(&db, &run.session_id, &run.agent_id, &run.runtime_id)
@@ -3650,6 +3743,8 @@ fn read_stream<R: Read + Send + 'static>(
         let mut claude_blocks: HashMap<u64, (String, String)> = HashMap::new();
         let mut open_tools: HashMap<String, TimelineItem> = HashMap::new();
         let mut tool_flushed: HashMap<String, Instant> = HashMap::new();
+        // 工具把上一句过程说明打断之后，下一句正文是新的回复，要换掉前面的过程文字。
+        let mut text_after_tools = false;
         'lines: for line in crate::process::BoundedLines(BufReader::new(stream)) {
             // 每行都查一次数据库会和写事件抢全局锁；停止信号半秒内到达即可。
             if last_stop_check.elapsed() >= STOP_CHECK_INTERVAL {
@@ -3726,6 +3821,7 @@ fn read_stream<R: Read + Send + 'static>(
                         PingTimeoutText::Keep => {}
                     }
                 }
+                mark_text_after_tools(&mut event, &mut text_after_tools);
                 if run_mode == RunMode::Auto
                     && event.event_type == "mode_change"
                     && event.tool.as_deref() == Some("ExitPlanMode")
@@ -7077,6 +7173,18 @@ fn normalize_generic(value: &Value) -> Vec<NormalizedEvent> {
     .collect()
 }
 
+/// 工具调用结束了上一句过程说明。下一句正文换掉它，同一句里的后续增量仍接着拼。
+fn mark_text_after_tools(event: &mut NormalizedEvent, text_after_tools: &mut bool) {
+    if matches!(event.event_type, "tool_use" | "tool_result") {
+        *text_after_tools = true;
+        return;
+    }
+    if event.event_type == "text" && *text_after_tools {
+        event.replaces_final_text = true;
+        *text_after_tools = false;
+    }
+}
+
 fn normalized(event_type: &'static str, content: Option<String>) -> NormalizedEvent {
     NormalizedEvent {
         event_type,
@@ -7445,6 +7553,7 @@ mod tests {
         normalize_runtime_line, push_tail, remember_claude_block, replace_assignment,
         runtime_stdin_payload, sanitize_value, should_merge_timeline, stamp_claude_tool_delta,
         stream_result_is_error, timeline_item, tool_result_output_text, tool_use_event,
+        mark_text_after_tools,
         truncate_and_redact, NormalizedEvent, PendingStream, ToolErrorActor, ToolErrorTracker,
         DIFF_OMITTED, MAX_CONSECUTIVE_TOOL_ERRORS,
     };
@@ -8587,6 +8696,29 @@ mod tests {
         let text = output.lock().unwrap().clone();
         assert!(text.len() <= 8);
         assert!(text.ends_with("二行"));
+    }
+
+    #[test]
+    fn text_after_a_tool_replaces_the_progress_sentence() {
+        let mut after_tools = false;
+        let mut progress = text_event("我先看这张会话。", false);
+        mark_text_after_tools(&mut progress, &mut after_tools);
+        assert!(!progress.replaces_final_text);
+
+        let mut tool = tool_use_event(&serde_json::json!({"id":"c1","name":"Read"}));
+        mark_text_after_tools(&mut tool, &mut after_tools);
+
+        let mut answer = text_event("结论在这里。", false);
+        mark_text_after_tools(&mut answer, &mut after_tools);
+        assert!(answer.replaces_final_text);
+
+        let mut more = text_event("后半句。", false);
+        mark_text_after_tools(&mut more, &mut after_tools);
+        assert!(!more.replaces_final_text);
+        assert!(should_merge_timeline(
+            &timeline_item(2, answer),
+            &more
+        ));
     }
 
     #[test]

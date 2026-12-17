@@ -7,6 +7,7 @@ import {
   formatLiveElapsed,
   groupTimeline,
   permissionOutcome,
+  splitWorkAndSummary,
   liveWorkLabel,
   shellTranscript,
   exploreLine,
@@ -225,6 +226,33 @@ describe("groupTimeline", () => {
     ]);
     expect(blocks.map((block) => block.type)).toEqual(["subagent"]);
     expect(childrenOf(blocks[0]).map((child) => child.type)).toEqual(["explore"]);
+  });
+
+  test("interleaves narration between tool groups and keeps the last text as the summary", () => {
+    const items = [
+      { ...item("text"), seq: 1, content: "先看会话。" },
+      { ...item("tool_use", "Read", { path: "a.ts" }), seq: 2, callId: "r1" },
+      { ...item("tool_result"), seq: 3, callId: "r1", output: "ok" },
+      { ...item("text"), seq: 4, content: "确认条还在。" },
+      { ...item("tool_use", "Grep", { pattern: "permission" }), seq: 5, callId: "g1" },
+      { ...item("text"), seq: 6, content: "结论在这里。" },
+    ];
+    const split = splitWorkAndSummary(items);
+    expect(split.hasWork).toBe(true);
+    expect(split.summary).toBe("结论在这里。");
+    const blocks = groupTimeline(split.work);
+    expect(blocks.map((block) => block.type)).toEqual(["narration", "explore", "narration", "explore"]);
+    expect(blocks[0]).toMatchObject({ item: { content: "先看会话。" } });
+    expect(blocks[2]).toMatchObject({ item: { content: "确认条还在。" } });
+  });
+
+  test("leaves a reply with no tools out of the work fold", () => {
+    const split = splitWorkAndSummary([
+      { ...item("text"), seq: 1, content: "只有回答。" },
+    ]);
+    expect(split.hasWork).toBe(false);
+    expect(split.summary).toBe("");
+    expect(groupTimeline(split.work)).toEqual([]);
   });
 
   test("turns TodoWrite into a pinned plan", () => {
@@ -522,6 +550,11 @@ describe("permissionOutcome", () => {
     expect(permissionOutcome({ chosenId: "always", options, runStatus: "queued" })).toBe("running");
     expect(permissionOutcome({ status: "run", options, runStatus: "completed" })).toBe("allowed");
     expect(permissionOutcome({ status: "no", options, runStatus: "running" })).toBe("rejected");
+  });
+
+  test("a click after the request is gone is already handled", () => {
+    expect(permissionOutcome({ status: "settled", options, runStatus: "completed" })).toBe("done");
+    expect(permissionOutcome({ status: "settled", options, runStatus: "running" })).toBe("done");
   });
 });
 

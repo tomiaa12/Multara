@@ -1368,8 +1368,8 @@ export const useAppStore = defineStore("app", () => {
   }
 
   async function resolvePermission(requestId: string, optionId: string, runId?: string | null) {
-    await backend.resolvePermission(requestId, optionId, runId);
-    markPermissionChoice(requestId, optionId, runId);
+    const applied = await backend.resolvePermission(requestId, optionId, runId);
+    markPermissionChoice(requestId, applied ? optionId : "settled", runId);
   }
 
   async function loadMessages(sessionId: string) {

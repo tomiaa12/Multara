@@ -1433,9 +1433,9 @@ export async function resolvePermission(
   requestId: string,
   optionId: string,
   runId?: string | null,
-): Promise<void> {
-  if (!hasBackend()) return;
-  await invoke("resolve_permission", { requestId, optionId, runId: runId || null });
+): Promise<boolean> {
+  if (!hasBackend()) return true;
+  return invoke<boolean>("resolve_permission", { requestId, optionId, runId: runId || null });
 }
 
 export async function listAutomationRuns(automationId: string): Promise<AutomationRun[]> {

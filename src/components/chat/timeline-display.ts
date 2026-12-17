@@ -53,7 +53,8 @@ export type TimelineBlock =
   | { type: "subagent"; item: PairedTool }
   | { type: "plan"; todos: PlanTodo[] }
   | { type: "mode"; item: TimelineItem }
-  | { type: "permission"; item: TimelineItem };
+  | { type: "permission"; item: TimelineItem }
+  | { type: "narration"; item: TimelineItem };
 
 export interface FileRevealTarget {
   path: string;
@@ -1181,8 +1182,39 @@ function agentLifecycle(items: TimelineItem[]): AgentLifecycle {
   return lifecycle;
 }
 
+/** 工具、权限、报错会把过程说明和最后的总结分开。思考不算，避免一段回答被思考截进折叠。 */
+function isWorkBoundary(item: TimelineItem): boolean {
+  if (item.eventType === "text" || item.eventType === "thinking") return false;
+  if (BOOKKEEPING_EVENTS.has(item.eventType) || isPlanArtifactItem(item)) return false;
+  return true;
+}
+
+/**
+ * 工具分组和过程说明按时间穿插。最后一次工具之后的正文是总结，留在折叠外面。
+ * 没有工具时正文仍是整段回答，不进过程区。
+ */
+export function splitWorkAndSummary(items: TimelineItem[]): { work: TimelineItem[]; summary: string; hasWork: boolean } {
+  let lastBoundary = -1;
+  for (let index = 0; index < items.length; index += 1) {
+    if (isWorkBoundary(items[index])) lastBoundary = index;
+  }
+  if (lastBoundary < 0) {
+    return { work: items.filter((item) => item.eventType !== "text"), summary: "", hasWork: false };
+  }
+  const summary = items
+    .slice(lastBoundary + 1)
+    .filter((item) => item.eventType === "text" && item.content)
+    .map((item) => item.content ?? "")
+    .join("");
+  const work = items.filter((item, index) => index <= lastBoundary || item.eventType !== "text");
+  return { work, summary, hasWork: true };
+}
+
 function blockFromNode(node: EventTreeNode, lifecycle: AgentLifecycle): TimelineBlock | undefined {
   const { item } = node;
+  if (item.eventType === "text") {
+    return (item.content ?? "").trim() ? { type: "narration", item } : undefined;
+  }
   if (isTodoEvent(item)) return todoBlock(item);
   if (item.eventType === "mode_change") return { type: "mode", item };
   if (item.eventType === "permission") return { type: "permission", item };
@@ -1209,7 +1241,7 @@ function blockFromNode(node: EventTreeNode, lifecycle: AgentLifecycle): Timeline
 export function groupTimeline(items: TimelineItem[]): TimelineBlock[] {
   const events = coalesceTimeline(items);
   const process = events.filter((item) =>
-    item.eventType !== "text" && !BOOKKEEPING_EVENTS.has(item.eventType) && !isPlanArtifactItem(item),
+    !BOOKKEEPING_EVENTS.has(item.eventType) && !isPlanArtifactItem(item),
   );
   return blocksFromNodes(buildEventTree(process), agentLifecycle(events));
 }

@@ -6836,7 +6836,7 @@ pub fn resolve_permission(
     option_id: String,
     run_id: Option<String>,
     app: AppHandle,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     executor::resolve_run_permission(&app, run_id.as_deref(), &request_id, &option_id)
 }
 

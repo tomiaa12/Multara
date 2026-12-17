@@ -57,6 +57,8 @@ use crate::models::RunMode;
 use serde_json::{json, Value};
 
 pub type PermissionNotifier = Arc<dyn Fn(&str, Option<&Value>) + Send + Sync>;
+/// 超时拒绝时把选项写回这条确认。用户点按钮的路径会自己记录，这里不重复调用。
+pub type PermissionDecided = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct PermissionGate {
@@ -64,6 +66,7 @@ pub struct PermissionGate {
     pub pending: Arc<Mutex<HashMap<String, Sender<String>>>>,
     /// 需要用户确认时通知外部（例如把卡片发到聊天渠道）。
     pub notify: Option<PermissionNotifier>,
+    pub on_decided: Option<PermissionDecided>,
 }
 
 impl PermissionGate {
@@ -78,13 +81,19 @@ impl PermissionGate {
         if let Ok(mut pending) = self.pending.lock() {
             pending.insert(request_id.to_string(), tx);
         }
-        // 超时或通道断开时没人确认过，不能当成允许。
-        rx.recv_timeout(PERMISSION_TIMEOUT).unwrap_or_else(|_| {
-            if let Ok(mut pending) = self.pending.lock() {
-                pending.remove(request_id);
+        match rx.recv_timeout(PERMISSION_TIMEOUT) {
+            Ok(option_id) => option_id,
+            Err(_) => {
+                if let Ok(mut pending) = self.pending.lock() {
+                    pending.remove(request_id);
+                }
+                let option_id = reject_option(params);
+                if let Some(on_decided) = &self.on_decided {
+                    on_decided(request_id, &option_id);
+                }
+                option_id
             }
-            reject_option(params)
-        })
+        }
     }
 }
 
@@ -527,20 +536,23 @@ fn handle_agent_message<W: Write, E: Write>(
             Value::Number(number) => number.to_string(),
             other => other.to_string(),
         };
-        emit(
-            events,
-            json!({
-                "type": "permission",
-                "id": request_id,
-                "tool": params
-                    .and_then(|params| params.pointer("/toolCall/title").or_else(|| params.pointer("/toolCall/name")))
-                    .and_then(Value::as_str)
-                    .unwrap_or("tool"),
-                "input": params.and_then(|params| params.get("toolCall")).cloned().unwrap_or(Value::Null),
-                "options": params.and_then(|params| params.get("options")).cloned().unwrap_or(Value::Null)
-            }),
-        );
         let option_id = match gate {
+            Some(gate) if gate.prompt => {
+                emit(
+                    events,
+                    json!({
+                        "type": "permission",
+                        "id": request_id,
+                        "tool": params
+                            .and_then(|params| params.pointer("/toolCall/title").or_else(|| params.pointer("/toolCall/name")))
+                            .and_then(Value::as_str)
+                            .unwrap_or("tool"),
+                        "input": params.and_then(|params| params.get("toolCall")).cloned().unwrap_or(Value::Null),
+                        "options": params.and_then(|params| params.get("options")).cloned().unwrap_or(Value::Null)
+                    }),
+                );
+                gate.decide(&request_id, params)
+            }
             Some(gate) => gate.decide(&request_id, params),
             None => permission_option(params),
         };
@@ -1532,5 +1544,108 @@ mod tests {
         ]});
         assert_eq!(reject_option(Some(&params)), "no");
         assert_eq!(reject_option(None), "reject_once");
+    }
+
+    fn permission_turn(lines: &[&str]) -> (String, String) {
+        let stdout = Cursor::new(lines.join("\n").into_bytes());
+        let mut stdin = Vec::new();
+        let mut events = Vec::new();
+        drive(
+            "acp",
+            "kimi",
+            RunMode::Auto,
+            stdout,
+            &mut stdin,
+            "hi",
+            "/tmp",
+            &mut events,
+            None,
+            &[],
+            None,
+        );
+        (
+            String::from_utf8(stdin).unwrap(),
+            String::from_utf8(events).unwrap(),
+        )
+    }
+
+    #[test]
+    fn auto_approve_answers_without_a_confirmation_card() {
+        let (stdin, events) = permission_turn(&[
+            r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}"#,
+            r#"{"jsonrpc":"2.0","id":"perm-1","method":"session/request_permission","params":{"options":[{"optionId":"once","kind":"allow_once"},{"optionId":"always","kind":"allow_always"},{"optionId":"no","kind":"reject_once"}],"toolCall":{"title":"Figma MCP PRO-get_figma_data"}}}"#,
+            r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"继续"}}}}"#,
+            r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#,
+        ]);
+        assert!(stdin.contains(r#""optionId":"always""#));
+        assert!(!events.contains(r#""type":"permission""#));
+        assert!(events.contains("继续"));
+    }
+
+    #[test]
+    fn prompt_keeps_the_card_until_the_clicked_option() {
+        use std::time::{Duration, Instant};
+
+        let pending = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+        let gate = super::PermissionGate {
+            prompt: true,
+            pending: pending.clone(),
+            notify: None,
+            on_decided: None,
+        };
+        let stdout = Cursor::new(
+            [
+                r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+                r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}"#,
+                r#"{"jsonrpc":"2.0","id":"perm-1","method":"session/request_permission","params":{"options":[{"optionId":"once","kind":"allow_once"},{"optionId":"always","kind":"allow_always"},{"optionId":"no","kind":"reject_once"}],"toolCall":{"title":"Figma"}}}"#,
+                r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"等确认之后"}}}}"#,
+                r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#,
+            ]
+            .join("\n")
+            .into_bytes(),
+        );
+        let watcher = {
+            let pending = pending.clone();
+            std::thread::spawn(move || {
+                let start = Instant::now();
+                loop {
+                    if let Some(sender) = pending
+                        .lock()
+                        .ok()
+                        .and_then(|slots| slots.get("perm-1").cloned())
+                    {
+                        sender.send("once".to_string()).unwrap();
+                        return;
+                    }
+                    if start.elapsed() > Duration::from_secs(2) {
+                        panic!("确认请求没有登记");
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            })
+        };
+        let mut stdin = Vec::new();
+        let mut events = Vec::new();
+        drive(
+            "acp",
+            "kimi",
+            RunMode::Auto,
+            stdout,
+            &mut stdin,
+            "hi",
+            "/tmp",
+            &mut events,
+            Some(gate),
+            &[],
+            None,
+        );
+        watcher.join().unwrap();
+        let stdin = String::from_utf8(stdin).unwrap();
+        let events = String::from_utf8(events).unwrap();
+        assert!(events.contains(r#""type":"permission""#));
+        assert!(stdin.contains(r#""optionId":"once""#));
+        assert!(!stdin.contains(r#""optionId":"always""#));
+        assert!(events.contains("等确认之后"));
     }
 }

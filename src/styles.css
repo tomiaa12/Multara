@@ -3852,6 +3852,11 @@ button.read-row-line.is-clickable:hover .read-row-text {
 .process-fold > .process-stream {
   margin-top: 6px;
 }
+.process-stream > .process-narration {
+  width: 100%;
+  max-width: 100%;
+  color: var(--color-text);
+}
 .process-nested {
   margin: 4px 0 8px 16px;
   padding-left: 10px;
