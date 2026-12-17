@@ -498,6 +498,7 @@ pub(crate) fn generate_text(
     // 保留运行时的免确认参数。去掉之后 CLI 会弹出权限确认，提交信息就生成不出来。
     let prompt_via_stdin = runtime::prompt_via_stdin(&provider);
     let mut command = crate::process::command(program);
+    crate::cli_history::configure(app, &provider, &mut command)?;
     command
         .args(final_args)
         .current_dir(std::env::temp_dir())
@@ -731,6 +732,7 @@ pub(crate) fn drive_agent(
     }
     let codex = agent.runtime_id == "codex";
     let mut command = crate::process::command(program);
+    crate::cli_history::configure(app, &provider, &mut command)?;
     command
         .args(if codex {
             crate::codex_session::app_server_args()
@@ -782,7 +784,7 @@ pub(crate) fn drive_agent(
         let result = server
             .handshake()
             .and_then(|_| {
-                server.ensure_thread(None, &cwd.to_string_lossy(), &agent.model, agent.mode, &tx)
+                server.ensure_thread(&cwd.to_string_lossy(), &agent.model, agent.mode, &tx)
             })
             .and_then(
                 |_| match server.turn(prompt, &tx, Some(deadline), || false) {
@@ -1883,7 +1885,15 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 fingerprint,
                 WarmTurn {
                     run: run.clone(),
-                    prompt: prompt.clone(),
+                    prompt: if crate::cli_history::ephemeral(&launch_provider) && !history.is_empty() {
+                        // A live process already has its own turns. Only replay other agents' messages.
+                        let missed = app.state::<AppState>().lock_db().ok().and_then(|db|
+                            conversation::missed_block(&db, &run.session_id, &run.agent_id).ok()
+                        ).unwrap_or_else(|| history.clone());
+                        prompt.replacen(&history, &missed, 1)
+                    } else {
+                        prompt.clone()
+                    },
                 },
             ) {
                 WarmClaim::HandedOff => return,
@@ -1983,6 +1993,13 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             }
             for (key, value) in &mcp_launch.env {
                 command.env(key, value);
+            }
+            if let Err(error) = crate::cli_history::configure(&app, &launch_provider, &mut command) {
+                if let Some(generation) = warm_generation {
+                    release_warm_slot(&warm_key, generation);
+                }
+                finish(&app, &run, "failed", "", Some(error));
+                return;
             }
             #[cfg(unix)]
             {
@@ -3033,16 +3050,7 @@ fn run_codex_turn(
         stderr_output.clone(),
         event_seq,
     );
-    let resume_id = if server.thread_id.is_none() {
-        app.state::<AppState>().lock_db().ok().and_then(|db| {
-            conversation::load_id(&db, &run.session_id, &run.agent_id, &run.runtime_id)
-                .ok()
-                .flatten()
-        })
-    } else {
-        None
-    };
-    let prepared = server.ensure_thread(resume_id.as_deref(), cwd, &run.model, run.mode, &event_tx);
+    let prepared = server.ensure_thread(cwd, &run.model, run.mode, &event_tx);
     let timeout = run_timeout(app);
     let outcome = match prepared {
         Ok(()) => {

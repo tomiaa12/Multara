@@ -16,6 +16,7 @@ pub mod code_index;
 pub mod codex_session;
 pub mod commands;
 pub mod conversation;
+mod cli_history;
 pub mod ctl;
 pub mod cursor_mcp_state;
 pub mod database;

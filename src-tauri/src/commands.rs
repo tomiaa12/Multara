@@ -6039,9 +6039,9 @@ fn truncate_session_blocking(
         )?;
         transaction.commit().map_err(|error| error.to_string())?;
     }
-    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+    if let Ok(home) = crate::cli_history::root(app) {
         let removed = crate::conversation::clear_runtime_transcripts(
-            Path::new(&home),
+            &home,
             &work_paths,
             &source_paths,
             &chat_ids,
