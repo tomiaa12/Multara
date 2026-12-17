@@ -3987,6 +3987,25 @@ button.read-row-line.is-clickable:hover .read-row-text {
   flex-wrap: wrap;
   gap: 6px;
 }
+.permission-result,
+.permission-error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+.permission-card[data-state="sending"] .permission-result,
+.permission-card[data-state="running"] .permission-result {
+  color: var(--color-primary);
+}
+.permission-card[data-state="allowed"] .permission-result {
+  color: var(--color-success, #3c9);
+}
+.permission-card[data-state="rejected"] .permission-result {
+  color: var(--color-text-secondary);
+}
+.permission-error {
+  margin-top: 6px;
+  color: var(--color-danger, #e5484d);
+}
 .plan-artifact-card {
   display: grid;
   gap: 6px;

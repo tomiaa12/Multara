@@ -1354,8 +1354,22 @@ export const useAppStore = defineStore("app", () => {
     return backend.compactChatSession(sessionId);
   }
 
+  function markPermissionChoice(requestId: string, optionId: string, runId?: string | null) {
+    for (const list of Object.values(messages.value)) {
+      for (const message of list) {
+        if (runId && message.runId && message.runId !== runId) continue;
+        for (const item of message.timeline) {
+          if (item.eventType !== "permission" || item.callId !== requestId) continue;
+          if (item.status && item.status !== "pending") continue;
+          item.status = optionId;
+        }
+      }
+    }
+  }
+
   async function resolvePermission(requestId: string, optionId: string, runId?: string | null) {
     await backend.resolvePermission(requestId, optionId, runId);
+    markPermissionChoice(requestId, optionId, runId);
   }
 
   async function loadMessages(sessionId: string) {

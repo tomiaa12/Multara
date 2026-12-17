@@ -1014,9 +1014,41 @@ pub fn resolve_run_permission(
     match sender {
         Some(sender) => {
             let _ = sender.send(option_id.to_string());
+            record_permission_choice(app, run_id, request_id, option_id);
             Ok(())
         }
         None => Err(tr!("没有等待确认的权限请求")),
+    }
+}
+
+/// 把用户选的 option id 写回这条 permission 事件。刷新消息后卡片不再回到三个按钮。
+fn record_permission_choice(
+    app: &AppHandle,
+    run_id: Option<&str>,
+    request_id: &str,
+    option_id: &str,
+) {
+    let state = app.state::<AppState>();
+    let Ok(db) = state.lock_db() else {
+        return;
+    };
+    let result = if let Some(run_id) = run_id {
+        db.execute(
+            "UPDATE run_events SET status=?1
+             WHERE event_type='permission' AND call_id=?2 AND run_id=?3",
+            params![option_id, request_id, run_id],
+        )
+    } else {
+        db.execute(
+            "UPDATE run_events SET status=?1
+             WHERE event_type='permission' AND call_id=?2",
+            params![option_id, request_id],
+        )
+    };
+    if let Err(error) = result {
+        crate::diag::write(&format!(
+            "permission choice {request_id} not saved: {error}"
+        ));
     }
 }
 

@@ -1036,6 +1036,29 @@ export function permissionOptions(item: TimelineItem): Array<{ id: string; label
   });
 }
 
+export type PermissionOutcome = "pending" | "sending" | "running" | "allowed" | "rejected" | "done";
+
+/** 点过确认后卡片该显示什么。选中的 option id 记在 status 上，刷新后还能对上。 */
+export function permissionOutcome(input: {
+  status?: string | null;
+  chosenId?: string | null;
+  options: Array<{ id: string; kind?: string }>;
+  runStatus?: string | null;
+  sending?: boolean;
+}): PermissionOutcome {
+  if (input.sending) return "sending";
+  const status = input.chosenId || input.status || "";
+  if (!status || status === "pending") return "pending";
+  const option = input.options.find((entry) => entry.id === status);
+  const kind = (option?.kind || (option ? "" : status)).toLowerCase();
+  if (kind.includes("reject")) return "rejected";
+  if (option || kind.includes("allow")) {
+    const run = input.runStatus ?? "";
+    return run === "running" || run === "queued" ? "running" : "allowed";
+  }
+  return "done";
+}
+
 interface EventTreeNode {
   item: TimelineItem;
   result?: TimelineItem;

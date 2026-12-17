@@ -6,6 +6,7 @@ import {
   editDiff,
   formatLiveElapsed,
   groupTimeline,
+  permissionOutcome,
   liveWorkLabel,
   shellTranscript,
   exploreLine,
@@ -492,6 +493,35 @@ describe("processFoldCollapsed", () => {
     expect(processFoldCollapsed({ running: false, blockCount: 2, runStatus: "stopped" })).toBe(false);
     expect(processFoldCollapsed({ running: true, blockCount: 2, runStatus: "running" })).toBe(false);
     expect(processFoldCollapsed({ running: false, depth: 1, blockCount: 2, runStatus: "completed" })).toBe(false);
+  });
+});
+
+describe("permissionOutcome", () => {
+  const options = [
+    { id: "run", kind: "allow_once" },
+    { id: "always", kind: "allow_always" },
+    { id: "no", kind: "reject_once" },
+  ];
+
+  test("stays pending until a choice is recorded", () => {
+    expect(permissionOutcome({ status: "pending", options, runStatus: "running" })).toBe("pending");
+    expect(permissionOutcome({ status: null, options })).toBe("pending");
+  });
+
+  test("shows confirming while the click is in flight", () => {
+    expect(permissionOutcome({
+      status: "pending",
+      options,
+      sending: true,
+      runStatus: "running",
+    })).toBe("sending");
+  });
+
+  test("tells an allow click apart from a running command and a rejection", () => {
+    expect(permissionOutcome({ status: "run", options, runStatus: "running" })).toBe("running");
+    expect(permissionOutcome({ chosenId: "always", options, runStatus: "queued" })).toBe("running");
+    expect(permissionOutcome({ status: "run", options, runStatus: "completed" })).toBe("allowed");
+    expect(permissionOutcome({ status: "no", options, runStatus: "running" })).toBe("rejected");
   });
 });
 
