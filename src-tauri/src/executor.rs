@@ -5395,17 +5395,13 @@ fn workspace_context(
     if project_ids.is_empty() {
         drop(db);
         let cwd = scratch_workdir(app, session_id)?;
-        return Ok((
-            cwd.clone(),
-            (
-                tr!(
-                    "这次运行没有关联项目。文件都写在这个工作目录里，不要修改目录以外的路径：\n{cwd}",
-                    cwd = cwd
-                ),
-                vec![cwd],
-                false,
-            ),
-        ));
+        let mut note = tr!(
+            "这次运行没有关联项目。文件都写在这个工作目录里，不要修改目录以外的路径：\n{cwd}",
+            cwd = cwd
+        );
+        note.push_str("\n\n");
+        note.push_str(&protected_folder_note());
+        return Ok((cwd.clone(), (note, vec![cwd], false)));
     }
     let workspaces = session::session_workspaces(&db, session_id)?;
     let mut paths = workspaces
@@ -5453,7 +5449,15 @@ fn workspace_context(
             }
         }
     }
+    text.push_str("\n\n");
+    text.push_str(&protected_folder_note());
     Ok((cwd, (text, paths, true)))
+}
+
+fn protected_folder_note() -> String {
+    tr!(
+        "不要主动列出或进入桌面、下载、照片图库，或其他 App 的数据目录。只有用户给出了那里的具体路径时才去读。"
+    )
 }
 
 fn merge_conflict_note(

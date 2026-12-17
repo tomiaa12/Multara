@@ -530,6 +530,7 @@ defineExpose({
     <div class="thread-shadow" :class="{ 'is-top': rowsTop < 0 }" />
     <div
       v-if="stickyItem && sticky"
+      :key="stickyItem.item.id"
       ref="stickyEl"
       class="thread-sticky"
       :class="{ 'source-node-partially-visible': sticky.sourcePartiallyVisible }"

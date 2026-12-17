@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ChevronDown, ChevronUp, History, Pencil, Play, Plus, Trash2, Workflow, X } from "@lucide/vue";
 import type { Automation, AutomationRun, EditorSelectionContext, MessageAttachmentInput, WebhookDelivery } from "../domain/types";
-import { getWorkflow, listAutomationRuns, listWebhookDeliveries, savePastedAttachment, selectFilesOrFolders } from "../services/backend";
+import { getWorkflow, listAutomationRuns, listWebhookDeliveries, savePastedAttachment, selectFilesOrFolders, workspacePickDirectory } from "../services/backend";
 import { confirmDialog } from "../components/ui/confirm-dialog";
 import ChatComposer from "../components/chat/ChatComposer.vue";
 import ComposerPasteImages from "../components/chat/ComposerPasteImages.vue";
@@ -275,7 +275,7 @@ async function onDropOs(entries: OsDroppedEntry[]) {
 
 async function pickFilesOrFolders() {
   error.value = "";
-  const picked = await selectFilesOrFolders();
+  const picked = await selectFilesOrFolders(workspacePickDirectory(workspaces.value));
   if (!picked.length) return;
   for (const item of picked) {
     const name = item.path.split(/[\\/]/).pop() || item.path;

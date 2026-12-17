@@ -323,7 +323,7 @@ async function onDropOs(entries: OsDroppedEntry[]) {
 
 async function pickFilesOrFolders() {
   error.value = "";
-  const picked = await backend.selectFilesOrFolders();
+  const picked = await backend.selectFilesOrFolders(backend.workspacePickDirectory(workspaces.value));
   if (!picked.length) return;
   for (const item of picked) {
     const name = item.path.split(/[\\/]/).pop() || item.path;

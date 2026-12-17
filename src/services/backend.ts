@@ -1649,11 +1649,24 @@ export async function selectPaths(directory: boolean): Promise<string[]> {
 
 export type PickedPath = { path: string; isDirectory: boolean };
 
+/** 选择器的起始目录：优先工作区，没有则让后端从用户主目录打开。 */
+export function workspacePickDirectory(
+  workspaces: { workPath?: string | null; sourcePath?: string | null }[],
+): string | undefined {
+  for (const item of workspaces) {
+    const path = (item.workPath || item.sourcePath || "").trim();
+    if (path) return path;
+  }
+  return undefined;
+}
+
 /** 系统选择器：一次可多选文件和/或文件夹（macOS 支持混选）。 */
-export async function selectFilesOrFolders(): Promise<PickedPath[]> {
+export async function selectFilesOrFolders(directory?: string): Promise<PickedPath[]> {
   // 系统选择器会弹在主机上，网页设备不可用
   if (!hasBackend() || isWebClient()) return [];
-  return invoke<PickedPath[]>("select_files_or_folders");
+  return invoke<PickedPath[]>("select_files_or_folders", {
+    directory: directory?.trim() || null,
+  });
 }
 
 export async function selectFolders(): Promise<string[]> {

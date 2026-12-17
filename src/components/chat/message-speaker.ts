@@ -208,25 +208,54 @@ export function cardRunningAgentIds(card: ChatMessage, replies: ChatMessage[]): 
   return ids;
 }
 
-/** 卡片底部该显示谁：队员还在这张卡片的同一轮里跑。换了一轮就不再挂在这里。 */
+/** 这张卡片之后又开了新一轮，或又派了一张给同一个人。占位状态不要留在上面。 */
+function laterCardClaimsAgent(messages: ChatMessage[], cardId: string, agentId: string): boolean {
+  const grouped = assignmentReplies(messages);
+  let seen = false;
+  for (const message of messages) {
+    if (!seen) {
+      if (message.id === cardId) seen = true;
+      continue;
+    }
+    if (message.role === "user") return true;
+    const replies = grouped.get(message.id);
+    if (!replies) continue;
+    if (cardRunningAgentIds(message, replies).includes(agentId)) return true;
+  }
+  return false;
+}
+
+/**
+ * 卡片底部该显示谁。
+ * 直播气泡（`run:<id>`）在这张卡片里才挂头像和状态。
+ * 已落库的中途回报和下面正在跑的卡片共用同一个 run 时，状态留在下面那张，不留在上面。
+ */
 export function cardLiveAgentId(
   card: ChatMessage,
   replies: ChatMessage[],
   runStates: Record<string, RunEvent>,
   sessionId: string,
+  messages: ChatMessage[],
 ): string {
   const participants = cardRunningAgentIds(card, replies);
   if (!participants.length) return "";
-  const running = Object.values(runStates).find((event) =>
+  const runningEvents = Object.values(runStates).filter((event) =>
     event.sessionId === sessionId
-    && event.agentId
+    && Boolean(event.agentId)
     && participants.includes(event.agentId)
-    && (event.status === "queued" || event.status === "running"),
+    && (event.status === "queued" || event.status === "running")
+    && !event.runId.startsWith("pending:"),
   );
-  if (!running?.agentId) return "";
-  const memberReply = [...replies].reverse().find((item) => item.agentId === running.agentId);
-  if (memberReply?.runId && memberReply.runId !== running.runId) return "";
-  return running.agentId;
+  if (!runningEvents.length) return "";
+  const owned = runningEvents.find((event) =>
+    replies.some((item) => item.id === `run:${event.runId}`),
+  );
+  if (owned?.agentId) return owned.agentId;
+  const spoken = new Set(replies.map((item) => item.agentId).filter((id): id is string => Boolean(id)));
+  const waiting = runningEvents.find((event) => event.agentId && !spoken.has(event.agentId));
+  if (!waiting?.agentId) return "";
+  if (laterCardClaimsAgent(messages, card.id, waiting.agentId)) return "";
+  return waiting.agentId;
 }
 
 /** 这一轮已经派出去的队员。他们的进行中状态画在各自卡片里，不再堆到列表最下面。 */

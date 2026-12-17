@@ -931,6 +931,15 @@ onMounted(async () => {
   emitChange();
 });
 
+// 只读副本（粘在列表顶上的提问）会换消息但不一定换组件。initialNodes 只在挂载时写一次的话，顶上会一直留着前一轮的正文。
+watch(
+  () => (props.readonly ? nodesText(props.initialNodes ?? []) : ""),
+  (text, previous) => {
+    if (!props.readonly || text === previous) return;
+    restore(props.initialNodes ?? []);
+  },
+);
+
 watch(
   () => props.contexts.map((item) => `${item.id}:${item.text}`).join("|"),
   () => syncChipContexts(),

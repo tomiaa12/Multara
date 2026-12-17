@@ -463,7 +463,7 @@ function repliesOf(message: ChatMessage) {
 }
 
 function cardWorkingAgentId(message: ChatMessage) {
-  return cardLiveAgentId(message, repliesOf(message), store.runStates, message.sessionId);
+  return cardLiveAgentId(message, repliesOf(message), store.runStates, message.sessionId, displayMessages.value);
 }
 
 const canCreateSession = computed(() => !props.sessionId);
@@ -1318,7 +1318,7 @@ async function chooseAttachments() {
     return;
   }
   // 「文件/文件夹 → 从系统中选择」走上下文芯片，与拖入一致
-  const picked = await backend.selectFilesOrFolders();
+  const picked = await backend.selectFilesOrFolders(backend.workspacePickDirectory(projectWorkspaces()));
   if (!picked.length) return;
   for (const item of picked) {
     const name = item.path.split(/[\\/]/).pop() || item.path;
@@ -2025,6 +2025,7 @@ defineExpose({
       >
         <template #sticky="{ item: group }">
           <ChatMessageItem
+            :key="group.messages[0]!.id"
             :message="group.messages[0]!"
             :target-label="targetLabel"
             :target-avatar="targetAvatar"

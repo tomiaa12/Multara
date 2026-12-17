@@ -218,7 +218,7 @@ function repliesOf(message: ChatMessage) {
 }
 
 function cardWorkingAgentId(message: ChatMessage) {
-  return cardLiveAgentId(message, repliesOf(message), store.runStates, props.sessionId);
+  return cardLiveAgentId(message, repliesOf(message), store.runStates, props.sessionId, messages.value);
 }
 onActivated(() => {
   pageActive.value = true;
@@ -385,7 +385,7 @@ async function pasteOsFiles(entries: OsDroppedEntry[]) {
 }
 
 async function pickFilesOrFolders() {
-  const picked = await backend.selectFilesOrFolders();
+  const picked = await backend.selectFilesOrFolders(backend.workspacePickDirectory(workspaces.value));
   for (const item of picked) {
     const name = item.path.split(/[\\/]/).pop() || item.path;
     const chip = await externalPathChip(
@@ -732,6 +732,7 @@ watch(
     >
       <template #sticky="{ item: group }">
         <UserPrompt
+          :key="group.messages[0].id"
           :message="group.messages[0]"
           :target-label="agent?.name ?? t('inbox.agentFallback')"
           :target-avatar="agent?.avatar ?? 'M'"

@@ -10,5 +10,19 @@
 	<string>Multara 需要使用麦克风，以便在聊天输入框中进行语音听写。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Multara 使用系统语音识别，将语音转为聊天输入文字。</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Multara 需要读写你打开的项目。这些项目在「文稿」里，允许后覆盖的是整个文稿文件夹，不是单独一个需求。</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>只有从桌面选择文件，或命令碰到桌面上的路径时才需要。允许后覆盖的是整个桌面。</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>只有从「下载」选择文件，或命令碰到下载目录时才需要。允许后覆盖的是整个下载文件夹。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Multara 的项目不在照片图库里。只有你明确要选照片图库中的文件时才需要允许，否则可以拒绝。</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>只有选择 U 盘或外接磁盘上的文件时才需要。</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>只有选择网络磁盘上的文件时才需要。</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Multara 用系统脚本读写剪贴板中的文件，以便在文件树里复制和粘贴路径。</string>
 </dict>
 </plist>

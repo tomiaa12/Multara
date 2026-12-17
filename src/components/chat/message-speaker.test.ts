@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { applyLanguageSetting, t } from "../../i18n";
-import type { Agent, ChatMessage, ChatSession, Squad } from "../../domain/types";
+import type { Agent, ChatMessage, ChatSession, RunEvent, Squad } from "../../domain/types";
 import {
   assignmentReplies,
+  cardLiveAgentId,
   foldedAssignmentReplyIds,
   liveAssignmentAudience,
   openAssignmentAssigneeIds,
@@ -481,5 +482,115 @@ describe("assignment / speaker collapse", () => {
     expect(speakerForMessage(authored, agents, squads, "lead")?.name).toBe("队员乙");
     expect(speakerForMessage(authored, agents, squads, "lead")?.avatar).toBe("M");
     expect(speakerForMessage(anonymous, agents, squads, "lead")?.name).toBe(t("chat.commentAuthor"));
+  });
+});
+
+function run(partial: Pick<RunEvent, "runId" | "agentId" | "status">): RunEvent {
+  return {
+    sessionId: "s1",
+    chunk: null,
+    error: null,
+    timelineItem: null,
+    elapsedMs: null,
+    ...partial,
+  };
+}
+
+function assign(id: string, audienceId = "member"): ChatMessage {
+  return message({
+    id,
+    role: "assistant",
+    agentId: "lead",
+    messageKind: "assignment",
+    audienceType: "agent",
+    audienceId,
+  });
+}
+
+describe("cardLiveAgentId", () => {
+  const states = { "run-2": run({ runId: "run-2", agentId: "member", status: "running" }) };
+
+  it("直播气泡在这张卡片里时，状态挂在这里", () => {
+    const card = assign("a2");
+    const live = message({
+      id: "run:run-2",
+      role: "assistant",
+      agentId: "member",
+      audienceType: "agent",
+      audienceId: "lead",
+      runId: "run-2",
+      content: "正在发布",
+    });
+    const messages = [message({ id: "u1", role: "user" }), card, live];
+    const replies = assignmentReplies(messages).get("a2") ?? [];
+    expect(cardLiveAgentId(card, replies, states, "s1", messages)).toBe("member");
+  });
+
+  it("上面的卡片只有落库回报时，不再显示正在跑的头像和状态", () => {
+    const earlier = assign("a1");
+    const settled = message({
+      id: "settled",
+      role: "assistant",
+      agentId: "member",
+      audienceType: "agent",
+      audienceId: "lead",
+      runId: "run-2",
+      content: "插图已补上",
+    });
+    const summary = message({ id: "summary", role: "assistant", agentId: "lead", audienceType: "user", content: "可以再发一次" });
+    const later = assign("a2");
+    const live = message({
+      id: "run:run-2",
+      role: "assistant",
+      agentId: "member",
+      audienceType: "agent",
+      audienceId: "lead",
+      runId: "run-2",
+      content: "正在发布",
+    });
+    const messages = [message({ id: "u1", role: "user" }), earlier, settled, summary, later, live];
+    const grouped = assignmentReplies(messages);
+    expect(cardLiveAgentId(earlier, grouped.get("a1") ?? [], states, "s1", messages)).toBe("");
+    expect(cardLiveAgentId(later, grouped.get("a2") ?? [], states, "s1", messages)).toBe("member");
+  });
+
+  it("只写过一句没有 run 的评论时，也不要把后面的运行挂回来", () => {
+    const earlier = assign("a1");
+    const note = message({
+      id: "note",
+      role: "assistant",
+      agentId: "member",
+      audienceType: "agent",
+      audienceId: "lead",
+      messageKind: "card_note",
+      content: "还在对仓库",
+    });
+    const later = assign("a2");
+    const live = message({
+      id: "run:run-2",
+      role: "assistant",
+      agentId: "member",
+      runId: "run-2",
+    });
+    const messages = [message({ id: "u1", role: "user" }), earlier, note, later, live];
+    const grouped = assignmentReplies(messages);
+    expect(cardLiveAgentId(earlier, grouped.get("a1") ?? [], states, "s1", messages)).toBe("");
+    expect(cardLiveAgentId(later, grouped.get("a2") ?? [], states, "s1", messages)).toBe("member");
+  });
+
+  it("刚派出去、人还没开口时，状态留在这张卡片", () => {
+    const card = assign("a1");
+    const messages = [message({ id: "u1", role: "user" }), card];
+    expect(cardLiveAgentId(card, [], states, "s1", messages)).toBe("member");
+  });
+
+  it("换了一轮之后，上面那张还没回复的卡片不再占着状态", () => {
+    const card = assign("a1");
+    const messages = [
+      message({ id: "u1", role: "user" }),
+      card,
+      message({ id: "u2", role: "user" }),
+    ];
+    expect(cardLiveAgentId(card, [], states, "s1", messages)).toBe("");
   });
 });
