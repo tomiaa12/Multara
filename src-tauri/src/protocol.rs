@@ -848,30 +848,41 @@ impl AcpSession {
             );
         }
         let resume_id = resume_id.map(str::trim).filter(|id| !id.is_empty());
+        let mut handshake_error = None;
         let created = resume_id
             .and_then(|session_id| {
-                self.request(
+                match self.request(
                     "session/load",
                     json!({ "cwd": cwd, "mcpServers": mcp_servers, "sessionId": session_id }),
                     HANDSHAKE_TIMEOUT,
                     gate,
                     events,
-                )
-                .ok()
-                .filter(|value| session_id_of(value).is_some())
+                ) {
+                    Ok(value) if session_id_of(&value).is_some() => Some(value),
+                    Ok(_) => None,
+                    Err(error) => {
+                        handshake_error = Some(error);
+                        None
+                    }
+                }
             })
             .or_else(|| {
-                self.request(
+                match self.request(
                     "session/new",
                     json!({ "cwd": cwd, "mcpServers": mcp_servers }),
                     HANDSHAKE_TIMEOUT,
                     gate,
                     events,
-                )
-                .ok()
+                ) {
+                    Ok(value) => Some(value),
+                    Err(error) => {
+                        handshake_error = Some(error);
+                        None
+                    }
+                }
             });
         let Some(created) = created else {
-            return Err("Cursor 没有建立会话".into());
+            return Err(handshake_error.unwrap_or_else(|| "Cursor 没有建立会话".into()));
         };
         let session_id =
             session_id_of(&created).ok_or_else(|| "Cursor 没有返回会话".to_string())?;

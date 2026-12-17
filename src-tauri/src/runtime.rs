@@ -899,6 +899,8 @@ pub(crate) fn build_args(runtime_id: &str, assignment: &str, mode: RunMode) -> V
 
 /// 热进程用 `cursor-agent acp`。模型、本次 MCP 目录和 `--approve-mcps` 留着，
 /// `-p` / `--resume` / `--yolo` 丢掉：那些只属于一次性打印模式。
+/// `--trust` 单独补上：任务临时目录和未打开过的文件夹没有工作区信任，
+/// 不带这个参数时 `session/new` 会被拒绝。它只跳过信任提示，不代替 `--yolo`。
 pub fn cursor_acp_args(final_args: &[String]) -> Vec<String> {
     let mut leading = Vec::new();
     let mut trailing = Vec::new();
@@ -926,6 +928,7 @@ pub fn cursor_acp_args(final_args: &[String]) -> Vec<String> {
             _ => index += 1,
         }
     }
+    leading.push("--trust".into());
     leading.push("acp".into());
     leading.extend(trailing);
     leading
@@ -1767,6 +1770,7 @@ mod tests {
             [
                 "--model",
                 "composer-2.5",
+                "--trust",
                 "acp",
                 "--add-dir",
                 "/tmp/mcp",
