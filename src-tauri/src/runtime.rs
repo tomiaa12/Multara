@@ -864,7 +864,12 @@ pub(crate) fn build_args(runtime_id: &str, assignment: &str, mode: RunMode) -> V
         ],
         // Pi / Omp 没有可无头使用的 plan 模式，只开放只读工具即为原生只读约束。
         "pi" => {
-            let mut args = vec!["-p".into(), "--no-session".into(), "--mode".into(), "json".into()];
+            let mut args = vec![
+                "-p".into(),
+                "--no-session".into(),
+                "--mode".into(),
+                "json".into(),
+            ];
             if mode == RunMode::Plan {
                 args.extend([
                     "--tools".into(),
@@ -875,7 +880,12 @@ pub(crate) fn build_args(runtime_id: &str, assignment: &str, mode: RunMode) -> V
             args
         }
         "omp" => {
-            let mut args = vec!["-p".into(), "--no-session".into(), "--mode".into(), "json".into()];
+            let mut args = vec![
+                "-p".into(),
+                "--no-session".into(),
+                "--mode".into(),
+                "json".into(),
+            ];
             if mode == RunMode::Plan {
                 args.extend(["--tools".into(), "read,grep,glob".into()]);
             }
@@ -1691,7 +1701,8 @@ mod tests {
     #[test]
     fn claude_auto_initializes_the_control_channel_before_the_prompt() {
         assert!(build_args("claude", "hello", RunMode::Auto)
-            .iter().any(|arg| arg == "--no-session-persistence"));
+            .iter()
+            .any(|arg| arg == "--no-session-persistence"));
         let payload = super::stdin_prompt_for_mode("claude", "hello", RunMode::Auto).unwrap();
         let lines = String::from_utf8(payload).unwrap();
         let mut lines = lines.lines();

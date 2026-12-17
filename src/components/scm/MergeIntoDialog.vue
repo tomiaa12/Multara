@@ -65,6 +65,8 @@ const sourceLabel = ref(props.repository.branch || "HEAD");
 const sourceCommit = ref("");
 const origin = ref<MergePreview["origin"]>(null);
 const dirty = ref(false);
+const unpushed = ref(0);
+const missingUpstream = ref(false);
 const previewError = ref("");
 const running = ref(false);
 const refreshing = ref(false);
@@ -99,7 +101,14 @@ const pushLabel = computed(() => {
   return t("scm.merge.pushAfterCount", { remote: remoteCount.value, total: picked.value.length });
 });
 const loadingPreview = computed(() => picked.value.some((item) => item.loading));
-const canStart = computed(() => actionable.value.length > 0 && !loadingPreview.value && !running.value);
+const canStart = computed(() =>
+  actionable.value.length > 0
+  && !loadingPreview.value
+  && !running.value
+  && !dirty.value
+  && unpushed.value === 0
+  && !missingUpstream.value,
+);
 const startLabel = computed(() => {
   if (running.value) return t("scm.merge.running");
   if (actionable.value.length) return t("scm.merge.startCount", { count: actionable.value.length });
@@ -172,6 +181,8 @@ function applySource(preview: MergePreview) {
   sourceCommit.value = preview.sourceCommit;
   origin.value = preview.origin ?? null;
   dirty.value = preview.dirty;
+  unpushed.value = preview.unpushed ?? 0;
+  missingUpstream.value = Boolean(preview.missingUpstream);
 }
 
 function isPicked(name: string) {
@@ -556,8 +567,10 @@ onMounted(() => {
               <p v-if="conflictOutcome" class="merge-note">
                 {{ t('scm.merge.conflictTodo', { pushSuffix: conflictOutcome.result?.mergeSession?.push ? t('scm.merge.conflictPushSuffix') : '' }) }}
               </p>
-              <div v-if="dirty || checkoutNotes.length" class="merge-warn-box">
+              <div v-if="dirty || unpushed || missingUpstream || checkoutNotes.length" class="merge-warn-box">
                 <p v-if="dirty">{{ t('scm.merge.dirtyWarning') }}</p>
+                <p v-else-if="missingUpstream">{{ t('scm.merge.noUpstreamWarning') }}</p>
+                <p v-else-if="unpushed">{{ t('scm.merge.unpushedWarning', { count: unpushed }) }}</p>
                 <p v-for="note in checkoutNotes" :key="note">{{ note }}</p>
               </div>
             </div>

@@ -1885,11 +1885,18 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 fingerprint,
                 WarmTurn {
                     run: run.clone(),
-                    prompt: if crate::cli_history::ephemeral(&launch_provider) && !history.is_empty() {
+                    prompt: if crate::cli_history::ephemeral(&launch_provider)
+                        && !history.is_empty()
+                    {
                         // A live process already has its own turns. Only replay other agents' messages.
-                        let missed = app.state::<AppState>().lock_db().ok().and_then(|db|
-                            conversation::missed_block(&db, &run.session_id, &run.agent_id).ok()
-                        ).unwrap_or_else(|| history.clone());
+                        let missed = app
+                            .state::<AppState>()
+                            .lock_db()
+                            .ok()
+                            .and_then(|db| {
+                                conversation::missed_block(&db, &run.session_id, &run.agent_id).ok()
+                            })
+                            .unwrap_or_else(|| history.clone());
                         prompt.replacen(&history, &missed, 1)
                     } else {
                         prompt.clone()
@@ -1994,7 +2001,8 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             for (key, value) in &mcp_launch.env {
                 command.env(key, value);
             }
-            if let Err(error) = crate::cli_history::configure(&app, &launch_provider, &mut command) {
+            if let Err(error) = crate::cli_history::configure(&app, &launch_provider, &mut command)
+            {
                 if let Some(generation) = warm_generation {
                     release_warm_slot(&warm_key, generation);
                 }
@@ -5543,7 +5551,7 @@ fn merge_conflict_note(
         };
         if owner == session_id && rows.len() == 1 {
             lines.push(tr!(
-                "当前工作区 `{path}` 是「合并到其他分支」的临时目录，只用来解决冲突。方向是把 `{source}` 合并进 `{target}`：目录已经检出在目标分支上，merge 已经开始。不要把目标分支拉到原来的开发目录，也不要在这里再执行 git merge、pull、checkout、switch。{files}",
+                "当前工作区 `{path}` 是「合并到其他分支」的临时目录，只用来解决冲突。方向是把 `{source}` 合并进 `{target}`：目录已经检出在目标分支上，merge 已经开始。不要把目标分支拉到原来的开发目录，也不要在这里再执行 git merge、pull、checkout、switch。冲突改完后先提交并推送，再执行 `multara workspace merge-leave`。仓库没有远程时，提交干净即可。{files}",
                 path = path,
                 source = source,
                 target = target,
@@ -5551,7 +5559,7 @@ fn merge_conflict_note(
             ));
         } else {
             lines.push(tr!(
-                "临时工作区 `{path}` 正在把 `{source}` 合并到 `{target}`。它只用来解决冲突，源码管理会把它和来源仓库并列显示。只在这个目录里改冲突，不要把目标分支拉到原来的开发目录，也不要再执行 git merge、pull、checkout、switch。冲突改完并提交干净后，执行 `multara workspace merge-leave` 回到原来的工作区。{files}",
+                "临时工作区 `{path}` 正在把 `{source}` 合并到 `{target}`。它只用来解决冲突，源码管理会把它和来源仓库并列显示。只在这个目录里改冲突，不要把目标分支拉到原来的开发目录，也不要再执行 git merge、pull、checkout、switch。冲突改完后先提交并推送，再执行 `multara workspace merge-leave` 回到原来的工作区。仓库没有远程时，提交干净即可。{files}",
                 path = path,
                 source = source,
                 target = target,
@@ -5562,7 +5570,7 @@ fn merge_conflict_note(
     }
     if rows.len() > 1 {
         lines.push(tr!(
-            "同一个项目合到多个分支时，上面每个冲突都是一个临时工作区，源码管理会同时列出。全部提交干净后再执行 `multara workspace merge-leave`。"
+            "同一个项目合到多个分支时，上面每个冲突都是一个临时工作区，源码管理会同时列出。全部提交并推送后再执行 `multara workspace merge-leave`。仓库没有远程时，提交干净即可。"
         ));
     }
     Some((lines.join("\n\n"), paths))
@@ -7560,14 +7568,13 @@ fn persist_timeline_item(app: &AppHandle, run_id: &str, session_id: &str, item: 
 #[cfg(test)]
 mod tests {
     use super::{
-        claude_control_response, is_stream_turn_result, keep_warm_stdin, merge_timeline_item,
-        scrub_ping_timeout_text, PingTimeoutText,
-        normalize_runtime_line, push_tail, remember_claude_block, replace_assignment,
-        runtime_stdin_payload, sanitize_value, should_merge_timeline, stamp_claude_tool_delta,
-        stream_result_is_error, timeline_item, tool_result_output_text, tool_use_event,
-        mark_text_after_tools,
-        truncate_and_redact, NormalizedEvent, PendingStream, ToolErrorActor, ToolErrorTracker,
-        DIFF_OMITTED, MAX_CONSECUTIVE_TOOL_ERRORS,
+        claude_control_response, is_stream_turn_result, keep_warm_stdin, mark_text_after_tools,
+        merge_timeline_item, normalize_runtime_line, push_tail, remember_claude_block,
+        replace_assignment, runtime_stdin_payload, sanitize_value, scrub_ping_timeout_text,
+        should_merge_timeline, stamp_claude_tool_delta, stream_result_is_error, timeline_item,
+        tool_result_output_text, tool_use_event, truncate_and_redact, NormalizedEvent,
+        PendingStream, PingTimeoutText, ToolErrorActor, ToolErrorTracker, DIFF_OMITTED,
+        MAX_CONSECUTIVE_TOOL_ERRORS,
     };
     use rusqlite::params;
     use serde_json::{json, Value};
@@ -7584,7 +7591,9 @@ mod tests {
             _ => panic!("expected the answer to remain"),
         }
         assert!(matches!(
-            scrub_ping_timeout_text("正文里提到 Error: RetriableError: [unavailable] PING timed out 之后还有话"),
+            scrub_ping_timeout_text(
+                "正文里提到 Error: RetriableError: [unavailable] PING timed out 之后还有话"
+            ),
             PingTimeoutText::Keep
         ));
     }
@@ -8727,10 +8736,7 @@ mod tests {
         let mut more = text_event("后半句。", false);
         mark_text_after_tools(&mut more, &mut after_tools);
         assert!(!more.replaces_final_text);
-        assert!(should_merge_timeline(
-            &timeline_item(2, answer),
-            &more
-        ));
+        assert!(should_merge_timeline(&timeline_item(2, answer), &more));
     }
 
     #[test]

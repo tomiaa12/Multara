@@ -44,9 +44,10 @@ pub fn is_file_mutation_tool(tool: &str, input: Option<&Value>) -> bool {
     let name = tool.trim();
     // ACP 标题是 `Edit File` 或 `Edit \`path\``，工具名在第一个词上。
     let head = name.split([' ', '`']).next().unwrap_or(name).trim();
-    if FILE_MUTATION_TOOLS.iter().any(|item| {
-        item.eq_ignore_ascii_case(name) || item.eq_ignore_ascii_case(head)
-    }) {
+    if FILE_MUTATION_TOOLS
+        .iter()
+        .any(|item| item.eq_ignore_ascii_case(name) || item.eq_ignore_ascii_case(head))
+    {
         return true;
     }
     let lower = name.to_ascii_lowercase();

@@ -16,7 +16,6 @@ use crate::{
         expand_user_path, get_git_workspace, get_workspace, off_main, setting_value,
         validate_chat_target,
     },
-    git::output,
     git_merge::{self, MergePlan, MergeTarget},
     models::{ChatSession, Workspace},
 };
@@ -115,6 +114,10 @@ pub struct MergePreview {
     pub source_label: String,
     pub source_commit: String,
     pub dirty: bool,
+    /// 相对上游还没推送的提交数。没有上游时为 0，看 `missing_upstream`。
+    pub unpushed: u32,
+    /// 仓库有远程，但当前分支还没设置上游。
+    pub missing_upstream: bool,
     pub has_remote: bool,
     pub origin: Option<MergeOrigin>,
     pub target: Option<MergeTargetPreview>,
@@ -318,10 +321,9 @@ pub async fn git_merge_preview(
         };
         let root = workspace.work_path.as_str();
         let head = git_merge::head_commit(&git, root)?;
-        let dirty = !output(&git, root, &["status", "--porcelain"])?
-            .trim()
-            .is_empty();
+        let publication = crate::git::worktree_publication(&git, root)?;
         let has_remote = crate::git::remotes(&git, root).is_ok_and(|items| !items.is_empty());
+        let missing_upstream = has_remote && !publication.has_upstream;
         let origin = origin.map(|(base_ref, base_commit)| {
             let (commits, files) = git_merge::compare(&git, root, &base_commit, &head);
             MergeOrigin {
@@ -396,7 +398,13 @@ pub async fn git_merge_preview(
         Ok(MergePreview {
             source_label: git_merge::head_label(&git, root),
             source_commit: head.chars().take(7).collect(),
-            dirty,
+            dirty: publication.dirty,
+            unpushed: if missing_upstream {
+                0
+            } else {
+                publication.ahead
+            },
+            missing_upstream,
             has_remote,
             origin,
             target,
@@ -431,10 +439,8 @@ pub fn merge_into_branch_blocking(
     validate_chat_target(&input.chat_target_type, &input.chat_target_id)?;
     let (workspace, git, isolation_base) = {
         let workspace = get_git_workspace(db, &input.workspace_id)?;
-        if workspace.session_id.is_some() {
-            return Err(tr!("这是合并用的临时工作区，请在原来的工作区里发起合并"));
-        }
         let git = setting_value(db, "gitExecutable", "git");
+        let workspace = return_to_source_for_merge(db, &git, workspace)?;
         let isolation_base = expand_user_path(&setting_value(db, "isolationRoot", ""));
         (workspace, git, isolation_base)
     };
@@ -852,14 +858,7 @@ pub async fn git_leave_merge_session(merge_id: String, app: AppHandle) -> Result
             let workspace = get_workspace(&db, &merge.workspace_id)?;
             (merge, workspace, setting_value(&db, "gitExecutable", "git"))
         };
-        if git_merge::rev(&git, &workspace.work_path, "MERGE_HEAD").is_some() {
-            return Err(tr!("合并还没提交，先在源码管理里提交，再回到原来的工作区"));
-        }
-        let dirty = crate::git::output(&git, &workspace.work_path, &["status", "--porcelain"])
-            .unwrap_or_default();
-        if !dirty.trim().is_empty() {
-            return Err(tr!("工作区还有未提交的改动，提交干净后再回到原来的工作区"));
-        }
+        ensure_committed_and_pushed(&git, &workspace.work_path)?;
         let mut db = state.lock_db()?;
         close_merge(&mut db, &merge, &workspace, &git, "left")
     })
@@ -872,15 +871,127 @@ pub fn leave_merge_blocking(db: &mut Connection, merge_id: &str) -> Result<(), S
     ensure_session_idle(db, &merge.session_id)?;
     let workspace = get_workspace(db, &merge.workspace_id)?;
     let git = setting_value(db, "gitExecutable", "git");
-    if git_merge::rev(&git, &workspace.work_path, "MERGE_HEAD").is_some() {
-        return Err(tr!("合并还没提交，先在源码管理里提交，再回到原来的工作区"));
-    }
-    let dirty = crate::git::output(&git, &workspace.work_path, &["status", "--porcelain"])
-        .unwrap_or_default();
-    if !dirty.trim().is_empty() {
-        return Err(tr!("工作区还有未提交的改动，提交干净后再回到原来的工作区"));
-    }
+    ensure_committed_and_pushed(&git, &workspace.work_path)?;
     close_merge(db, &merge, &workspace, &git, "left")
+}
+
+/// 合并到其他分支，或回到原来的工作区之前：未提交、未推送都直接失败。
+fn ensure_committed_and_pushed(git: &str, root: &str) -> Result<(), String> {
+    if git_merge::rev(git, root, "MERGE_HEAD").is_some() {
+        return Err(tr!("这个工作区的合并还没提交，提交并推送后再继续"));
+    }
+    let publication = crate::git::worktree_publication(git, root)?;
+    let has_remote = crate::git::remotes(git, root).is_ok_and(|items| !items.is_empty());
+    match publication_block(
+        publication.dirty,
+        has_remote,
+        publication.has_upstream,
+        publication.ahead,
+    ) {
+        PublicationBlock::Ready => Ok(()),
+        PublicationBlock::Dirty => Err(tr!("这个工作区还有未提交的改动，提交并推送后再继续")),
+        PublicationBlock::NoUpstream => {
+            Err(tr!("这个工作区的当前分支还没有推送到远程，推送后再继续"))
+        }
+        PublicationBlock::Ahead(count) => Err(tr!(
+            "这个工作区还有 {count} 个提交没有推送，推送后再继续",
+            count = count
+        )),
+    }
+}
+
+enum PublicationBlock {
+    Ready,
+    Dirty,
+    NoUpstream,
+    Ahead(u32),
+}
+
+fn publication_block(
+    dirty: bool,
+    has_remote: bool,
+    has_upstream: bool,
+    ahead: u32,
+) -> PublicationBlock {
+    if dirty {
+        return PublicationBlock::Dirty;
+    }
+    if !has_remote {
+        return PublicationBlock::Ready;
+    }
+    if !has_upstream {
+        return PublicationBlock::NoUpstream;
+    }
+    if ahead > 0 {
+        return PublicationBlock::Ahead(ahead);
+    }
+    PublicationBlock::Ready
+}
+
+/// 若当前在冲突用的临时工作区，或来源工作区还有没结束的合并，先确认那些目录已经提交并推送，再删掉临时目录，回到来源工作区。
+fn return_to_source_for_merge(
+    db: &mut Connection,
+    git: &str,
+    workspace: Workspace,
+) -> Result<Workspace, String> {
+    let (source, temps) = if workspace.session_id.is_some() {
+        let Some(merge) = resolving_by_workspace(db, &workspace.id)? else {
+            return Err(tr!("这是合并用的临时工作区，请在原来的工作区里发起合并"));
+        };
+        let source = get_git_workspace(db, &merge.source_workspace_id)?;
+        (source, vec![merge])
+    } else {
+        let temps = resolving_by_source(db, &workspace.id)?;
+        (workspace, temps)
+    };
+    let mut temp_workspaces = Vec::new();
+    for merge in &temps {
+        temp_workspaces.push(get_workspace(db, &merge.workspace_id)?);
+    }
+    for temp in &temp_workspaces {
+        ensure_committed_and_pushed(git, &temp.work_path)?;
+    }
+    for (merge, temp) in temps.iter().zip(temp_workspaces.iter()) {
+        close_merge(db, merge, temp, git, "left")?;
+    }
+    ensure_committed_and_pushed(git, &source.work_path)?;
+    Ok(source)
+}
+
+fn resolving_by_workspace(
+    db: &Connection,
+    workspace_id: &str,
+) -> Result<Option<MergeSession>, String> {
+    db.query_row(
+        "SELECT id, project_id, session_id, workspace_id, source_workspace_id,
+                source_label, target_branch, target_remote, push, conflicts, created_at
+         FROM merge_sessions WHERE workspace_id=?1 AND status='resolving'",
+        [workspace_id],
+        merge_session_from_row,
+    )
+    .optional()
+    .map_err(|error| error.to_string())
+}
+
+fn resolving_by_source(
+    db: &Connection,
+    source_workspace_id: &str,
+) -> Result<Vec<MergeSession>, String> {
+    let mut statement = db
+        .prepare(
+            "SELECT id, project_id, session_id, workspace_id, source_workspace_id,
+                    source_label, target_branch, target_remote, push, conflicts, created_at
+             FROM merge_sessions
+             WHERE source_workspace_id=?1 AND status='resolving'
+             ORDER BY created_at",
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([source_workspace_id], merge_session_from_row)
+        .map_err(|error| error.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+    Ok(rows)
 }
 
 /// 删除临时 Worktree 和它在数据库里的工作区记录；聊天会话保留，作为这次合并的记录。
@@ -915,7 +1026,7 @@ fn close_merge(
 
 #[cfg(test)]
 mod tests {
-    use super::target_merge_in_progress;
+    use super::{publication_block, target_merge_in_progress, PublicationBlock};
 
     fn open() -> rusqlite::Connection {
         let db = rusqlite::Connection::open_in_memory().unwrap();
@@ -944,5 +1055,29 @@ mod tests {
         assert!(target_merge_in_progress(&db, "client", "sit", None).unwrap());
         assert!(!target_merge_in_progress(&db, "client", "release", None).unwrap());
         assert!(!target_merge_in_progress(&db, "missing", "sit", None).unwrap());
+    }
+
+    #[test]
+    fn unpublished_work_blocks_merge_and_leave() {
+        assert!(matches!(
+            publication_block(true, true, true, 0),
+            PublicationBlock::Dirty
+        ));
+        assert!(matches!(
+            publication_block(false, true, false, 0),
+            PublicationBlock::NoUpstream
+        ));
+        assert!(matches!(
+            publication_block(false, true, true, 2),
+            PublicationBlock::Ahead(2)
+        ));
+        assert!(matches!(
+            publication_block(false, false, false, 3),
+            PublicationBlock::Ready
+        ));
+        assert!(matches!(
+            publication_block(false, true, true, 0),
+            PublicationBlock::Ready
+        ));
     }
 }

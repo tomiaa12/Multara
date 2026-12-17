@@ -258,7 +258,9 @@ fn android_toolchain_note() -> String {
 
 pub(crate) fn sdk_roots() -> Vec<PathBuf> {
     sdk_root_candidates(|key| std::env::var_os(key))
-        .into_iter().filter(|root| root.is_dir()).collect()
+        .into_iter()
+        .filter(|root| root.is_dir())
+        .collect()
 }
 
 fn sdk_root_candidates(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Vec<PathBuf> {
@@ -282,10 +284,16 @@ fn sdk_root_candidates(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Vec<
     // ANDROID_SDK_HOME normally points to the Android user-data parent.
     // Accept a legacy SDK-valued setting only when it contains SDK tools.
     if let Some(legacy) = env("ANDROID_SDK_HOME").map(PathBuf::from) {
-        if legacy.join("platform-tools").is_dir() { roots.push(legacy); }
+        if legacy.join("platform-tools").is_dir() {
+            roots.push(legacy);
+        }
     }
     let mut unique = Vec::new();
-    for root in roots { if !unique.contains(&root) { unique.push(root); } }
+    for root in roots {
+        if !unique.contains(&root) {
+            unique.push(root);
+        }
+    }
     unique
 }
 
@@ -1544,14 +1552,21 @@ fn live_ref_point(id: &str, refer: &str) -> Result<(u32, u32), String> {
                 node_id.is_empty() && element_kind(line) == kind && quoted_label(line) == label
             })
             .collect();
-        let original = (saved["x"].as_u64().unwrap_or_default() as u32,
-            saved["y"].as_u64().unwrap_or_default() as u32);
+        let original = (
+            saved["x"].as_u64().unwrap_or_default() as u32,
+            saved["y"].as_u64().unwrap_or_default() as u32,
+        );
         let mut points = matches.iter().filter_map(|line| centre_of(line));
         if let Some(first) = points.next() {
             if points.next().is_none() {
                 return Ok(first);
             }
-            if matches.iter().filter(|line| centre_of(line) == Some(original)).count() == 1 {
+            if matches
+                .iter()
+                .filter(|line| centre_of(line) == Some(original))
+                .count()
+                == 1
+            {
                 return Ok(original);
             }
         }
@@ -1775,8 +1790,7 @@ fn record_start(id: &str, file: &str) -> Result<String, String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| error.to_string())?;
-    let state =
-        serde_json::json!({ "pid": child.id(), "path": path, "kind": kind, "serial": value, "recording": recording });
+    let state = serde_json::json!({ "pid": child.id(), "path": path, "kind": kind, "serial": value, "recording": recording });
     let state_path = record_state_path(id).ok_or_else(|| "device.unknown".to_string())?;
     if let Some(parent) = state_path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -1798,7 +1812,9 @@ fn record_stop(id: &str) -> Result<String, String> {
         .and_then(Value::as_u64)
         .ok_or_else(|| "record start first".to_string())?;
     if state["kind"] == "ios" {
-        let _ = crate::process::command("kill").args(["-INT", &pid.to_string()]).status();
+        let _ = crate::process::command("kill")
+            .args(["-INT", &pid.to_string()])
+            .status();
         std::thread::sleep(Duration::from_millis(650));
     }
     let path = state
@@ -1812,7 +1828,8 @@ fn record_stop(id: &str) -> Result<String, String> {
             .map_err(|e| e.to_string())?;
         let remote = format!("/sdcard/multara-{recording}.mp4");
         // Match only this session's output file, even if another recorder is active.
-        let script = format!(r#"for p in $(pidof screenrecord); do
+        let script = format!(
+            r#"for p in $(pidof screenrecord); do
           case "$(cat /proc/$p/cmdline 2>/dev/null | tr '\000' ' ')" in
             *' {remote} '*) kill -2 "$p" || exit 1
               for i in 1 2 3 4 5 6 7 8 9 10; do
@@ -1822,7 +1839,8 @@ fn record_stop(id: &str) -> Result<String, String> {
               exit 1 ;;
           esac
         done
-        test -s {remote}"#);
+        test -s {remote}"#
+        );
         adb(&[serial, "shell", &script])?;
         adb(&[serial, "pull", &remote, &path])?;
         if fs::metadata(&path).map_or(true, |m| m.len() == 0) {
@@ -1851,8 +1869,11 @@ pub(crate) fn device_kind(id: &str) -> Result<(String, String), String> {
 fn device_point_size(id: &str) -> Result<(u32, u32), String> {
     let (kind, value) = device_kind(id)?;
     if kind == "ios" {
-        return Ok(ios_elements(&value).ok().and_then(|(_, size)| size)
-            .filter(|&(w, h)| w > 0 && h > 0).unwrap_or((390, 844)));
+        return Ok(ios_elements(&value)
+            .ok()
+            .and_then(|(_, size)| size)
+            .filter(|&(w, h)| w > 0 && h > 0)
+            .unwrap_or((390, 844)));
     }
     let text = adb(&[&value, "shell", "wm", "size"])?;
     parse_wm_size(&text).ok_or_else(|| "device.unknown".into())
@@ -1935,7 +1956,11 @@ fn android_elements(xml: &str, width: u32, height: u32) -> Vec<String> {
         };
         let label = if text.is_empty() && desc.is_empty() {
             xml_attr(node, "hint").unwrap_or_default()
-        } else if text.is_empty() { desc } else { text };
+        } else if text.is_empty() {
+            desc
+        } else {
+            text
+        };
         let label: String = label.chars().take(70).collect();
         let node_id = xml_attr(node, "resource-id").unwrap_or_default();
         let id_suffix = if node_id.is_empty() {
@@ -2027,14 +2052,19 @@ fn walk_ios_tree(node: &Value, lines: &mut Vec<String>, points: &mut Option<(u32
         let width = json_u32(frame.get("width"));
         let height = json_u32(frame.get("height"));
         let role = kind.to_ascii_lowercase().replace(' ', "");
-        let field = role.contains("textfield") || role.contains("textarea")
-            || role.contains("textview") || role.contains("searchfield") || role == "field";
-        let button = role.ends_with("button") || role.ends_with("switch") || role.ends_with("checkbox");
-        if width > 0
-            && height > 0
-            && (!label.is_empty() || !value.is_empty() || field || button)
-        {
-            let shown = if label.is_empty() && !role.contains("secure") { value } else { label };
+        let field = role.contains("textfield")
+            || role.contains("textarea")
+            || role.contains("textview")
+            || role.contains("searchfield")
+            || role == "field";
+        let button =
+            role.ends_with("button") || role.ends_with("switch") || role.ends_with("checkbox");
+        if width > 0 && height > 0 && (!label.is_empty() || !value.is_empty() || field || button) {
+            let shown = if label.is_empty() && !role.contains("secure") {
+                value
+            } else {
+                label
+            };
             let shown: String = shown.chars().take(70).collect();
             let name = if field {
                 "field"
@@ -2111,7 +2141,11 @@ pub async fn list_host_devices() -> DeviceList {
 
 #[tauri::command]
 pub async fn device_power(id: String, on: bool) -> Result<(), String> {
-    off_main(move || {let _guard=crate::testing::manual(&id)?; set_power(&id, on)}).await?
+    off_main(move || {
+        let _guard = crate::testing::manual(&id)?;
+        set_power(&id, on)
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -2153,7 +2187,7 @@ pub fn device_input(
     y2: Option<u32>,
     text: Option<String>,
 ) -> Result<(), String> {
-    let _guard=crate::testing::manual(&id)?;
+    let _guard = crate::testing::manual(&id)?;
     input(&id, &action, x, y, x2, y2, text.as_deref())
 }
 
@@ -2486,7 +2520,7 @@ pub async fn device_action(
     longitude: Option<f64>,
 ) -> Result<(), String> {
     off_main(move || {
-        let _guard=crate::testing::manual(&id)?;
+        let _guard = crate::testing::manual(&id)?;
         apply_action(
             &id,
             &action,
@@ -2503,7 +2537,11 @@ pub async fn device_action(
 
 #[tauri::command]
 pub async fn device_ui(id: String, action: String, value: String) -> Result<(), String> {
-    off_main(move || {let _guard=crate::testing::manual(&id)?; set_ui(&id, &action, &value)}).await?
+    off_main(move || {
+        let _guard = crate::testing::manual(&id)?;
+        set_ui(&id, &action, &value)
+    })
+    .await?
 }
 
 #[cfg(test)]
@@ -2518,17 +2556,29 @@ mod tests {
             _ => None,
         });
         assert_eq!(roots[0], std::path::PathBuf::from("explicit-sdk"));
-        assert_eq!(roots[1], std::path::PathBuf::from("local-app-data").join("Android/Sdk"));
-        assert!(roots.contains(&std::path::PathBuf::from("windows-profile").join("AppData/Local/Android/Sdk")));
+        assert_eq!(
+            roots[1],
+            std::path::PathBuf::from("local-app-data").join("Android/Sdk")
+        );
+        assert!(roots.contains(
+            &std::path::PathBuf::from("windows-profile").join("AppData/Local/Android/Sdk")
+        ));
     }
 
     #[test]
     fn installed_sdk_can_list_existing_local_avds() {
         // Integration check only when this machine has the SDK installed.
-        let Some(bin) = super::resolve_emulator() else { return; };
-        if std::env::var_os("MULTARA_TEST_LOCAL_AVDS").is_none() { return; }
+        let Some(bin) = super::resolve_emulator() else {
+            return;
+        };
+        if std::env::var_os("MULTARA_TEST_LOCAL_AVDS").is_none() {
+            return;
+        }
         let list = super::command_stdout(&bin, &["-list-avds"]).expect("list local AVDs");
-        assert!(!super::parse_avds(&list).is_empty(), "expected a configured local AVD");
+        assert!(
+            !super::parse_avds(&list).is_empty(),
+            "expected a configured local AVD"
+        );
         assert!(super::resolve_adb().is_some());
     }
 
@@ -2539,8 +2589,11 @@ mod tests {
             .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
         let probe = r#"Add-Type -Name ConsoleProbe -Namespace Multara -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();' -ErrorAction Stop
 [Multara.ConsoleProbe]::GetConsoleWindow().ToInt64()"#;
-        let output = super::command_stdout(&shell, &["-NoProfile", "-NonInteractive", "-Command", probe])
-            .expect("run console probe through device discovery");
+        let output = super::command_stdout(
+            &shell,
+            &["-NoProfile", "-NonInteractive", "-Command", probe],
+        )
+        .expect("run console probe through device discovery");
         assert_eq!(output.trim(), "0", "device probe has a console window");
     }
 
@@ -2664,9 +2717,13 @@ FATAL        | Your device does not have enough disk space to run avd: `Pixel_9a
     #[test]
     fn login_controls_include_anonymous_toggles_and_hide_passwords() {
         let xml = r#"<hierarchy><node checkable="true" bounds="[10,20][30,40]"/><node class="android.widget.EditText" text="secret" password="true" hint="PIN" bounds="[0,50][80,80]"/></hierarchy>"#;
-        assert_eq!(android_elements(xml, 100, 200), vec![
-            "- button \"\" centre=(20,30)", "- field \"PIN\" centre=(40,65)"
-        ]);
+        assert_eq!(
+            android_elements(xml, 100, 200),
+            vec![
+                "- button \"\" centre=(20,30)",
+                "- field \"PIN\" centre=(40,65)"
+            ]
+        );
     }
 
     #[test]

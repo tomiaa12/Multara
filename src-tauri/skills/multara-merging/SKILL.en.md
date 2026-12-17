@@ -18,12 +18,13 @@ When the user says "merge into sit", "land on main", "publish to a branch", or o
 - `--skip-verify` skips pre-push hooks. Use it only when a hook fails because of the environment, or when the user asks to skip hooks.
 - Do not switch, create, or delete branches. Do not run `git checkout` or `git switch`.
 - Do not `git fetch` and then `git merge` or `git pull` in the current directory. Do not `git update-ref` or reset the target branch.
+- Merging first returns to the previous workspace. If that git still has uncommitted changes, or commits that are not pushed, `workspace merge` and `workspace merge-leave` fail and say why. Commit and push, then continue. A repository with no remote does not need a push.
 
 stdout is JSON. Stop when `status` is `merged` or `up_to_date`.
 
 - `pushed: false`: this run did not push. To publish, run the same command again with `--push`.
 - `localUpdated: false` and `notes` tell you to pull in another directory: that path is the target branch's own checkout, not the current workspace. Do not merge the target into the current directory.
-- `status: conflict`: resolve conflicts only in the temporary directory. Source control lists it. Edit conflict files there; do not run `git merge`, `pull`, `checkout`, or `switch` again. After the merge commit is clean, run `multara workspace merge-leave` to return to the original workspace. Each conflict has its own temporary directory.
+- `status: conflict`: resolve conflicts only in the temporary directory. Source control lists it. Edit conflict files there; do not run `git merge`, `pull`, `checkout`, or `switch` again. After the merge commit is pushed, run `multara workspace merge-leave` to return to the original workspace. A repository with no remote only needs a clean commit. Each conflict has its own temporary directory.
 - Push rejected (the target has new commits, not a fast-forward): tell the user the result, then stop.
 
 ## The only reverse direction

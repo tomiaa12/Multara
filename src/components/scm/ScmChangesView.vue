@@ -231,6 +231,13 @@ const mergeTreeClean = computed(() =>
     && props.repository.changes.length === 0,
   ),
 );
+const mergeNeedsPush = computed(() => {
+  const repository = props.repository;
+  if (!mergeTreeClean.value || !repository?.hasRemote) return "";
+  if (!repository.upstream) return t("scm.mergeNoUpstreamHint");
+  if (repository.ahead > 0) return t("scm.mergeUnpushedHint", { count: repository.ahead });
+  return "";
+});
 
 const checkoutList = computed(() => {
   if (!props.repository) return [] as CheckoutRow[];
@@ -532,6 +539,9 @@ function onPrimary() {
           <div v-if="mergeSession" class="scm-merge-session">
             <p v-if="unresolvedCount">
               {{ t("scm.mergeEnvHint", { source: mergeSession.sourceLabel, target: mergeTargetLabel }) }}
+            </p>
+            <p v-else-if="mergeNeedsPush">
+              {{ mergeNeedsPush }}
             </p>
             <p v-else-if="mergeTreeClean">
               {{ t("scm.mergeCleanHint", { source: mergeSession.sourceLabel, target: mergeTargetLabel }) }}

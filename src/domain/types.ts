@@ -850,8 +850,12 @@ export interface MergeSession {
 export interface MergePreview {
   sourceLabel: string;
   sourceCommit: string;
-  /** 有未提交改动：这些改动不会被合并 */
+  /** 有未提交改动。合并和回到原来的工作区都会因此失败。 */
   dirty: boolean;
+  /** 相对上游还没推送的提交数。 */
+  unpushed: number;
+  /** 有远程，但当前分支还没设置上游。 */
+  missingUpstream: boolean;
   hasRemote: boolean;
   /** Worktree 创建时的来源分支 */
   origin?: { baseRef: string; baseCommit: string; commits: number; files: number } | null;

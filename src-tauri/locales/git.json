@@ -556,5 +556,29 @@
     "zh-TW": "不能刪除受保護遠端分支 {upstream}",
     "ja": "保護されたリモートブランチ {upstream} は削除できません",
     "ko": "보호된 원격 브랜치 {upstream}는 삭제할 수 없습니다"
+  },
+  "这个工作区的合并还没提交，提交并推送后再继续": {
+    "en": "This workspace still has an uncommitted merge. Commit and push it before continuing",
+    "zh-TW": "這個工作區的合併還沒提交，提交並推送後再繼續",
+    "ja": "このワークスペースのマージはまだコミットされていません。コミットして push してから続けてください",
+    "ko": "이 작업 영역의 병합이 아직 커밋되지 않았습니다. 커밋하고 푸시한 뒤 계속하세요"
+  },
+  "这个工作区还有未提交的改动，提交并推送后再继续": {
+    "en": "This workspace still has uncommitted changes. Commit and push them before continuing",
+    "zh-TW": "這個工作區還有未提交的改動，提交並推送後再繼續",
+    "ja": "このワークスペースには未コミットの変更があります。コミットして push してから続けてください",
+    "ko": "이 작업 영역에 커밋되지 않은 변경이 있습니다. 커밋하고 푸시한 뒤 계속하세요"
+  },
+  "这个工作区的当前分支还没有推送到远程，推送后再继续": {
+    "en": "The current branch in this workspace has not been pushed. Push it before continuing",
+    "zh-TW": "這個工作區的目前分支還沒有推送到遠端，推送後再繼續",
+    "ja": "このワークスペースの現在のブランチはまだリモートへ push されていません。push してから続けてください",
+    "ko": "이 작업 영역의 현재 브랜치가 아직 원격으로 푸시되지 않았습니다. 푸시한 뒤 계속하세요"
+  },
+  "这个工作区还有 {count} 个提交没有推送，推送后再继续": {
+    "en": "This workspace still has {count} unpushed commits. Push them before continuing",
+    "zh-TW": "這個工作區還有 {count} 個提交沒有推送，推送後再繼續",
+    "ja": "このワークスペースにはまだ push されていないコミットが {count} 件あります。push してから続けてください",
+    "ko": "이 작업 영역에 아직 푸시하지 않은 커밋이 {count}개 있습니다. 푸시한 뒤 계속하세요"
   }
 }

@@ -2333,6 +2333,8 @@ export async function gitMergePreview(workspaceId: string, target: string | null
       sourceLabel: "feature/login",
       sourceCommit: "a3f9c21",
       dirty: true,
+      unpushed: 1,
+      missingUpstream: false,
       hasRemote: true,
       origin: { baseRef: "main", baseCommit: "7be41d0", commits: 5, files: 12 },
       target: target ? previewMergeTarget(target) : null,

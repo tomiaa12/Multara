@@ -18,12 +18,13 @@ description: 현재 브랜치의 커밋된 변경을 다른 브랜치로 병합�
 - `--skip-verify`는 pre-push 훅을 건너뜁니다. 훅이 환경 문제로 실패했거나, 사용자가 건너뛰라고 할 때만 사용합니다.
 - 브랜치를 전환하거나 만들거나 삭제하지 마세요. `git checkout` / `git switch`도 실행하지 마세요.
 - `git fetch` 다음에 현재 디렉터리에서 `git merge`나 `git pull`을 하지 마세요. `git update-ref`나 reset으로 대상 브랜치를 고치지 마세요.
+- 병합하기 전에 이전 작업 영역으로 돌아갑니다. 그 git에 커밋되지 않은 변경이나 아직 푸시하지 않은 커밋이 있으면 `workspace merge`와 `workspace merge-leave`는 이유를 남기고 실패합니다. 먼저 커밋하고 푸시한 뒤 계속하세요. 원격이 없는 저장소는 푸시가 필요 없습니다.
 
 stdout은 JSON입니다. `status`가 `merged` 또는 `up_to_date`이면 거기서 멈추세요.
 
 - `pushed: false`: 이번에는 원격으로 푸시하지 않았습니다. 배포하려면 같은 명령에 `--push`를 붙여 다시 실행하세요.
 - `localUpdated: false`이고 `notes`가 다른 디렉터리에서 pull 하라고 하면, 그 경로는 대상 브랜치 자신의 체크아웃이지 현재 작업 영역이 아닙니다. 현재 디렉터리로 대상 브랜치를 병합하지 마세요.
-- `status: conflict`: 충돌은 임시 디렉터리에서만 해결합니다. 소스 제어가 그 디렉터리를 보여 줍니다. 충돌 파일만 고치고, 그곳에서 다시 `git merge`, `pull`, `checkout`, `switch`를 실행하지 마세요. 병합 커밋이 깨끗해지면 `multara workspace merge-leave`로 원래 작업 공간으로 돌아갑니다. 충돌마다 임시 디렉터리가 생깁니다.
+- `status: conflict`: 충돌은 임시 디렉터리에서만 해결합니다. 소스 제어가 그 디렉터리를 보여 줍니다. 충돌 파일만 고치고, 그곳에서 다시 `git merge`, `pull`, `checkout`, `switch`를 실행하지 마세요. 병합 커밋을 원격으로 푸시한 뒤 `multara workspace merge-leave`로 원래 작업 공간으로 돌아갑니다. 원격이 없는 저장소는 커밋만 깨끗하면 됩니다. 충돌마다 임시 디렉터리가 생깁니다.
 - 푸시가 거부되면(대상에 새 커밋이 있어 fast-forward가 아님) 결과를 사용자에게 알리고 멈추세요.
 
 ## 반대 방향은 명시했을 때만

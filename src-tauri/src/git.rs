@@ -123,6 +123,39 @@ struct BranchTracking {
     behind: u32,
 }
 
+pub(crate) struct WorktreePublication {
+    pub dirty: bool,
+    pub ahead: u32,
+    pub has_upstream: bool,
+}
+
+/// 一次 `status` 看出有没有未提交的改动，以及相对上游领先几个提交。
+pub(crate) fn worktree_publication(
+    git_command: &str,
+    root: &str,
+) -> Result<WorktreePublication, String> {
+    let porcelain = output(
+        git_command,
+        root,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--branch",
+            "--untracked-files=all",
+        ],
+    )?;
+    let (header, entries) = porcelain
+        .split_once('\0')
+        .unwrap_or((porcelain.as_str(), ""));
+    let tracking = parse_branch_header(header.strip_prefix("## ").unwrap_or_default());
+    Ok(WorktreePublication {
+        dirty: !entries.is_empty(),
+        ahead: tracking.ahead,
+        has_upstream: tracking.upstream.is_some(),
+    })
+}
+
 /// `status --branch` 的头部：`main...origin/main [ahead 1, behind 2]`，
 /// 也可能是 `No commits yet on main`、`HEAD (no branch)`、`main...origin/main [gone]`。
 fn parse_branch_header(header: &str) -> BranchTracking {
@@ -1715,7 +1748,7 @@ mod tests {
         blame_line, commit, commit_files, current_upstream, discard, graph_commit_action, history,
         index_file, missing_from_head, parse_blame_porcelain, parse_branch_header,
         parse_status_records, pull, push, revision_file, stage, stage_all, stage_contents, status,
-        strip_commit_message_comments, switch_branch,
+        strip_commit_message_comments, switch_branch, worktree_publication,
     };
 
     #[test]
@@ -1756,6 +1789,47 @@ mod tests {
             .commit_message
             .starts_with("Merge branch 'other'"));
         assert!(!repository.commit_message.contains('#'));
+    }
+
+    #[test]
+    fn publication_sees_uncommitted_files_and_unpushed_commits() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().to_str().unwrap();
+        command(root, &["init", "-b", "main"]);
+        command(root, &["config", "user.email", "test@multara.local"]);
+        command(root, &["config", "user.name", "Multara Test"]);
+        fs::write(temp.path().join("file.txt"), "first\n").unwrap();
+        stage(root, "git", &["file.txt".to_string()], true).unwrap();
+        commit(root, "git", "feat: base", false).unwrap();
+
+        let clean = worktree_publication("git", root).unwrap();
+        assert!(!clean.dirty);
+        assert!(!clean.has_upstream);
+        assert_eq!(clean.ahead, 0);
+
+        fs::write(temp.path().join("file.txt"), "dirty\n").unwrap();
+        assert!(worktree_publication("git", root).unwrap().dirty);
+        fs::write(temp.path().join("file.txt"), "first\n").unwrap();
+
+        let origin = tempfile::tempdir().unwrap();
+        command(origin.path().to_str().unwrap(), &["init", "--bare"]);
+        command(
+            root,
+            &["remote", "add", "origin", origin.path().to_str().unwrap()],
+        );
+        command(root, &["push", "-u", "origin", "HEAD"]);
+        let pushed = worktree_publication("git", root).unwrap();
+        assert!(!pushed.dirty);
+        assert!(pushed.has_upstream);
+        assert_eq!(pushed.ahead, 0);
+
+        fs::write(temp.path().join("file.txt"), "second\n").unwrap();
+        stage(root, "git", &["file.txt".to_string()], true).unwrap();
+        commit(root, "git", "feat: second", false).unwrap();
+        let ahead = worktree_publication("git", root).unwrap();
+        assert!(!ahead.dirty);
+        assert!(ahead.has_upstream);
+        assert_eq!(ahead.ahead, 1);
     }
 
     #[test]

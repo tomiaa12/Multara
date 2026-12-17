@@ -18,12 +18,13 @@ description: 把目前分支已提交的改動合併到其他分支。使用者�
 - `--skip-verify` 跳過 pre-push 鉤子。只在鉤子因環境失敗、或使用者要求跳過時使用。
 - 不要切換、建立、刪除分支，不要 `git checkout` / `git switch`。
 - 不要 `git fetch` 之後在目前目錄執行 `git merge`、`git pull`，也不要 `git update-ref` 或 reset 去改目標分支。
+- 合併前會先回到原來的工作區。這個 git 還有未提交的改動，或提交還沒推到遠端時，`workspace merge` 和 `workspace merge-leave` 都會直接失敗並寫出原因。先提交並推送，再繼續。倉庫沒有遠端時不要求推送。
 
 stdout 是 JSON。`status` 為 `merged` 或 `up_to_date` 就停在這一步。
 
 - `pushed: false`：這次沒有推遠端。要發布就同一條命令加上 `--push` 再執行一次。
 - `localUpdated: false`，`notes` 讓你到另一個目錄拉取：那個路徑是目標分支自己的檢出，不是目前工作區。不要在目前目錄把目標分支合進來。
-- `status: conflict`：衝突在臨時目錄裡解決。源碼管理會列出這個目錄。只改衝突檔案，不要在那裡再執行 `git merge`、`pull`、`checkout`、`switch`。提交乾淨後執行 `multara workspace merge-leave`，回到原來的工作區。每個衝突各有一個臨時目錄。
+- `status: conflict`：衝突在臨時目錄裡解決。源碼管理會列出這個目錄。只改衝突檔案，不要在那裡再執行 `git merge`、`pull`、`checkout`、`switch`。提交並推送到遠端後執行 `multara workspace merge-leave`，回到原來的工作區。倉庫沒有遠端時，提交乾淨即可。每個衝突各有一個臨時目錄。
 - 推送被拒絕（目標分支有新提交、非快進）：把結果告訴使用者，然後停下來。
 
 ## 唯一的反方向

@@ -758,7 +758,8 @@ fn acp_tool_output(update: &Value) -> String {
         .or_else(|| raw.pointer("/success/diff"))
         .and_then(Value::as_str);
     if diff.is_some() || rendered.contains("diffString") || rendered.contains("\n@@ ") {
-        return json!({"success":{"diffString":"…（diff 过长已省略，请在文件中查看）"}}).to_string();
+        return json!({"success":{"diffString":"…（diff 过长已省略，请在文件中查看）"}})
+            .to_string();
     }
     content
 }
@@ -1245,7 +1246,10 @@ fn with_session_id(mut value: Value, session_id: &str) -> Value {
         return value;
     }
     if let Some(object) = value.as_object_mut() {
-        object.insert("sessionId".to_string(), Value::String(session_id.to_string()));
+        object.insert(
+            "sessionId".to_string(),
+            Value::String(session_id.to_string()),
+        );
         return value;
     }
     json!({ "sessionId": session_id })

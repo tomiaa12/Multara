@@ -115,7 +115,11 @@ pub fn load_id(
     db.query_row(
         "SELECT conversation_id FROM session_runtime_chats
          WHERE session_id=?1 AND agent_id=?2 AND runtime_id=?3",
-        params![session_id, agent_id, crate::cli_history::storage_key(runtime_id)],
+        params![
+            session_id,
+            agent_id,
+            crate::cli_history::storage_key(runtime_id)
+        ],
         |row| row.get(0),
     )
     .optional()
@@ -699,7 +703,11 @@ mod tests {
     #[test]
     fn stores_and_clears_runtime_chat_ids() {
         let db = db();
-        db.execute("INSERT INTO session_runtime_chats VALUES ('sess','agent-1','cursor','native','old')", []).unwrap();
+        db.execute(
+            "INSERT INTO session_runtime_chats VALUES ('sess','agent-1','cursor','native','old')",
+            [],
+        )
+        .unwrap();
         assert_eq!(load_id(&db, "sess", "agent-1", "cursor").unwrap(), None);
         save_id(&db, "sess", "agent-1", "cursor", "chat-1").unwrap();
         assert_eq!(
