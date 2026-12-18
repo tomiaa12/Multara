@@ -1154,9 +1154,9 @@ pub fn sync_from_run(
 ) -> Result<(), String> {
     match run_status {
         "queued" | "running" => {
-            // 子任务重新开跑：清掉上一次的汇总标记，收口后可以再次唤醒负责人。
+            // 不清汇总标记：用户在子任务里追问开的轮次跑完不该再叫醒负责人，负责人也看不到追问内容，只会重复上次的汇总。
             db.execute(
-                "UPDATE tasks SET status='in_progress', updated_at=?1, followup_reported_at=NULL,
+                "UPDATE tasks SET status='in_progress', updated_at=?1,
                         result_run_id=NULL, result_kind=NULL, result_reason=''
                  WHERE session_id=?2 AND status IN ('backlog', 'todo', 'done', 'blocked')",
                 params![now, session_id],
@@ -1955,6 +1955,93 @@ mod tests {
             )
             .unwrap();
         assert_eq!(bridge_count, 1);
+    }
+
+    #[test]
+    fn follow_up_turn_in_child_does_not_resume_parent_again() {
+        let mut db = Connection::open_in_memory().unwrap();
+        crate::database::migrate(&db).unwrap();
+        db.execute_batch(
+            "INSERT INTO agents
+               (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
+             VALUES
+               ('lead', 'Miku', '', '', '', 'cursor', 'auto', 2),
+               ('coder', 'Coder', '', '', '', 'cursor', 'auto', 2);",
+        )
+        .unwrap();
+        let parent = create(
+            &mut db,
+            CreateTaskInput {
+                title: "父任务",
+                description: "",
+                agent_id: "lead",
+                project_id: None,
+                project_ids: &[],
+                source_session_id: None,
+                origin_agent_id: None,
+                status: Some("backlog"),
+                parent_task_id: None,
+                requested_mode: RunMode::Auto,
+            },
+        )
+        .unwrap()
+        .task;
+        let child = create(
+            &mut db,
+            CreateTaskInput {
+                title: "子任务实现",
+                description: "",
+                agent_id: "coder",
+                project_id: None,
+                project_ids: &[],
+                source_session_id: None,
+                origin_agent_id: None,
+                status: Some("backlog"),
+                parent_task_id: Some(&parent.id),
+                requested_mode: RunMode::Auto,
+            },
+        )
+        .unwrap()
+        .task;
+        db.execute(
+            "INSERT INTO messages
+             (id, session_id, role, content, agent_id, audience_type, audience_id, message_kind, created_at)
+             VALUES ('child-reply', ?1, 'assistant', '修好了。', 'coder', 'user', NULL, 'message', 't1')",
+            [&child.session_id],
+        )
+        .unwrap();
+        db.execute("UPDATE tasks SET status='done' WHERE id=?1", [&child.id])
+            .unwrap();
+        let first = super::maybe_resume_parent(&db, &child.session_id, "t2")
+            .unwrap()
+            .unwrap();
+        assert!(first.resume_run_id.is_some());
+        db.execute(
+            "UPDATE agent_runs SET status='completed' WHERE session_id=?1",
+            [&parent.session_id],
+        )
+        .unwrap();
+
+        // 用户在子任务里追问：开新一轮并跑完
+        super::sync_from_run(&db, &child.session_id, "running", "t3").unwrap();
+        assert_eq!(super::get(&db, &child.id).unwrap().status, "in_progress");
+        db.execute("UPDATE tasks SET status='done' WHERE id=?1", [&child.id])
+            .unwrap();
+        let again = super::maybe_resume_parent(&db, &child.session_id, "t4")
+            .unwrap()
+            .unwrap();
+        assert!(again.resume_run_id.is_none());
+        assert!(super::maybe_resume_after_run(&db, &parent.session_id, "lead", "t5")
+            .unwrap()
+            .is_none());
+        let parent_runs: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM agent_runs WHERE session_id=?1",
+                [&parent.session_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(parent_runs, 1);
     }
 
     fn origin_fixture(db: &mut Connection) {
