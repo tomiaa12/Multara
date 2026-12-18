@@ -4304,7 +4304,29 @@ button.read-row-line.is-clickable:hover .read-row-text {
   color: var(--color-success);
 }
 .process-spinner {
+  transform-origin: center;
   animation: ds-spin var(--motion-spin-duration, 0.9s) linear infinite;
+}
+/* SVG 的旋转原点默认在左上角，直接转图标会甩出自身。 */
+svg.process-spinner {
+  transform-box: view-box;
+  transform-origin: center;
+}
+.chat-session-tab > .process-spinner {
+  display: grid;
+  flex: 0 0 15px;
+  place-items: center;
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  line-height: 0;
+  transform-box: border-box;
+  transform-origin: center;
+}
+.chat-session-tab > .process-spinner > svg {
+  display: block;
+  width: 15px;
+  height: 15px;
 }
 .failure-bubble {
   display: grid;

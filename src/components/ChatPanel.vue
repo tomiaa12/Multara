@@ -1942,11 +1942,13 @@ defineExpose({
                   @mousedown.middle.prevent
                   @contextmenu="openTabMenu(item.id, $event)"
                 >
-                  <LoaderCircle
+                  <span
                     v-if="!preview && store.sessionProcessing(item.id)"
                     class="chat-session-tab-icon process-spinner"
-                    :size="15"
-                  />
+                    aria-hidden="true"
+                  >
+                    <LoaderCircle :size="15" />
+                  </span>
                   <MessageSquare v-else class="chat-session-tab-icon" :size="15" />
                   <span class="chat-session-tab-title">{{ item.title }}</span>
                   <UiCountBadge
