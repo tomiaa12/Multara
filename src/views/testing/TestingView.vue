@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Plus, Play } from "@lucide/vue";
 import UiCollapse from "../../components/ui/UiCollapse.vue";
 import UiModal from "../../components/ui/UiModal.vue";
@@ -7,6 +7,7 @@ import ChatTargetSelect from "../../components/ChatTargetSelect.vue";
 import { buildChatTargetOptions } from "../../components/chat/chat-target-options";
 import MapView from "./MapView.vue";
 import ResultMap from "./ResultMap.vue";
+import { onAppEvent } from "../../dev/dev-events";
 import { locale } from "../../i18n";
 import { defaultGoal, tt } from "./words";
 import TestingChat from "./TestingChat.vue";
@@ -17,10 +18,20 @@ import { confirmDialog } from "../../components/ui/confirm-dialog";
 import { floatDevice } from "../../stores/device-float";
 import { useAppStore } from "../../stores/app";
 import {
+  downloadPercent,
   envGap,
+  formatBytes,
+  installHistory,
+  installPercent,
   installRequest,
+  installStatus,
+  pushInstallNote,
   requiredEngines,
   type EnvGap,
+  type InstallFeed,
+  type InstallMeter,
+  type InstallNote,
+  type InstallStep,
   type WebEnv,
 } from "./environment";
 import { listHostDevices, type HostDevice } from "../../services/backend";
@@ -382,6 +393,66 @@ const webEnv = ref<WebEnv | null>(null);
 const envChecking = ref(true);
 const envFailed = ref(false);
 const installing = ref(false);
+const installFeed = ref<InstallFeed>({ lines: [], live: "" });
+const installMeter = ref<InstallMeter | null>(null);
+const downloading = ref(false);
+const cancelling = ref(false);
+const installStatusText = computed(() => installStatus(installFeed.value));
+const installHistoryText = computed(() => installHistory(installFeed.value));
+const downloadPercentValue = computed(() =>
+  installMeter.value ? downloadPercent(installMeter.value) : null,
+);
+const installPercentValue = computed(() =>
+  installMeter.value ? installPercent(installMeter.value) : null,
+);
+const downloadTitle = computed(() => {
+  const meter = installMeter.value;
+  if (!meter?.label) return "";
+  const verb = meter.phase === "extract" ? tt("Extracting") : tt("Downloading");
+  return `${verb} ${meter.label}`;
+});
+const downloadDetail = computed(() => {
+  const meter = installMeter.value;
+  if (!meter || (meter.phase !== "download" && meter.phase !== "extract")) return "";
+  if (meter.phase === "extract") return tt("Extracting");
+  if (meter.total > 0) {
+    const percent = downloadPercentValue.value;
+    return `${formatBytes(meter.received)} / ${formatBytes(meter.total)}${percent == null ? "" : ` · ${percent}%`}`;
+  }
+  return meter.received > 0 ? formatBytes(meter.received) : "";
+});
+const installDetail = computed(() => {
+  const percent = installPercentValue.value;
+  if (percent == null) return installMeter.value?.phase === "package" ? tt("Installing Playwright…") : "";
+  return `${percent}%`;
+});
+let stopInstallProgress: (() => void) | undefined;
+function installPhase(phase: string) {
+  if (phase === "playwright") return tt("Installing Playwright…");
+  if (phase === "browsers") return tt("Downloading Chromium and WebKit…");
+  if (phase === "check") return tt("Checking that the browsers can start…");
+  return "";
+}
+function noteInstall(note: InstallNote) {
+  installFeed.value = pushInstallNote(installFeed.value, note, installPhase);
+}
+function stepText(step: InstallStep) {
+  if (step.state === "done") return tt("Done");
+  if (step.state === "wait") return tt("Waiting");
+  const meter = installMeter.value;
+  if (meter?.phase === "extract" && step.label === meter.label) return tt("Extracting");
+  if (step.total > 0) return `${formatBytes(step.received)} / ${formatBytes(step.total)}`;
+  return tt("Installing…");
+}
+function onInstallProgress(payload: InstallNote | InstallMeter | null) {
+  if (!payload || (payload.kind !== "phase" && payload.kind !== "line" && payload.kind !== "meter"))
+    return;
+  if (payload.kind === "meter") {
+    installMeter.value = payload;
+    return;
+  }
+  noteInstall(payload);
+}
 function personaNames(ids: string[]) {
   return s.personas
     .filter((person) => ids.includes(person.id))
@@ -473,14 +544,40 @@ async function checkEnv() {
 async function installEnv() {
   if (installing.value || !webEnv.value?.node) return;
   installing.value = true;
+  downloading.value = true;
+  cancelling.value = false;
+  installFeed.value = { lines: [], live: "" };
+  installMeter.value = null;
   s.error = "";
   try {
-    message.value = await invoke<string>("test_install");
+    const outcome = await invoke<string>("test_install");
+    downloading.value = false;
+    if (outcome === "cancelled") {
+      noteInstall({ kind: "line", text: tt("Install cancelled") });
+      return;
+    }
+    message.value = outcome;
+    noteInstall({ kind: "phase", phase: "check" });
+    if (installMeter.value) installMeter.value = { ...installMeter.value, phase: "check" };
     await checkEnv();
   } catch (e) {
-    s.error = String(e);
+    const text = String(e);
+    if (text.includes("cancelled")) noteInstall({ kind: "line", text: tt("Install cancelled") });
+    else s.error = text;
   } finally {
+    downloading.value = false;
     installing.value = false;
+    cancelling.value = false;
+  }
+}
+async function cancelInstall() {
+  if (!installing.value || cancelling.value) return;
+  cancelling.value = true;
+  try {
+    await invoke("test_install_cancel");
+  } catch (e) {
+    cancelling.value = false;
+    s.error = String(e);
   }
 }
 async function askInstall(gap: EnvGap | null) {
@@ -508,6 +605,18 @@ onMounted(() => {
   if (!s.ready) void load();
   void refresh();
   void checkEnv();
+  void onAppEvent<InstallNote | InstallMeter>("test-install-progress", (event) => {
+    onInstallProgress(event.payload);
+  }).then((stop) => {
+    stopInstallProgress = stop;
+  });
+});
+onBeforeUnmount(() => stopInstallProgress?.());
+watch(installStatusText, async () => {
+  await nextTick();
+  document.querySelectorAll(".env-install-log").forEach((node) => {
+    if (node instanceof HTMLElement) node.scrollTop = node.scrollHeight;
+  });
 });
 function edit(p = fresh(), duplicate = false) {
   draft.value = { ...fresh(), ...copy(p) };
@@ -939,12 +1048,60 @@ async function remove(r: Run) {
             <li>{{ tt("Booted iOS") }} · {{ bootedIos }}</li>
           </ul>
           <p v-if="listGap && listGap !== 'checking'">{{ gapText(listGap, ["chromium"]) }}</p>
+          <div v-if="installMeter" class="install-meter">
+            <template v-if="installMeter.label && (installMeter.phase === 'download' || installMeter.phase === 'extract')">
+              <div class="install-meter-row">
+                <span>{{ downloadTitle }}</span>
+                <span>{{ downloadDetail }}</span>
+              </div>
+              <div
+                class="ds-progress"
+                role="progressbar"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                :aria-valuenow="downloadPercentValue ?? undefined"
+                :aria-label="downloadTitle"
+              >
+                <span
+                  :class="{ indet: downloadPercentValue == null }"
+                  :style="downloadPercentValue == null ? undefined : { width: `${downloadPercentValue}%` }"
+                />
+              </div>
+            </template>
+            <div class="install-meter-row">
+              <span>{{ tt("Install progress") }}</span>
+              <span>{{ cancelling ? tt("Cancelling install…") : installDetail }}</span>
+            </div>
+            <div
+              class="ds-progress"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="installPercentValue ?? undefined"
+              :aria-label="tt('Install progress')"
+            >
+              <span
+                :class="{ indet: installPercentValue == null }"
+                :style="installPercentValue == null ? undefined : { width: `${installPercentValue}%` }"
+              />
+            </div>
+            <ol class="install-steps">
+              <li v-for="(step, index) in installMeter.steps" :key="`${step.label}-${index}`" :data-state="step.state">
+                {{ step.label }} · {{ stepText(step) }}
+              </li>
+            </ol>
+          </div>
+          <p v-if="installStatusText" class="install-status">{{ installStatusText }}</p>
+          <pre v-if="installHistoryText" class="env-install-log">{{ installHistoryText }}</pre>
           <footer>
-            <UiButton v-if="canInstall" variant="primary" :disabled="installing" @click="installEnv">{{
-              installing ? tt("Installing…") : tt("Install")
-            }}</UiButton>
-            <UiButton v-if="envAttention" @click="askInstall(listGap || 'browser')">{{
+            <UiButton v-if="envAttention" variant="primary" @click="askInstall(listGap || 'browser')">{{
               tt("Ask the assistant to install")
+            }}</UiButton>
+            <UiButton v-if="canInstall && !installing" @click="installEnv">{{
+              tt("Install")
+            }}</UiButton>
+            <UiButton v-if="downloading" variant="primary" :disabled="cancelling" @click="cancelInstall">{{
+              cancelling ? tt("Cancelling install…") : tt("Cancel install")
             }}</UiButton>
             <UiButton :disabled="envChecking || installing" @click="checkEnv">{{ tt("Recheck") }}</UiButton>
           </footer>
@@ -987,6 +1144,51 @@ async function remove(r: Run) {
         </div>
         <p v-if="createGap" class="env-hint">{{ gapText(createGap, enginesFor(draft)) }}</p>
         <p v-if="message">{{ message }}</p>
+        <div v-if="installMeter" class="install-meter">
+          <template v-if="installMeter.label && (installMeter.phase === 'download' || installMeter.phase === 'extract')">
+            <div class="install-meter-row">
+              <span>{{ downloadTitle }}</span>
+              <span>{{ downloadDetail }}</span>
+            </div>
+            <div
+              class="ds-progress"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="downloadPercentValue ?? undefined"
+              :aria-label="downloadTitle"
+            >
+              <span
+                :class="{ indet: downloadPercentValue == null }"
+                :style="downloadPercentValue == null ? undefined : { width: `${downloadPercentValue}%` }"
+              />
+            </div>
+          </template>
+          <div class="install-meter-row">
+            <span>{{ tt("Install progress") }}</span>
+            <span>{{ cancelling ? tt("Cancelling install…") : installDetail }}</span>
+          </div>
+          <div
+            class="ds-progress"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="installPercentValue ?? undefined"
+            :aria-label="tt('Install progress')"
+          >
+            <span
+              :class="{ indet: installPercentValue == null }"
+              :style="installPercentValue == null ? undefined : { width: `${installPercentValue}%` }"
+            />
+          </div>
+          <ol class="install-steps">
+            <li v-for="(step, index) in installMeter.steps" :key="`${step.label}-${index}`" :data-state="step.state">
+              {{ step.label }} · {{ stepText(step) }}
+            </li>
+          </ol>
+        </div>
+        <p v-if="installStatusText" class="install-status">{{ installStatusText }}</p>
+        <pre v-if="installHistoryText" class="env-install-log">{{ installHistoryText }}</pre>
         <div class="modal-body">
           <div class="form">
             <label
@@ -1219,20 +1421,23 @@ async function remove(r: Run) {
           </div>
         </div>
         <footer class="modal-actions">
-          <UiButton variant="primary" :disabled="!!createGap || installing" @click="launch(draft)"
+          <UiButton :variant="createGap ? 'default' : 'primary'" :disabled="!!createGap || installing" @click="launch(draft)"
             >{{ tt('开始测试') }}<template v-if="jobCount > 1">
               · {{ jobCount }} {{tt("个任务")}}</template
             ></UiButton
           >
           <UiButton
-            v-if="canInstall && (createGap === 'playwright' || createGap === 'browser')"
-            :disabled="installing"
-            @click="installEnv"
-          >{{ installing ? tt("Installing…") : tt("Install") }}</UiButton>
-          <UiButton
             v-if="createGap === 'node' || createGap === 'playwright' || createGap === 'browser' || createGap === 'maestro'"
+            variant="primary"
             @click="askInstall(createGap)"
           >{{ tt("Ask the assistant to install") }}</UiButton>
+          <UiButton
+            v-if="canInstall && !installing && (createGap === 'playwright' || createGap === 'browser')"
+            @click="installEnv"
+          >{{ tt("Install") }}</UiButton>
+          <UiButton v-if="downloading" :disabled="cancelling" @click="cancelInstall">{{
+            cancelling ? tt("Cancelling install…") : tt("Cancel install")
+          }}</UiButton>
           <UiButton @click="storePlan">{{ tt('保存配置') }}</UiButton>
         </footer>
       </div>
@@ -1487,6 +1692,57 @@ button {
   padding: 0;
   display: grid;
   gap: 4px;
+}
+.install-status {
+  margin: 0;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+.install-meter {
+  display: grid;
+  gap: 6px;
+}
+.install-meter-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+.install-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+.install-steps li[data-state="run"] {
+  color: var(--color-text);
+}
+.install-steps li[data-state="done"] {
+  color: var(--color-success);
+}
+.env-install-log {
+  margin: 0;
+  max-height: 7.5em;
+  font-size: var(--font-size-xs);
+}
+.ds-progress > span.indet {
+  width: 35%;
+  animation: env-install-indet 1.1s ease-in-out infinite;
+}
+@keyframes env-install-indet {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(280%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ds-progress > span.indet {
+    animation: none;
+    width: 100%;
+    opacity: 0.45;
+  }
 }
 .env-hint {
   margin: 0;

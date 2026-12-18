@@ -500,6 +500,7 @@ pub fn run() {
             testing::test_environment,
             testing::test_readiness,
             testing::test_install,
+            testing::test_install_cancel,
             testing::test_reveal,
             testing::test_process,
             testing::test_stop,

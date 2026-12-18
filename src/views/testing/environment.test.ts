@@ -1,5 +1,18 @@
 import { expect, it } from "vitest";
-import { envGap, installRequest, requiredEngines, type WebEnv } from "./environment";
+import {
+  downloadPercent,
+  envGap,
+  formatBytes,
+  installFeedText,
+  installHistory,
+  installPercent,
+  installRequest,
+  pushInstallNote,
+  requiredEngines,
+  type InstallFeed,
+  type InstallMeter,
+  type WebEnv,
+} from "./environment";
 
 const ready: WebEnv = {
   node: true,
@@ -47,6 +60,46 @@ it("blocks an app test without a booted device, and ECR without maestro", () => 
   expect(
     gap({ platform: "android", mode: "ECR", env: { ...ready, maestro: false } }),
   ).toBe("maestro");
+});
+
+it("shows download size in place and keeps the earlier log", () => {
+  let feed: InstallFeed = { lines: [], live: "" };
+  const note = (next: Parameters<typeof pushInstallNote>[1]) => {
+    feed = pushInstallNote(feed, next, (phase) => phase);
+  };
+  note({ kind: "phase", phase: "browsers" });
+  note({ kind: "phase", phase: "browsers" });
+  note({ kind: "line", text: "Downloading Chromium" });
+  note({ kind: "line", text: "Chromium · 4.1 MB", replace: true });
+  note({ kind: "line", text: "Chromium · 8.0 MB", replace: true });
+  note({ kind: "line", text: "   " });
+  expect(feed.lines).toEqual(["browsers", "Downloading Chromium"]);
+  expect(feed.live).toBe("Chromium · 8.0 MB");
+  expect(installHistory(feed)).toBe("browsers\nDownloading Chromium");
+  expect(installFeedText(feed)).toBe(
+    "browsers\nDownloading Chromium\nChromium · 8.0 MB",
+  );
+});
+
+it("turns received bytes and finished steps into two percents", () => {
+  const meter: InstallMeter = {
+    kind: "meter",
+    phase: "download",
+    label: "Chromium",
+    received: 6_600_000,
+    total: 168_000_000,
+    steps: [
+      { label: "Playwright", state: "done", received: 0, total: 0 },
+      { label: "Chromium", state: "run", received: 6_600_000, total: 168_000_000 },
+      { label: "WebKit", state: "wait", received: 0, total: 0 },
+    ],
+  };
+  expect(downloadPercent(meter)).toBe(4);
+  expect(installPercent(meter)).toBe(35);
+  expect(formatBytes(6_600_000)).toBe("6.3 MB");
+  expect(downloadPercent({ ...meter, phase: "package", total: 0 })).toBeNull();
+  expect(installPercent({ ...meter, phase: "package" })).toBeNull();
+  expect(downloadPercent({ ...meter, phase: "extract" })).toBe(100);
 });
 
 it("tells the assistant the only directory the app will load", () => {

@@ -50,6 +50,87 @@ export function envGap(input: {
   return null;
 }
 
+export type InstallNote =
+  | { kind: "phase"; phase: string }
+  | { kind: "line"; text: string; replace?: boolean };
+
+export type InstallFeed = { lines: string[]; live: string };
+
+/** 安装日志：阶段和普通输出往下接，带 replace 的一行留在末尾原地更新。 */
+export function pushInstallNote(
+  feed: InstallFeed,
+  note: InstallNote,
+  label: (phase: string) => string,
+): InstallFeed {
+  if (note.kind === "phase") {
+    const text = label(note.phase).trim();
+    const lines = feed.live ? [...feed.lines, feed.live] : [...feed.lines];
+    if (!text || lines[lines.length - 1] === text) return { lines: lines.slice(-20), live: "" };
+    return { lines: [...lines, text].slice(-20), live: "" };
+  }
+  const text = note.text.trim();
+  if (!text) return feed;
+  if (note.replace) return { lines: feed.lines, live: text };
+  if (feed.lines[feed.lines.length - 1] === text) return feed;
+  return { lines: [...feed.lines, text].slice(-20), live: feed.live };
+}
+
+export function installStatus(feed: InstallFeed) {
+  return feed.live || feed.lines[feed.lines.length - 1] || "";
+}
+
+export function installFeedText(feed: InstallFeed) {
+  return [...feed.lines, feed.live].filter(Boolean).join("\n");
+}
+
+export function installHistory(feed: InstallFeed) {
+  const lines = feed.live ? feed.lines : feed.lines.slice(0, -1);
+  return lines.join("\n");
+}
+
+export type InstallStep = {
+  label: string;
+  state: "wait" | "run" | "done";
+  received: number;
+  total: number;
+};
+
+export type InstallMeter = {
+  kind: "meter";
+  phase: "package" | "download" | "extract" | "check";
+  label: string;
+  received: number;
+  total: number;
+  steps: InstallStep[];
+};
+
+/** 有总大小时给出 0–100；还不知道总大小时返回 null，界面用不确定进度。 */
+export function downloadPercent(meter: InstallMeter): number | null {
+  if (meter.phase === "extract") return 100;
+  if (meter.phase !== "download" || meter.total <= 0) return null;
+  return Math.max(0, Math.min(100, Math.round((meter.received / meter.total) * 100)));
+}
+
+/** 已完成的步骤算 1，正在下载的步骤按已写入字节 / 总大小计入。 */
+export function installPercent(meter: InstallMeter): number | null {
+  if (meter.phase === "package" || !meter.steps.length) return null;
+  const sum = meter.steps.reduce((acc, step) => {
+    if (step.state === "done") return acc + 1;
+    if (step.state === "run" && meter.phase === "extract" && step.label === meter.label)
+      return acc + 1;
+    if (step.state === "run" && step.total > 0)
+      return acc + Math.min(1, step.received / step.total);
+    return acc;
+  }, 0);
+  return Math.max(0, Math.min(100, Math.round((sum / meter.steps.length) * 100)));
+}
+
+export function formatBytes(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes < 0) return "0 MB";
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function installRequest(
   home: string,
   missing: string,

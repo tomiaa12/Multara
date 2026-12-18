@@ -52,7 +52,12 @@ async function loop() {
   }
 }
 
-const FORWARDED_EVENTS = ["terminal-ctl", "terminal-data", "terminal-exit"];
+const FORWARDED_EVENTS = [
+  "terminal-ctl",
+  "terminal-data",
+  "terminal-exit",
+  "test-install-progress",
+];
 
 /** 把桌面窗口收到的界面事件交给同一套 Vite 上的浏览器。 */
 function forwardEvents(names: string[]) {

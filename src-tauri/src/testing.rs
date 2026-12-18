@@ -3,15 +3,17 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
-    io::{BufRead, BufReader, Write},
+    collections::{HashMap, HashSet, VecDeque},
+    io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
     process::{Child, Command, Stdio},
-    sync::{Arc, LazyLock, Mutex, OnceLock},
-    time::Duration,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, LazyLock, Mutex, OnceLock,
+    },
+    time::{Duration, SystemTime},
 };
-use tauri::Manager;
-use tauri::State;
+use tauri::{Emitter, Manager, State};
 mod jobs;
 pub use jobs::*;
 
@@ -224,9 +226,767 @@ fn probe_browsers() -> Result<Vec<String>, String> {
         .collect())
 }
 
-fn install_web() -> Result<String, String> {
+struct ProgressPiece {
+    text: String,
+    replace: bool,
+}
+
+#[derive(Default)]
+struct ProgressSplitter {
+    pending: Vec<u8>,
+    cr: bool,
+}
+
+fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\u{1b}' && chars.peek() == Some(&'[') {
+            chars.next();
+            for next in chars.by_ref() {
+                if next.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn clip_progress(text: &str) -> String {
+    let mut chars = text.chars();
+    let clipped: String = chars.by_ref().take(240).collect();
+    if chars.next().is_some() {
+        format!("{clipped}…")
+    } else {
+        clipped
+    }
+}
+
+impl ProgressSplitter {
+    fn take(&mut self) -> String {
+        let raw = String::from_utf8_lossy(&self.pending).into_owned();
+        self.pending.clear();
+        clip_progress(strip_ansi(&raw).trim())
+    }
+
+    fn emit(&mut self, out: &mut Vec<ProgressPiece>, replace: bool) {
+        let text = self.take();
+        if text.is_empty() {
+            return;
+        }
+        out.push(ProgressPiece { text, replace });
+    }
+
+    fn push_byte(&mut self, byte: u8, out: &mut Vec<ProgressPiece>) {
+        if self.cr {
+            self.cr = false;
+            if byte == b'\n' {
+                self.emit(out, false);
+                return;
+            }
+            self.emit(out, true);
+        }
+        if byte == b'\r' {
+            self.cr = true;
+            return;
+        }
+        if byte == b'\n' {
+            self.emit(out, false);
+            return;
+        }
+        if self.pending.len() < 2048 {
+            self.pending.push(byte);
+        }
+    }
+
+    fn push(&mut self, chunk: &[u8]) -> Vec<ProgressPiece> {
+        let mut out = Vec::new();
+        for &byte in chunk {
+            self.push_byte(byte, &mut out);
+        }
+        out
+    }
+
+    fn finish(&mut self) -> Vec<ProgressPiece> {
+        let mut out = Vec::new();
+        if self.cr {
+            self.cr = false;
+            self.emit(&mut out, true);
+        } else if !self.pending.is_empty() {
+            self.emit(&mut out, false);
+        }
+        out
+    }
+}
+
+fn browser_download_label(filename: &str) -> &'static str {
+    let lower = filename.to_ascii_lowercase();
+    if lower.contains("headless-shell") {
+        "Chromium Headless Shell"
+    } else if lower.contains("chromium") {
+        "Chromium"
+    } else if lower.contains("webkit") {
+        "WebKit"
+    } else if lower.contains("firefox") {
+        "Firefox"
+    } else if lower.contains("ffmpeg") {
+        "FFmpeg"
+    } else {
+        "Browser"
+    }
+}
+
+fn executable_label(name: &str) -> &'static str {
+    browser_download_label(&format!("playwright-download-{name}.zip"))
+}
+
+fn format_download_size(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_048_576.0)
+}
+
+struct ActiveDownload {
+    label: &'static str,
+    received: u64,
+}
+
+/// 临时目录里的 zip 是已经写到磁盘的字节，比 Playwright 每 10% 打一行更接近真实进度。
+fn latest_download(started: SystemTime) -> Option<ActiveDownload> {
+    let cutoff = started
+        .checked_sub(Duration::from_secs(2))
+        .unwrap_or(started);
+    let mut best: Option<(SystemTime, ActiveDownload)> = None;
+    let entries = std::fs::read_dir(std::env::temp_dir()).ok()?;
+    for entry in entries.flatten() {
+        let dir_name = entry.file_name();
+        let dir_name = dir_name.to_string_lossy();
+        if !dir_name.starts_with("playwright-download-") {
+            continue;
+        }
+        let dir = entry.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let files = match std::fs::read_dir(&dir) {
+            Ok(files) => files,
+            Err(_) => continue,
+        };
+        for file in files.flatten() {
+            let filename = file.file_name();
+            let filename = filename.to_string_lossy();
+            if !filename.ends_with(".zip") {
+                continue;
+            }
+            let meta = match file.metadata() {
+                Ok(meta) => meta,
+                Err(_) => continue,
+            };
+            let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            if modified < cutoff {
+                continue;
+            }
+            let current = ActiveDownload {
+                label: browser_download_label(&filename),
+                received: meta.len(),
+            };
+            if best
+                .as_ref()
+                .map(|(time, _)| modified >= *time)
+                .unwrap_or(true)
+            {
+                best = Some((modified, current));
+            }
+        }
+    }
+    best.map(|(_, download)| download)
+}
+
+fn parse_download_url(line: &str) -> Option<&str> {
+    let marker = " from https://";
+    let start = line.rfind(marker)? + " from ".len();
+    let url = line[start..].split_whitespace().next()?.trim_matches(|ch: char| {
+        matches!(ch, ')' | ']' | '>' | '"' | '\'')
+    });
+    url.starts_with("https://").then_some(url)
+}
+
+fn parse_download_name(line: &str) -> Option<&str> {
+    if !line.starts_with("Downloading ") {
+        return None;
+    }
+    let rest = line.split("(playwright ").nth(1)?;
+    let name = rest.split(" v").next()?.trim();
+    (!name.is_empty()).then_some(name)
+}
+
+fn parse_download_total(line: &str) -> Option<u64> {
+    let marker = "% of ";
+    let start = line.find(marker)? + marker.len();
+    let number: String = line[start..]
+        .chars()
+        .take_while(|ch| ch.is_ascii_digit() || *ch == '.')
+        .collect();
+    let mib: f64 = number.parse().ok()?;
+    if !(mib > 0.0) || !line[start + number.len()..].trim_start().starts_with("MiB") {
+        return None;
+    }
+    Some((mib * 1024.0 * 1024.0).round() as u64)
+}
+
+fn download_finished(line: &str) -> bool {
+    line.contains(" downloaded to ")
+}
+
+fn header_content_length(headers: &str) -> Option<u64> {
+    let mut found = None;
+    for line in headers.lines() {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        if !name.eq_ignore_ascii_case("content-length") {
+            continue;
+        }
+        if let Ok(size) = value.trim().parse::<u64>() {
+            if size > 0 {
+                found = Some(size);
+            }
+        }
+    }
+    found
+}
+
+fn probe_content_length(url: &str) -> Option<u64> {
+    if !url.starts_with("https://") {
+        return None;
+    }
+    let output = crate::process::command("curl")
+        .args(["-sI", "-L", "--max-time", "20", url])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    header_content_length(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlanPhase {
+    Package,
+    Download,
+    Extract,
+}
+
+impl PlanPhase {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Package => "package",
+            Self::Download => "download",
+            Self::Extract => "extract",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StepState {
+    Wait,
+    Run,
+    Done,
+}
+
+impl StepState {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Wait => "wait",
+            Self::Run => "run",
+            Self::Done => "done",
+        }
+    }
+}
+
+#[derive(Clone)]
+struct PlanStep {
+    label: String,
+    state: StepState,
+    received: u64,
+    total: u64,
+}
+
+fn download_nearly_done(received: u64, total: u64) -> bool {
+    total > 0 && received.saturating_mul(100) >= total.saturating_mul(98)
+}
+
+fn wait_step(label: &str) -> PlanStep {
+    PlanStep {
+        label: label.to_string(),
+        state: StepState::Wait,
+        received: 0,
+        total: 0,
+    }
+}
+
+fn plan_run(label: &str) -> PlanStep {
+    PlanStep {
+        label: label.to_string(),
+        state: StepState::Run,
+        received: 0,
+        total: 0,
+    }
+}
+
+struct InstallPlan {
+    phase: PlanPhase,
+    steps: Vec<PlanStep>,
+}
+
+impl InstallPlan {
+    fn package_and_browsers() -> Self {
+        Self {
+            phase: PlanPhase::Package,
+            steps: vec![plan_run("Playwright"), wait_step("Chromium"), wait_step("WebKit")],
+        }
+    }
+
+    fn browsers() -> Self {
+        Self {
+            phase: PlanPhase::Download,
+            steps: vec![wait_step("Chromium"), wait_step("WebKit")],
+        }
+    }
+
+    fn finish_package(&mut self) {
+        if let Some(step) = self.steps.iter_mut().find(|step| step.label == "Playwright") {
+            step.state = StepState::Done;
+        }
+        self.phase = PlanPhase::Download;
+    }
+
+    fn current_download(&self) -> Option<&PlanStep> {
+        self.steps
+            .iter()
+            .find(|step| step.state == StepState::Run && step.label != "Playwright")
+    }
+
+    fn finish_running_download(&mut self) {
+        if let Some(step) = self
+            .steps
+            .iter_mut()
+            .find(|step| step.state == StepState::Run && step.label != "Playwright")
+        {
+            if step.total > 0 {
+                step.received = step.received.max(step.total);
+            }
+            step.state = StepState::Done;
+        }
+        if self.phase != PlanPhase::Package {
+            self.phase = PlanPhase::Download;
+        }
+    }
+
+    fn activate(&mut self, label: &str) {
+        if self
+            .steps
+            .iter()
+            .any(|step| step.label == label && step.state == StepState::Run)
+        {
+            return;
+        }
+        self.finish_running_download();
+        if let Some(index) = self.steps.iter().position(|step| step.label == label) {
+            for step in self.steps.iter_mut().take(index) {
+                if step.state == StepState::Wait {
+                    step.state = StepState::Done;
+                }
+            }
+            self.steps[index].state = StepState::Run;
+            return;
+        }
+        let at = self
+            .steps
+            .iter()
+            .position(|step| step.state == StepState::Wait)
+            .unwrap_or(self.steps.len());
+        self.steps.insert(
+            at,
+            PlanStep {
+                label: label.to_string(),
+                state: StepState::Run,
+                received: 0,
+                total: 0,
+            },
+        );
+    }
+
+    fn note_received(&mut self, label: &str, received: u64) {
+        self.activate(label);
+        let (got, total) = {
+            let Some(step) = self
+                .steps
+                .iter_mut()
+                .find(|step| step.label == label && step.state == StepState::Run)
+            else {
+                return;
+            };
+            if received > step.received || step.received > received.saturating_add(1024 * 1024) {
+                step.received = received;
+            }
+            (step.received, step.total)
+        };
+        if self.phase == PlanPhase::Package {
+            return;
+        }
+        if download_nearly_done(got, total) {
+            self.phase = PlanPhase::Extract;
+        } else {
+            self.phase = PlanPhase::Download;
+        }
+    }
+
+    fn note_total(&mut self, label: &str, total: u64) {
+        self.set_total(label, total, true);
+    }
+
+    fn set_total(&mut self, label: &str, total: u64, exact: bool) {
+        if total == 0 {
+            return;
+        }
+        self.activate(label);
+        if let Some(step) = self.steps.iter_mut().find(|step| step.label == label) {
+            if exact || step.total == 0 {
+                step.total = total;
+            }
+        }
+        if self.phase == PlanPhase::Package {
+            return;
+        }
+        if let Some(step) = self.current_download() {
+            if step.label == label && download_nearly_done(step.received, step.total) {
+                self.phase = PlanPhase::Extract;
+            } else if step.label == label {
+                self.phase = PlanPhase::Download;
+            }
+        }
+    }
+
+    fn note_total_running(&mut self, total: u64) {
+        let Some(label) = self.current_download().map(|step| step.label.clone()) else {
+            return;
+        };
+        self.set_total(&label, total, false);
+    }
+
+    fn note_finished(&mut self) {
+        self.finish_running_download();
+    }
+
+    fn snapshot(&self) -> Value {
+        let current = self.current_download();
+        json!({
+            "kind": "meter",
+            "phase": self.phase.as_str(),
+            "label": current.map(|step| step.label.as_str()).unwrap_or(""),
+            "received": current.map(|step| step.received).unwrap_or(0),
+            "total": current.map(|step| step.total).unwrap_or(0),
+            "steps": self.steps.iter().map(|step| json!({
+                "label": step.label,
+                "state": step.state.as_str(),
+                "received": step.received,
+                "total": step.total,
+            })).collect::<Vec<_>>(),
+        })
+    }
+}
+
+#[derive(Clone)]
+struct InstallProgress {
+    app: tauri::AppHandle,
+    tail: Arc<Mutex<VecDeque<String>>>,
+    live: Arc<Mutex<String>>,
+    plan: Arc<Mutex<InstallPlan>>,
+    seen_urls: Arc<Mutex<HashSet<String>>>,
+    published: Arc<Mutex<String>>,
+}
+
+impl InstallProgress {
+    fn new(app: tauri::AppHandle, plan: InstallPlan) -> Self {
+        let progress = Self {
+            app,
+            tail: Arc::new(Mutex::new(VecDeque::new())),
+            live: Arc::new(Mutex::new(String::new())),
+            plan: Arc::new(Mutex::new(plan)),
+            seen_urls: Arc::new(Mutex::new(HashSet::new())),
+            published: Arc::new(Mutex::new(String::new())),
+        };
+        progress.publish();
+        progress
+    }
+
+    fn publish(&self) {
+        let value = self.plan.lock().unwrap().snapshot();
+        let encoded = value.to_string();
+        let mut published = self.published.lock().unwrap();
+        if *published == encoded {
+            return;
+        }
+        *published = encoded;
+        drop(published);
+        let _ = self.app.emit("test-install-progress", value);
+    }
+
+    fn observe(&self, text: &str) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        if let Some(total) = parse_download_total(text) {
+            self.plan.lock().unwrap().note_total_running(total);
+            self.publish();
+            return;
+        }
+        if let Some(name) = parse_download_name(text) {
+            let label = executable_label(name).to_string();
+            self.plan.lock().unwrap().activate(&label);
+            self.publish();
+            if let Some(url) = parse_download_url(text) {
+                self.probe_total(label, url.to_string());
+            }
+            return;
+        }
+        if download_finished(text) {
+            self.plan.lock().unwrap().note_finished();
+            self.publish();
+            return;
+        }
+        self.emit_line(text, false);
+    }
+
+    fn probe_total(&self, label: String, url: String) {
+        if !self.seen_urls.lock().unwrap().insert(url.clone()) {
+            return;
+        }
+        let progress = self.clone();
+        std::thread::spawn(move || {
+            let Some(total) = probe_content_length(&url) else {
+                return;
+            };
+            progress.plan.lock().unwrap().note_total(&label, total);
+            progress.publish();
+        });
+    }
+
+    fn note_received(&self, label: &str, received: u64) {
+        self.plan.lock().unwrap().note_received(label, received);
+        self.publish();
+    }
+
+    fn finish_package(&self) {
+        self.plan.lock().unwrap().finish_package();
+        self.publish();
+    }
+
+    fn emit_line(&self, text: &str, replace: bool) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        if replace {
+            *self.live.lock().unwrap() = text.to_string();
+        } else {
+            let mut tail = self.tail.lock().unwrap();
+            tail.push_back(text.to_string());
+            while tail.len() > 12 {
+                tail.pop_front();
+            }
+        }
+        let _ = self.app.emit(
+            "test-install-progress",
+            json!({ "kind": "line", "text": text, "replace": replace }),
+        );
+    }
+
+    fn failure(&self, title: &str) -> String {
+        let tail = self.tail.lock().unwrap();
+        let live = self.live.lock().unwrap();
+        let mut lines: Vec<String> = tail.iter().cloned().collect();
+        if !live.is_empty() && lines.last().map(String::as_str) != Some(live.as_str()) {
+            lines.push(live.clone());
+        }
+        if lines.is_empty() {
+            title.to_string()
+        } else {
+            format!("{title}\n{}", lines.join("\n"))
+        }
+    }
+}
+
+fn pump_stream(progress: &InstallProgress, reader: impl Read) {
+    let mut reader = BufReader::new(reader);
+    let mut splitter = ProgressSplitter::default();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                for piece in splitter.push(&chunk[..n]) {
+                    progress.observe(&piece.text);
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    for piece in splitter.finish() {
+        progress.observe(&piece.text);
+    }
+}
+
+fn watch_downloads(progress: InstallProgress, started: SystemTime, stop: Arc<AtomicBool>) {
+    let mut last = (String::new(), 0u64);
+    while !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(200));
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        let Some(download) = latest_download(started) else {
+            continue;
+        };
+        let key = (download.label.to_string(), download.received);
+        if key == last {
+            continue;
+        }
+        last = key;
+        progress.note_received(download.label, download.received);
+    }
+}
+
+static INSTALL_CANCEL: AtomicBool = AtomicBool::new(false);
+static INSTALL_PID: Mutex<Option<u32>> = Mutex::new(None);
+
+fn install_cancelled() -> bool {
+    INSTALL_CANCEL.load(Ordering::SeqCst)
+}
+
+fn stop_install_pid(pid: u32) {
+    #[cfg(unix)]
+    {
+        let group = format!("-{pid}");
+        let killed = crate::process::command("kill")
+            .args(["-KILL", "--", &group])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if !killed {
+            let _ = crate::process::command("kill")
+                .args(["-KILL", &group])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = crate::process::command("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+struct ClearInstallPid;
+impl Drop for ClearInstallPid {
+    fn drop(&mut self) {
+        *INSTALL_PID.lock().unwrap() = None;
+    }
+}
+
+fn run_streamed(progress: &InstallProgress, mut cmd: Command, title: &str) -> Result<(), String> {
+    if install_cancelled() {
+        return Err("cancelled".into());
+    }
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    let mut child = cmd.spawn().map_err(err)?;
+    let pid = child.id();
+    *INSTALL_PID.lock().unwrap() = Some(pid);
+    let _clear_pid = ClearInstallPid;
+    if install_cancelled() {
+        stop_install_pid(pid);
+    }
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let stop = Arc::new(AtomicBool::new(false));
+    let watcher = {
+        let progress = progress.clone();
+        let stop = stop.clone();
+        let started = SystemTime::now();
+        std::thread::spawn(move || watch_downloads(progress, started, stop))
+    };
+    let out_thread = {
+        let progress = progress.clone();
+        std::thread::spawn(move || {
+            if let Some(stdout) = stdout {
+                pump_stream(&progress, stdout);
+            }
+        })
+    };
+    let err_thread = {
+        let progress = progress.clone();
+        std::thread::spawn(move || {
+            if let Some(stderr) = stderr {
+                pump_stream(&progress, stderr);
+            }
+        })
+    };
+    let status = child.wait();
+    stop.store(true, Ordering::Relaxed);
+    let _ = out_thread.join();
+    let _ = err_thread.join();
+    let _ = watcher.join();
+    let status = status.map_err(err)?;
+    if install_cancelled() {
+        return Err("cancelled".into());
+    }
+    if status.success() {
+        Ok(())
+    } else {
+        Err(progress.failure(title))
+    }
+}
+
+fn install_outcome(result: Result<(), String>) -> Result<String, String> {
+    match result {
+        Ok(()) => Ok(String::new()),
+        Err(error) if error == "cancelled" => Ok("cancelled".into()),
+        Err(error) => Err(error),
+    }
+}
+
+fn install_web(app: &tauri::AppHandle) -> Result<String, String> {
+    INSTALL_CANCEL.store(false, Ordering::SeqCst);
+    *INSTALL_PID.lock().unwrap() = None;
     let node = crate::device_hub::find_node().ok_or("找不到 Node.js")?;
-    let modules = if let Some(path) = modules_path() {
+    let bundled = modules_path();
+    let progress = InstallProgress::new(
+        app.clone(),
+        if bundled.is_some() {
+            InstallPlan::browsers()
+        } else {
+            InstallPlan::package_and_browsers()
+        },
+    );
+    let modules = if let Some(path) = bundled {
         path
     } else {
         let home = playwright_home();
@@ -236,16 +996,12 @@ fn install_web() -> Result<String, String> {
         let mut cmd = crate::process::command(&npm);
         cmd.current_dir(&home);
         prepend_node_bin(&mut cmd, &node);
-        let output = cmd
-            .args(["install", "playwright@1.64.1", "--no-fund", "--no-audit"])
-            .output()
-            .map_err(err)?;
-        if !output.status.success() {
-            return Err(format!(
-                "安装 Playwright 失败\n{}",
-                output_tail(&output.stdout, &output.stderr)
-            ));
+        cmd.args(["install", "playwright@1.64.1", "--no-fund", "--no-audit"]);
+        install_outcome(run_streamed(&progress, cmd, "安装 Playwright 失败"))?;
+        if install_cancelled() {
+            return Ok("cancelled".into());
         }
+        progress.finish_package();
         home.join("node_modules")
     };
     let cli = modules.join("playwright/cli.js");
@@ -255,18 +1011,117 @@ fn install_web() -> Result<String, String> {
     let mut cmd = crate::process::command(&node);
     prepend_node_bin(&mut cmd, &node);
     cmd.env("NODE_PATH", &modules);
-    let output = cmd
-        .arg(&cli)
-        .args(["install", "chromium", "webkit"])
-        .output()
-        .map_err(err)?;
-    if !output.status.success() {
-        return Err(format!(
-            "安装浏览器失败\n{}",
-            output_tail(&output.stdout, &output.stderr)
-        ));
+    cmd.arg(&cli);
+    cmd.args(["install", "chromium", "webkit"]);
+    install_outcome(run_streamed(&progress, cmd, "安装浏览器失败"))?;
+    if install_cancelled() {
+        return Ok("cancelled".into());
     }
     Ok("已安装 Playwright、Chromium 和 WebKit".into())
+}
+
+#[tauri::command]
+pub fn test_install_cancel() {
+    INSTALL_CANCEL.store(true, Ordering::SeqCst);
+    if let Some(pid) = INSTALL_PID.lock().unwrap().take() {
+        stop_install_pid(pid);
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::{browser_download_label, format_download_size, ProgressSplitter};
+
+    fn texts(input: &str) -> Vec<(String, bool)> {
+        let mut splitter = ProgressSplitter::default();
+        let mut pieces = splitter.push(input.as_bytes());
+        pieces.extend(splitter.finish());
+        pieces
+            .into_iter()
+            .map(|piece| (piece.text, piece.replace))
+            .collect()
+    }
+
+    #[test]
+    fn splits_lines_and_keeps_carriage_return_as_one_updating_row() {
+        assert_eq!(
+            texts("Downloading Chromium\n|##| 10%\n"),
+            vec![
+                ("Downloading Chromium".to_string(), false),
+                ("|##| 10%".to_string(), false),
+            ]
+        );
+        assert_eq!(
+            texts("4.0 MB\r4.1 MB\r"),
+            vec![
+                ("4.0 MB".to_string(), true),
+                ("4.1 MB".to_string(), true),
+            ]
+        );
+        assert_eq!(
+            texts("done\r\nnext\n"),
+            vec![("done".to_string(), false), ("next".to_string(), false),]
+        );
+    }
+
+    #[test]
+    fn strips_ansi_and_joins_chunks() {
+        let mut splitter = ProgressSplitter::default();
+        assert!(splitter.push(b"\x1b[2KDow").is_empty());
+        let rest = splitter.push(b"nloading\n");
+        assert_eq!(rest.len(), 1);
+        assert_eq!(rest[0].text, "Downloading");
+        assert!(!rest[0].replace);
+        assert_eq!(browser_download_label("playwright-download-webkit.zip"), "WebKit");
+        assert_eq!(
+            browser_download_label("playwright-download-chromium-headless-shell.zip"),
+            "Chromium Headless Shell"
+        );
+        assert_eq!(format_download_size(4_194_304), "4.0 MB");
+    }
+
+    #[test]
+    fn reads_download_size_from_playwright_output_and_headers() {
+        let line = "Downloading Chrome for Testing 156.0.8078.4 (playwright chromium v1248) from https://cdn.playwright.dev/builds/chromium/1248/chromium-mac-arm64.zip";
+        assert_eq!(super::parse_download_name(line), Some("chromium"));
+        assert_eq!(
+            super::parse_download_url(line),
+            Some("https://cdn.playwright.dev/builds/chromium/1248/chromium-mac-arm64.zip")
+        );
+        assert_eq!(
+            super::parse_download_total("|■■■■■■■■        |  10% of 161.2 MiB"),
+            Some((161.2_f64 * 1024.0 * 1024.0).round() as u64)
+        );
+        assert!(super::download_finished(
+            "Chrome for Testing downloaded to /tmp/chromium"
+        ));
+        assert_eq!(
+            super::header_content_length("HTTP/1.1 200 OK\nContent-Length: 42\n\nContent-Length: 99\n"),
+            Some(99)
+        );
+    }
+
+    #[test]
+    fn install_plan_tracks_bytes_then_extract_then_the_next_browser() {
+        let mut plan = super::InstallPlan::browsers();
+        plan.note_total("Chromium", 1000);
+        plan.note_received("Chromium", 250);
+        let snap = plan.snapshot();
+        assert_eq!(snap["phase"], "download");
+        assert_eq!(snap["label"], "Chromium");
+        assert_eq!(snap["received"], 250);
+        assert_eq!(snap["total"], 1000);
+        assert_eq!(snap["steps"][0]["state"], "run");
+        assert_eq!(snap["steps"][1]["state"], "wait");
+        plan.note_received("Chromium", 1000);
+        assert_eq!(plan.snapshot()["phase"], "extract");
+        plan.note_finished();
+        plan.note_received("WebKit", 10);
+        let snap = plan.snapshot();
+        assert_eq!(snap["steps"][0]["state"], "done");
+        assert_eq!(snap["label"], "WebKit");
+        assert_eq!(snap["phase"], "download");
+    }
 }
 
 #[tauri::command]
@@ -304,8 +1159,8 @@ pub async fn test_readiness() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn test_install() -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(install_web)
+pub async fn test_install(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || install_web(&app))
         .await
         .map_err(err)?
 }
