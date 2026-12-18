@@ -935,6 +935,18 @@ function looksLikeUnifiedDiff(text: string): boolean {
   return /^(?:diff |--- |\+\+\+ |@@ )/m.test(trimmed.slice(0, 240));
 }
 
+/** Cursor 的 Edit 经常只在 diffString 里给 `+` / `-` 行，不带文件头。 */
+function looksLikeResultDiff(text: string): boolean {
+  if (looksLikeUnifiedDiff(text)) return true;
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.startsWith("{") || trimmed.startsWith("[")) return false;
+  const sample = trimmed.split("\n").filter((line) => line.length > 0).slice(0, 8);
+  if (!sample.length) return false;
+  const marked = sample.every((line) => /^[+\- \\]/.test(line) || line.startsWith("@@"));
+  const changed = sample.some((line) => (line.startsWith("+") && !line.startsWith("+++")) || (line.startsWith("-") && !line.startsWith("---")));
+  return marked && changed;
+}
+
 function isTruncatedToolPayload(text: string): boolean {
   return text.includes("…（内容已截断）") || text.includes("…（diff 过长已省略");
 }
@@ -948,7 +960,7 @@ function diffFromResult(result?: TimelineItem): DiffLine[] {
     const success = asRecord(root.success);
     const diff = stringField(success, ["diffString", "diff_string", "diff", "patch"])
       || stringField(root, ["diffString", "diff_string", "diff", "patch"]);
-    if (diff && !isTruncatedToolPayload(diff) && looksLikeUnifiedDiff(diff)) {
+    if (diff && !isTruncatedToolPayload(diff) && looksLikeResultDiff(diff)) {
       return withLeadingContext(parseUnifiedDiff(diff));
     }
     return [];

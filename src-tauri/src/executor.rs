@@ -6641,56 +6641,12 @@ fn json_preview(value: &Value) -> String {
 }
 
 const TOOL_OUTPUT_CHARS: usize = 32_000;
-/// diffString 单独预算：留出 success 信封空间，避免整段 JSON 被截断成非法结构。
-const TOOL_DIFF_FIELD_CHARS: usize = 24_000;
-const DIFF_OMITTED: &str = "…（diff 过长已省略，请在文件中查看）";
 
-fn looks_like_unified_diff(text: &str) -> bool {
-    let trimmed = text.trim_start();
-    trimmed.starts_with("diff ")
-        || trimmed.starts_with("--- ")
-        || trimmed.starts_with("+++ ")
-        || trimmed.starts_with("@@ ")
-        || trimmed.contains("\n@@ ")
-}
-
-fn shrink_string_fields(value: &mut Value, keys: &[&str], max_chars: usize) {
-    let Some(object) = value.as_object_mut() else {
-        return;
-    };
-    for key in keys {
-        let Some(text) = object.get(*key).and_then(Value::as_str) else {
-            continue;
-        };
-        if text.chars().count() <= max_chars {
-            continue;
-        }
-        let next = if looks_like_unified_diff(text) {
-            DIFF_OMITTED.to_string()
-        } else {
-            let cut: String = text.chars().take(max_chars).collect();
-            format!("{cut}\n…（内容已截断）")
-        };
-        object.insert((*key).to_string(), Value::String(next));
-    }
-}
-
-/// Cursor Edit/Write 结果常带整文件 diffString，直接截断会切断 JSON，前端再误解析成乱码 diff。
+/// Cursor Edit/Write 结果常带整文件 diffString。整段换成省略标记后，卡片只剩路径。
+/// 这里收进预算，但留下仍能解析的差异正文。
 fn tool_result_output_text(result: &Value) -> String {
-    let mut owned = result.clone();
-    if let Some(success) = owned.get_mut("success") {
-        shrink_string_fields(
-            success,
-            &["diffString", "diff_string", "diff", "patch", "content"],
-            TOOL_DIFF_FIELD_CHARS,
-        );
-    }
-    shrink_string_fields(
-        &mut owned,
-        &["diffString", "diff_string", "diff", "patch", "content"],
-        TOOL_DIFF_FIELD_CHARS,
-    );
-    truncate_and_redact(&json_preview(&owned), TOOL_OUTPUT_CHARS)
+    let fitted = crate::protocol::fit_diff_result(result, TOOL_OUTPUT_CHARS);
+    truncate_and_redact(&json_preview(&fitted), TOOL_OUTPUT_CHARS)
 }
 
 /// Cursor ACP 捕获传输错误后，用 `\n\nError: ${String(error)}` 再发一块助手正文。
@@ -7573,7 +7529,7 @@ mod tests {
         replace_assignment, runtime_stdin_payload, sanitize_value, scrub_ping_timeout_text,
         should_merge_timeline, stamp_claude_tool_delta, stream_result_is_error, timeline_item,
         tool_result_output_text, tool_use_event, truncate_and_redact, NormalizedEvent,
-        PendingStream, PingTimeoutText, ToolErrorActor, ToolErrorTracker, DIFF_OMITTED,
+        PendingStream, PingTimeoutText, ToolErrorActor, ToolErrorTracker,
         MAX_CONSECUTIVE_TOOL_ERRORS,
     };
     use rusqlite::params;
@@ -8630,24 +8586,28 @@ mod tests {
     }
 
     #[test]
-    fn omits_oversized_edit_diff_string_instead_of_breaking_json() {
+    fn keeps_a_parseable_prefix_of_an_oversized_edit_diff() {
         let huge_diff = format!(
-            "--- a/zh-HK.json\n+++ b/zh-HK.json\n@@ -1,1 +1,2 @@\n {}\n",
-            "x".repeat(40_000)
+            "--- a/manifest.json\n+++ b/manifest.json\n@@ -1,2 +1,2 @@\n-{{\n-  \"name\": \"old\"\n+  \"name\": \"new\"\n{}\n",
+            " x\n".repeat(20_000)
         );
         let result = serde_json::json!({
             "success": {
-                "path": "/tmp/zh-HK.json",
+                "path": "/tmp/manifest.json",
                 "linesAdded": 1,
-                "linesRemoved": 0,
+                "linesRemoved": 1,
                 "diffString": huge_diff,
             }
         });
         let text = tool_result_output_text(&result);
         let parsed: Value = serde_json::from_str(&text).expect("output must stay valid JSON");
-        assert_eq!(parsed["success"]["path"], "/tmp/zh-HK.json");
+        assert!(text.chars().count() <= 32_000);
+        assert_eq!(parsed["success"]["path"], "/tmp/manifest.json");
         assert_eq!(parsed["success"]["linesAdded"], 1);
-        assert_eq!(parsed["success"]["diffString"], DIFF_OMITTED);
+        let diff = parsed["success"]["diffString"].as_str().unwrap();
+        assert!(diff.contains("-  \"name\": \"old\""));
+        assert!(diff.contains("+  \"name\": \"new\""));
+        assert!(!diff.contains("diff 过长已省略"));
         assert!(!text.contains("…（内容已截断）"));
     }
 

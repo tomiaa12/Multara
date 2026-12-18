@@ -736,32 +736,223 @@ fn acp_content_text(update: &Value) -> String {
         .unwrap_or_default()
 }
 
-/// 差异在 `rawOutput` 里。整段 JSON 被截断后前端解析不出 diff，过长时改成仍合法的省略标记。
+const TOOL_RESULT_CHARS: usize = 32_000;
+const DIFF_FIELD_KEYS: &[&str] = &["diffString", "diff_string", "diff", "patch", "content"];
+
+pub(crate) fn looks_like_unified_diff(text: &str) -> bool {
+    let trimmed = text.trim_start();
+    if trimmed.starts_with("diff ")
+        || trimmed.starts_with("--- ")
+        || trimmed.starts_with("+++ ")
+        || trimmed.starts_with("@@ ")
+        || trimmed.contains("\n@@ ")
+    {
+        return true;
+    }
+    // Cursor 有时不带文件头，只给 `+` / `-` 行。
+    let mut seen = 0;
+    for line in trimmed.lines().take(8) {
+        if line.is_empty() {
+            continue;
+        }
+        seen += 1;
+        let marked = line.starts_with('+')
+            || line.starts_with('-')
+            || line.starts_with(' ')
+            || line.starts_with('\\')
+            || line.starts_with("@@");
+        if !marked {
+            return false;
+        }
+    }
+    seen > 0
+        && trimmed.lines().any(|line| {
+            (line.starts_with('+') && !line.starts_with("+++"))
+                || (line.starts_with('-') && !line.starts_with("---"))
+        })
+}
+
+/// 按完整行留下一段仍能解析的差异。改动不在开头时，从第一处增删和它的 hunk 头开始留。
+pub(crate) fn clip_unified_diff(text: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return String::new();
+    }
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let is_change = |line: &str| {
+        let body = line.trim_end_matches(['\n', '\r']);
+        (body.starts_with('+') && !body.starts_with("+++"))
+            || (body.starts_with('-') && !body.starts_with("---"))
+    };
+    let is_file_header = |line: &str| {
+        let body = line.trim_end_matches(['\n', '\r']);
+        body.starts_with("diff ")
+            || body.starts_with("index ")
+            || body.starts_with("---")
+            || body.starts_with("+++")
+    };
+    let start = lines.iter().position(|line| is_change(line)).unwrap_or(0);
+    // 只留紧挨着改动的两三行上下文。整段前文会把预算吃掉，卡片又看不到增删。
+    let mut hunk_at = None;
+    let mut context_from = start;
+    if start > 0 {
+        let mut index = start;
+        let mut context_budget = 2;
+        while index > 0 {
+            let body = lines[index - 1].trim_end_matches(['\n', '\r']);
+            if body.starts_with("@@") {
+                hunk_at = Some(index - 1);
+                break;
+            }
+            if body.starts_with(' ') || body.is_empty() || body.starts_with('\\') {
+                index -= 1;
+                // 预算只留给紧挨改动的上下文，更前面的原文继续扫，只为找到 hunk 头。
+                if context_budget > 0 {
+                    context_from = index;
+                    if body.starts_with(' ') {
+                        context_budget -= 1;
+                    }
+                }
+                continue;
+            }
+            break;
+        }
+    }
+    let mut chosen: Vec<&str> = Vec::new();
+    let header_end = hunk_at.unwrap_or(context_from);
+    for line in lines.iter().take(header_end) {
+        if is_file_header(line) {
+            chosen.push(*line);
+        }
+    }
+    if let Some(at) = hunk_at {
+        chosen.push(lines[at]);
+    }
+    chosen.extend(lines.iter().skip(context_from).copied());
+
+    let mut out = String::new();
+    let mut used = 0usize;
+    for line in chosen {
+        let len = line.chars().count();
+        if used + len > max_chars {
+            let room = max_chars - used;
+            if room > 0 {
+                out.extend(line.chars().take(room));
+            }
+            break;
+        }
+        out.push_str(line);
+        used += len;
+    }
+    if out.is_empty() {
+        return text.chars().take(max_chars).collect();
+    }
+    out
+}
+
+fn shrink_diff_fields(value: &mut Value, max_chars: usize) {
+    fn shrink(value: &mut Value, keys: &[&str], max_chars: usize) {
+        let Some(object) = value.as_object_mut() else {
+            return;
+        };
+        for key in keys {
+            let Some(text) = object.get(*key).and_then(Value::as_str) else {
+                continue;
+            };
+            if text.chars().count() <= max_chars {
+                continue;
+            }
+            let next = if looks_like_unified_diff(text) {
+                clip_unified_diff(text, max_chars)
+            } else {
+                let cut: String = text.chars().take(max_chars).collect();
+                format!("{cut}\n…（内容已截断）")
+            };
+            object.insert((*key).to_string(), Value::String(next));
+        }
+    }
+    shrink(value, DIFF_FIELD_KEYS, max_chars);
+    if let Some(success) = value.get_mut("success") {
+        shrink(success, DIFF_FIELD_KEYS, max_chars);
+    }
+}
+
+fn first_diff_text(value: &Value) -> Option<&str> {
+    let success = value.get("success").unwrap_or(value);
+    DIFF_FIELD_KEYS.iter().find_map(|key| {
+        success
+            .get(*key)
+            .and_then(Value::as_str)
+            .filter(|text| looks_like_unified_diff(text))
+            .or_else(|| {
+                value
+                    .get(*key)
+                    .and_then(Value::as_str)
+                    .filter(|text| looks_like_unified_diff(text))
+            })
+    })
+}
+
+/// 把结果收进输出预算，同时留下可解析的 `diffString`。直接切 JSON 会让前端画不出差异。
+pub(crate) fn fit_diff_result(result: &Value, max_output_chars: usize) -> Value {
+    if result.to_string().chars().count() <= max_output_chars {
+        return result.clone();
+    }
+    let mut budget = max_output_chars.saturating_mul(3) / 4;
+    if budget == 0 {
+        budget = max_output_chars.max(1);
+    }
+    let mut owned = result.clone();
+    shrink_diff_fields(&mut owned, budget);
+    while owned.to_string().chars().count() > max_output_chars && budget > 256 {
+        budget /= 2;
+        owned = result.clone();
+        shrink_diff_fields(&mut owned, budget);
+    }
+    if owned.to_string().chars().count() <= max_output_chars {
+        return owned;
+    }
+    if let Some(diff) = first_diff_text(result) {
+        let clipped = clip_unified_diff(diff, 4_000.min(max_output_chars));
+        return json!({"success":{"diffString": clipped}});
+    }
+    owned
+}
+
+/// 差异在 `rawOutput` 里。过长时留下一段仍合法的 diff，而不是整段换成省略标记。
 fn acp_tool_output(update: &Value) -> String {
     let content = acp_content_text(update);
     let Some(raw) = update.get("rawOutput").filter(|value| !value.is_null()) else {
         return content;
     };
-    let rendered = match raw {
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
-    };
-    if rendered.chars().count() <= 32_000 {
-        if !rendered.is_empty() {
-            return rendered;
+    let value = match raw {
+        Value::String(text) => {
+            if text.chars().count() <= TOOL_RESULT_CHARS {
+                return if text.is_empty() { content } else { text.clone() };
+            }
+            match serde_json::from_str::<Value>(text) {
+                Ok(value) => value,
+                Err(_) if looks_like_unified_diff(text) => {
+                    return json!({
+                        "success": { "diffString": clip_unified_diff(text, 24_000) }
+                    })
+                    .to_string();
+                }
+                Err(_) => return content,
+            }
         }
-        return content;
-    }
-    let diff = raw
-        .pointer("/success/diffString")
-        .or_else(|| raw.get("diffString"))
-        .or_else(|| raw.pointer("/success/diff"))
-        .and_then(Value::as_str);
-    if diff.is_some() || rendered.contains("diffString") || rendered.contains("\n@@ ") {
-        return json!({"success":{"diffString":"…（diff 过长已省略，请在文件中查看）"}})
-            .to_string();
-    }
-    content
+        other => {
+            if other.to_string().chars().count() <= TOOL_RESULT_CHARS {
+                let rendered = other.to_string();
+                return if rendered.is_empty() { content } else { rendered };
+            }
+            other.clone()
+        }
+    };
+    let rendered = fit_diff_result(&value, TOOL_RESULT_CHARS).to_string();
+    if rendered.is_empty() { content } else { rendered }
 }
 
 fn emit_acp_update<E: Write>(params: Option<&Value>, events: &mut E) {
@@ -1396,6 +1587,42 @@ mod tests {
         ]);
         assert!(events.contains(r#""type":"tool_result""#));
         assert!(events.contains(r#""status":"error""#));
+    }
+
+    #[test]
+    fn clip_unified_diff_keeps_the_change_after_a_long_preface() {
+        let diff = format!(
+            "--- a/manifest.json\n+++ b/manifest.json\n@@ -1,3 +1,3 @@\n{}\n-  \"name\": \"old\"\n+  \"name\": \"new\"\n }}\n",
+            " \"keep\": true\n".repeat(4_000)
+        );
+        let clipped = super::clip_unified_diff(&diff, 800);
+        assert!(clipped.chars().count() <= 800);
+        assert!(clipped.contains("-  \"name\": \"old\""));
+        assert!(clipped.contains("+  \"name\": \"new\""));
+        assert!(clipped.contains("@@ -1,3 +1,3 @@"));
+        assert!(!clipped.contains("diff 过长已省略"));
+    }
+
+    #[test]
+    fn oversized_acp_diff_keeps_a_visible_prefix() {
+        let diff = format!(
+            "--- a/manifest.json\n+++ b/manifest.json\n@@ -1,3 +1,3 @@\n {{\n-  \"name\": \"old\"\n+  \"name\": \"new\"\n{}\n }}\n",
+            " \"keep\": true\n".repeat(8_000)
+        );
+        let output = super::acp_tool_output(&json!({
+            "rawOutput": {
+                "success": {
+                    "path": "manifest.json",
+                    "diffString": diff,
+                }
+            }
+        }));
+        assert!(output.chars().count() <= 32_000, "len {}", output.chars().count());
+        let parsed: serde_json::Value = serde_json::from_str(&output).expect("valid json");
+        let shown = parsed["success"]["diffString"].as_str().unwrap();
+        assert!(shown.contains("-  \"name\": \"old\""));
+        assert!(shown.contains("+  \"name\": \"new\""));
+        assert!(!shown.contains("diff 过长已省略"));
     }
 
     #[test]

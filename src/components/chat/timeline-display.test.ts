@@ -286,6 +286,42 @@ describe("editDiff", () => {
     expect(lines).toEqual([]);
   });
 
+  test("reads a headerless Cursor diffString", () => {
+    const output = JSON.stringify({
+      success: {
+        path: "gz-commit.config.js",
+        diffString: "- messagePrefix: '[git gz] '\n+ messagePrefix: '[git-gz] '",
+      },
+    });
+    const lines = editDiff({
+      use: { ...item("tool_use", "Edit", { path: "gz-commit.config.js" }), callId: "e3" },
+      result: { ...item("tool_result", "Edit"), callId: "e3", output, status: "ok" },
+    });
+    expect(lines.some((line) => line.kind === "del" && line.text.includes("git gz"))).toBe(true);
+    expect(lines.some((line) => line.kind === "add" && line.text.includes("git-gz"))).toBe(true);
+  });
+
+  test("shows the changed lines of a long manifest diffString", () => {
+    const diff = [
+      "--- a/manifest.json",
+      "+++ b/manifest.json",
+      "@@ -1,3 +1,3 @@",
+      " {",
+      "-  \"name\": \"old\"",
+      "+  \"name\": \"new\"",
+      ...Array.from({ length: 400 }, () => "   \"keep\": true"),
+    ].join("\n");
+    const output = JSON.stringify({
+      success: { path: "manifest.json", diffString: diff },
+    });
+    const lines = editDiff({
+      use: { ...item("tool_use", "Edit", { path: "manifest.json" }), callId: "e4" },
+      result: { ...item("tool_result", "Edit"), callId: "e4", output, status: "ok" },
+    });
+    expect(lines.some((line) => line.kind === "add" && line.text.includes("\"name\": \"new\""))).toBe(true);
+    expect(lines.some((line) => line.kind === "del" && line.text.includes("\"name\": \"old\""))).toBe(true);
+  });
+
   test("still reads a valid Cursor Edit diffString", () => {
     const output = JSON.stringify({
       success: {
