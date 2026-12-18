@@ -209,7 +209,14 @@ impl Server {
     pub fn shutdown(mut self) {
         drop(self.stdin);
         if let Some(reader) = self.reader.take() {
-            let _ = reader.join();
+            // 脱离进程组的孙进程仍可能握着 stdout；最多等 5 秒，超时就丢下读线程，不让调用方卡死
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !reader.is_finished() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(20));
+            }
+            if reader.is_finished() {
+                let _ = reader.join();
+            }
         }
     }
 

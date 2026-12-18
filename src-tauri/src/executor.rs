@@ -2940,8 +2940,9 @@ fn drive_codex_warm(
     let mut server = crate::codex_session::Server::attach(stdout, stdin);
     if let Err(error) = server.handshake() {
         finish(&app, &run, "failed", "", Some(error));
-        server.shutdown();
+        // 先杀进程组：MCP 子进程收到 stdin EOF 不会退出，stdout 一直不关，先 shutdown 会卡死在 join
         release(overlay);
+        server.shutdown();
         return;
     }
     let (park_tx, park_rx) = mpsc::channel();
@@ -2982,8 +2983,9 @@ fn drive_codex_warm(
             _ => break,
         }
     }
-    server.shutdown();
+    // 先杀进程组再收读线程，原因同上
     release(overlay);
+    server.shutdown();
 }
 
 fn run_codex_turn(
@@ -3196,8 +3198,10 @@ fn drive_cursor_warm(
             _ => break,
         }
     }
-    session.shutdown();
+    // 先杀进程组：cursor-agent 拉起的 MCP 子进程收到 stdin EOF 不退出，stdout 不关，
+    // 先 shutdown 会永远卡在 join，release 执行不到，整棵进程树泄漏
     release(overlay);
+    session.shutdown();
 }
 
 fn run_cursor_turn(

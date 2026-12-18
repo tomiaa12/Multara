@@ -1959,7 +1959,7 @@ defineExpose({
                   />
                   <UiTooltip :content="t('chat.closeTab')">
                     <span class="tab-close" @click="closeSessionTab(item.id, $event)">
-                      <X :size="12" />
+                      <X :size="15" />
                     </span>
                   </UiTooltip>
                 </button>

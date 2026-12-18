@@ -684,7 +684,24 @@
   -webkit-user-select: none;
 }
 .chat-session-tab > svg {
+  display: block;
   flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+}
+/* 关闭按钮和左侧图标同一格。外框 18、叉号 12 时，悬停淡入会跳一像素。 */
+.chat-session-tab > .ds-tooltip-trigger:has(> .tab-close) {
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+}
+.chat-session-tab .tab-close {
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+}
+.chat-session-tab .tab-close svg {
+  display: block;
   width: 15px;
   height: 15px;
 }
