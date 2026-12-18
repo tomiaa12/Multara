@@ -40,6 +40,8 @@ use store::{Account, Store};
 /// 账号库读改写和切换整个过程串行，避免两次点击交错写凭据
 static LOCK: Mutex<()> = Mutex::new(());
 
+pub(crate) const STORE_DIR: &str = "runtime-accounts";
+
 const KIMI_LOCK_STALE: Duration = Duration::from_secs(5);
 const KIMI_LOCK_RETRY: Duration = Duration::from_millis(500);
 const KIMI_LOCK_RETRIES: u32 = 120;
@@ -352,6 +354,17 @@ fn write_all(ctx: &Ctx, spec: &Spec, values: &[Option<Vec<u8>>]) -> Result<(), S
         .iter()
         .zip(values)
         .try_for_each(|(item, value)| item::write(ctx, item, value.as_deref()))
+}
+
+/// 读出一份已保存的账号。给用量查询用，不改账号库，也不碰当前登录。
+pub(crate) fn load_account(dir: &Path, runtime: &str, account_id: &str) -> Result<Account, String> {
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let store = store::load(&store::path(dir, runtime))?;
+    store
+        .accounts
+        .into_iter()
+        .find(|account| account.id == account_id)
+        .ok_or_else(|| tr!("账号不存在，可能已被删除"))
 }
 
 pub fn remove(

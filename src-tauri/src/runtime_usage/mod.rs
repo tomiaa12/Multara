@@ -1,7 +1,9 @@
 //! 探测各 CLI 订阅用量（对齐 t3code Usage limits）。
 //!
 //! 用本机已登录凭据打官方用量接口，不经过 Multara 任务统计。
+//! 账号管理里查某个已保存的账号时，用账号库里的凭据，不切换当前登录。
 
+mod account;
 pub mod commands;
 mod creds;
 mod probes;
@@ -50,6 +52,9 @@ pub struct RuntimeUsageUnavailable {
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeUsage {
     pub runtime_id: String,
+    /// 账号管理里按账号查询时带上；列表上的当前登录探测没有这一项
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
     pub supported: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
@@ -83,6 +88,7 @@ fn clamp_percent(value: f64) -> f64 {
 fn unavailable(runtime_id: &str, reason: &str, message: Option<String>) -> RuntimeUsage {
     RuntimeUsage {
         runtime_id: runtime_id.to_string(),
+        account_id: None,
         supported: is_supported(runtime_id),
         email: None,
         plan: None,
@@ -110,6 +116,7 @@ fn with_windows(
     }
     RuntimeUsage {
         runtime_id: runtime_id.to_string(),
+        account_id: None,
         supported: true,
         email,
         plan,
@@ -128,16 +135,23 @@ pub fn probe(runtime_id: &str) -> RuntimeUsage {
         Ok(path) => path,
         Err(message) => return unavailable(runtime_id, "probeFailed", Some(message)),
     };
-    let result = match runtime_id {
-        "codex" => probes::codex(&home),
-        "claude" => probes::claude(&home),
-        "grok" => probes::grok(&home),
-        "cursor" => probes::cursor(&home),
-        "opencode" => probes::opencode(&home),
-        "gemini" => probes::gemini(&home),
-        "antigravity" => probes::antigravity(&home),
+    from_probe(runtime_id, probe_home(runtime_id, &home))
+}
+
+fn probe_home(runtime_id: &str, home: &std::path::Path) -> Result<ProbeOk, ProbeError> {
+    match runtime_id {
+        "codex" => probes::codex(home),
+        "claude" => probes::claude(home),
+        "grok" => probes::grok(home),
+        "cursor" => probes::cursor(home),
+        "opencode" => probes::opencode(home),
+        "gemini" => probes::gemini(home),
+        "antigravity" => probes::antigravity(home),
         _ => Err(ProbeError::Unsupported),
-    };
+    }
+}
+
+fn from_probe(runtime_id: &str, result: Result<ProbeOk, ProbeError>) -> RuntimeUsage {
     match result {
         Ok(ok) => with_windows(runtime_id, ok.email, ok.plan, ok.windows),
         Err(ProbeError::NoCredentials) => unavailable(

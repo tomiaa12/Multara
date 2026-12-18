@@ -661,6 +661,7 @@ pub fn run() {
             runtime_accounts::commands::runtime_account_login,
             runtime_usage::commands::probe_runtime_usage,
             runtime_usage::commands::probe_runtime_usages,
+            runtime_usage::commands::probe_runtime_account_usage,
             list_task_runs,
             list_chat_messages,
             list_message_queue,

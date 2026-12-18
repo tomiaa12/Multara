@@ -62,6 +62,10 @@ fn post_json(url: &str, headers: &[(String, String)], body: &str) -> Result<Valu
 
 pub fn codex(home: &Path) -> Result<ProbeOk, ProbeError> {
     let auth = creds::codex_auth(home).ok_or(ProbeError::NoCredentials)?;
+    codex_with(auth)
+}
+
+pub(crate) fn codex_with(auth: creds::CodexAuth) -> Result<ProbeOk, ProbeError> {
     let mut headers = vec![
         (
             "Authorization".into(),
@@ -143,6 +147,10 @@ fn codex_plan_label(plan: String) -> String {
 
 pub fn claude(home: &Path) -> Result<ProbeOk, ProbeError> {
     let auth = creds::claude_auth(home).ok_or(ProbeError::NoCredentials)?;
+    claude_with(auth)
+}
+
+pub(crate) fn claude_with(auth: creds::ClaudeAuth) -> Result<ProbeOk, ProbeError> {
     let headers = vec![
         (
             "Authorization".into(),
@@ -254,6 +262,10 @@ fn push_claude_window(
 
 pub fn grok(home: &Path) -> Result<ProbeOk, ProbeError> {
     let auth = creds::grok_auth(home).ok_or(ProbeError::NoCredentials)?;
+    grok_with(auth)
+}
+
+pub(crate) fn grok_with(auth: creds::GrokAuth) -> Result<ProbeOk, ProbeError> {
     let headers = vec![
         ("Authorization".into(), format!("Bearer {}", auth.token)),
         ("x-xai-token-auth".into(), "xai-grok-cli".into()),
@@ -321,6 +333,10 @@ pub fn grok(home: &Path) -> Result<ProbeOk, ProbeError> {
 
 pub fn cursor(home: &Path) -> Result<ProbeOk, ProbeError> {
     let auth = creds::cursor_auth(home).ok_or(ProbeError::NoCredentials)?;
+    cursor_with(auth)
+}
+
+pub(crate) fn cursor_with(auth: creds::CursorAuth) -> Result<ProbeOk, ProbeError> {
     let headers = vec![
         ("Authorization".into(), format!("Bearer {}", auth.token)),
         ("Content-Type".into(), "application/json".into()),
@@ -370,6 +386,10 @@ pub fn cursor(home: &Path) -> Result<ProbeOk, ProbeError> {
 
 pub fn opencode(home: &Path) -> Result<ProbeOk, ProbeError> {
     let key = creds::opencode_go_key(home).ok_or(ProbeError::NoCredentials)?;
+    opencode_with(key)
+}
+
+pub(crate) fn opencode_with(key: String) -> Result<ProbeOk, ProbeError> {
     let headers = vec![("Authorization".into(), format!("Bearer {key}"))];
     let usage = get_json(OPENCODE_USAGE_URL, &headers)?;
     let rolling = usage.pointer("/usage/rolling");
@@ -436,6 +456,10 @@ fn push_opencode_window(
 
 pub fn gemini(home: &Path) -> Result<ProbeOk, ProbeError> {
     let auth = creds::gemini_oauth(home).ok_or(ProbeError::NoCredentials)?;
+    gemini_with(auth)
+}
+
+pub(crate) fn gemini_with(auth: creds::GoogleOAuth) -> Result<ProbeOk, ProbeError> {
     let windows = cloudcode_quota_windows(&auth, GEMINI_USER_AGENT)?;
     Ok(ProbeOk {
         email: auth.email,
@@ -446,6 +470,10 @@ pub fn gemini(home: &Path) -> Result<ProbeOk, ProbeError> {
 
 pub fn antigravity(home: &Path) -> Result<ProbeOk, ProbeError> {
     let auth = creds::antigravity_oauth(home).ok_or(ProbeError::NoCredentials)?;
+    antigravity_with(auth)
+}
+
+pub(crate) fn antigravity_with(auth: creds::GoogleOAuth) -> Result<ProbeOk, ProbeError> {
     let windows = cloudcode_quota_windows(&auth, ANTIGRAVITY_USER_AGENT)?;
     Ok(ProbeOk {
         email: auth.email,

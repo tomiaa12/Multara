@@ -789,6 +789,8 @@ export interface RuntimeUsageUnavailable {
 
 export interface RuntimeUsage {
   runtimeId: string;
+  /** 按账号查询时带上；列表上的当前登录探测没有这一项 */
+  accountId?: string;
   supported: boolean;
   email?: string;
   plan?: string;
@@ -813,6 +815,24 @@ export async function probeRuntimeUsage(runtimeId: string): Promise<RuntimeUsage
 export async function probeRuntimeUsages(runtimeIds: string[]): Promise<RuntimeUsage[]> {
   if (!hasBackend()) return [];
   return invoke<RuntimeUsage[]>("probe_runtime_usages", { runtimeIds });
+}
+
+/** 用账号库里这个账号保存的登录查用量。不切换当前 CLI 登录。 */
+export async function probeRuntimeAccountUsage(
+  runtimeId: string,
+  accountId: string,
+): Promise<RuntimeUsage> {
+  if (!hasBackend()) {
+    return {
+      runtimeId,
+      accountId,
+      supported: false,
+      checkedAt: new Date().toISOString(),
+      windows: [],
+      unavailable: { reason: "unsupported" },
+    };
+  }
+  return invoke<RuntimeUsage>("probe_runtime_account_usage", { runtimeId, accountId });
 }
 
 export interface RuntimeModels {

@@ -9,8 +9,6 @@ use serde::Serialize;
 use super::{item::Ctx, keychain::SystemKeychain, registry, AccountStatus};
 use crate::database::AppState;
 
-const STORE_DIR: &str = "runtime-accounts";
-
 fn env_path(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
         .filter(|value| !value.is_empty())
@@ -49,7 +47,7 @@ where
             .path()
             .app_data_dir()
             .map_err(|error| error.to_string())?
-            .join(STORE_DIR);
+            .join(super::STORE_DIR);
         let keychain = SystemKeychain;
         let ctx = ctx(&keychain)?;
         work(&app, &ctx, &dir)

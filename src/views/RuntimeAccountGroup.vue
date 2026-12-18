@@ -9,13 +9,18 @@ import {
   importRuntimeAccounts,
   pickRuntimeAccountExportPath,
   pickRuntimeAccountImportPath,
+  probeRuntimeAccountUsage,
+  probeRuntimeUsage,
   removeRuntimeAccount,
   renameRuntimeAccount,
   switchRuntimeAccount,
   type RuntimeAccount,
   type RuntimeAccountStatus,
+  type RuntimeUsage,
 } from "../services/backend";
 import RuntimeAccountMasked from "./RuntimeAccountMasked.vue";
+import RuntimeUsageBars from "./RuntimeUsageBars.vue";
+import { supportsRuntimeUsage } from "./runtime-usages";
 import {
   accountIdentifierForMask,
   accountPlainCustomName,
@@ -35,6 +40,11 @@ const notice = ref("");
 const editingId = ref("");
 const draftName = ref("");
 const visibleCount = ref(ACCOUNT_PAGE_SIZE);
+const usageEnabled = computed(() => supportsRuntimeUsage(props.runtime));
+const usageByAccount = ref<Record<string, RuntimeUsage>>({});
+const usageBusy = ref<Record<string, boolean>>({});
+const liveUsage = ref<RuntimeUsage | null>(null);
+const liveBusy = ref(false);
 
 const accounts = computed(() =>
   props.status.switchable
@@ -130,6 +140,54 @@ async function exportAccounts() {
   });
 }
 
+function failedUsage(accountId: string | undefined, cause: unknown): RuntimeUsage {
+  return {
+    runtimeId: props.runtime.id,
+    accountId,
+    supported: true,
+    checkedAt: new Date().toISOString(),
+    windows: [],
+    unavailable: {
+      reason: "probeFailed",
+      message: cause instanceof Error ? cause.message : String(cause),
+    },
+  };
+}
+
+/** 正在使用的账号读当前登录；其他账号用保存的登录查，不切换 CLI。 */
+async function loadUsage(account: RuntimeAccount) {
+  if (usageBusy.value[account.id] || busy.value) return;
+  usageBusy.value = { ...usageBusy.value, [account.id]: true };
+  try {
+    const usage = account.current
+      ? await probeRuntimeUsage(props.runtime.id)
+      : await probeRuntimeAccountUsage(props.runtime.id, account.id);
+    usageByAccount.value = {
+      ...usageByAccount.value,
+      [account.id]: { ...usage, accountId: account.id },
+    };
+  } catch (cause) {
+    usageByAccount.value = {
+      ...usageByAccount.value,
+      [account.id]: failedUsage(account.id, cause),
+    };
+  } finally {
+    usageBusy.value = { ...usageBusy.value, [account.id]: false };
+  }
+}
+
+async function loadLiveUsage() {
+  if (liveBusy.value || busy.value) return;
+  liveBusy.value = true;
+  try {
+    liveUsage.value = await probeRuntimeUsage(props.runtime.id);
+  } catch (cause) {
+    liveUsage.value = failedUsage(undefined, cause);
+  } finally {
+    liveBusy.value = false;
+  }
+}
+
 async function importAccounts() {
   if (busy.value) return;
   const path = await pickRuntimeAccountImportPath();
@@ -152,57 +210,105 @@ async function importAccounts() {
     </p>
     <ul v-if="visibleAccounts.length" class="runtime-accounts-list">
       <li v-for="account in visibleAccounts" :key="account.id" :data-current="account.current">
-        <template v-if="editingId === account.id">
-          <UiInput
-            v-model="draftName"
-            :placeholder="account.label ?? t('runtimeAccount.unnamed')"
-            :aria-label="t('runtimeAccount.rename')"
-            @keydown.enter.prevent="saveRename"
-            @keydown.esc.stop="editingId = ''"
-          />
-          <UiButton size="small" :disabled="Boolean(busy)" @click="saveRename">{{ t("common.save") }}</UiButton>
-          <UiButton size="small" variant="ghost" @click="editingId = ''">{{ t("common.cancel") }}</UiButton>
-        </template>
-        <template v-else>
-          <span class="runtime-accounts-name">
-            <strong>
-              <template v-if="accountPlainTitle(account)">{{ accountPlainTitle(account) }}</template>
-              <RuntimeAccountMasked v-else-if="accountMaskedIdentifier(account)" :value="accountMaskedIdentifier(account)!" />
-              <template v-else>{{ t("runtimeAccount.unnamed") }}</template>
-            </strong>
-            <small>
-              <template v-if="accountPlainTitle(account) && account.label">
-                <RuntimeAccountMasked :value="account.label" />
-                ·
-              </template>
-              {{ t("runtimeAccount.capturedAt") }} <UiRelativeTime :value="account.capturedAt" />
-            </small>
-          </span>
-          <span v-if="account.current" class="ds-badge" data-tone="success">{{ t("runtimeAccount.inUse") }}</span>
+        <div class="runtime-accounts-main">
+          <template v-if="editingId === account.id">
+            <UiInput
+              v-model="draftName"
+              :placeholder="account.label ?? t('runtimeAccount.unnamed')"
+              :aria-label="t('runtimeAccount.rename')"
+              @keydown.enter.prevent="saveRename"
+              @keydown.esc.stop="editingId = ''"
+            />
+            <UiButton size="small" :disabled="Boolean(busy)" @click="saveRename">{{ t("common.save") }}</UiButton>
+            <UiButton size="small" variant="ghost" @click="editingId = ''">{{ t("common.cancel") }}</UiButton>
+          </template>
+          <template v-else>
+            <span class="runtime-accounts-name">
+              <strong>
+                <template v-if="accountPlainTitle(account)">{{ accountPlainTitle(account) }}</template>
+                <RuntimeAccountMasked v-else-if="accountMaskedIdentifier(account)" :value="accountMaskedIdentifier(account)!" />
+                <template v-else>{{ t("runtimeAccount.unnamed") }}</template>
+              </strong>
+              <small>
+                <template v-if="accountPlainTitle(account) && account.label">
+                  <RuntimeAccountMasked :value="account.label" />
+                  ·
+                </template>
+                {{ t("runtimeAccount.capturedAt") }} <UiRelativeTime :value="account.capturedAt" />
+              </small>
+            </span>
+            <span v-if="account.current" class="ds-badge" data-tone="success">{{ t("runtimeAccount.inUse") }}</span>
+            <UiButton
+              v-else
+              size="small"
+              :class="{ 'is-loading': busy === `switch:${account.id}` }"
+              :disabled="Boolean(busy)"
+              @click="switchTo(account)"
+            >
+              {{ t("runtimeAccount.switch") }}
+            </UiButton>
+            <UiButton size="small" variant="ghost" :disabled="Boolean(busy)" @click="startRename(account)">
+              {{ t("runtimeAccount.rename") }}
+            </UiButton>
+            <UiButton
+              v-if="!account.current"
+              size="small"
+              variant="danger"
+              :disabled="Boolean(busy)"
+              @click="remove(account)"
+            >
+              {{ t("runtimeAccount.remove") }}
+            </UiButton>
+          </template>
+        </div>
+        <div
+          v-if="usageEnabled && editingId !== account.id"
+          class="runtime-accounts-usage"
+          :data-open="usageByAccount[account.id] ? true : undefined"
+        >
           <UiButton
+            v-if="!usageByAccount[account.id]"
+            size="small"
+            variant="ghost"
+            :class="{ 'is-loading': usageBusy[account.id] }"
+            :disabled="Boolean(busy) || usageBusy[account.id]"
+            @click="loadUsage(account)"
+          >
+            {{ t("runtimeUsage.view") }}
+          </UiButton>
+          <RuntimeUsageBars
             v-else
-            size="small"
-            :class="{ 'is-loading': busy === `switch:${account.id}` }"
-            :disabled="Boolean(busy)"
-            @click="switchTo(account)"
-          >
-            {{ t("runtimeAccount.switch") }}
-          </UiButton>
-          <UiButton size="small" variant="ghost" :disabled="Boolean(busy)" @click="startRename(account)">
-            {{ t("runtimeAccount.rename") }}
-          </UiButton>
-          <UiButton
-            v-if="!account.current"
-            size="small"
-            variant="danger"
-            :disabled="Boolean(busy)"
-            @click="remove(account)"
-          >
-            {{ t("runtimeAccount.remove") }}
-          </UiButton>
-        </template>
+            :usage="usageByAccount[account.id]"
+            :loading="usageBusy[account.id]"
+            show-refresh
+            @refresh="loadUsage(account)"
+          />
+        </div>
       </li>
     </ul>
+    <div
+      v-if="usageEnabled && !accounts.length && status.live.signedIn !== false"
+      class="runtime-accounts-usage"
+      :data-open="liveUsage ? true : undefined"
+    >
+      <UiButton
+        v-if="!liveUsage"
+        size="small"
+        variant="ghost"
+        :class="{ 'is-loading': liveBusy }"
+        :disabled="Boolean(busy) || liveBusy"
+        @click="loadLiveUsage"
+      >
+        {{ t("runtimeUsage.view") }}
+      </UiButton>
+      <RuntimeUsageBars
+        v-else
+        :usage="liveUsage"
+        :loading="liveBusy"
+        show-refresh
+        @refresh="loadLiveUsage"
+      />
+    </div>
     <div class="runtime-accounts-foot">
       <span v-if="liveLabelHint" class="runtime-accounts-hint runtime-accounts-hint-live">
         {{ t("runtimeAccount.currentOnlyPrefix") }}
@@ -261,18 +367,34 @@ async function importAccounts() {
 }
 .runtime-accounts-list li {
   display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
   min-height: var(--control-height-md);
   padding: var(--spacing-1) var(--spacing-2-5);
   border: 1px solid var(--color-border-light);
   border-radius: var(--radius-md);
   background: var(--color-surface);
 }
+.runtime-accounts-main {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+.runtime-accounts-usage {
+  min-width: 0;
+  margin-top: var(--spacing-1);
+}
+.runtime-accounts-usage[data-open] {
+  margin-top: var(--spacing-2);
+  padding-top: var(--spacing-2);
+  border-top: 1px solid var(--color-border-light);
+}
 .runtime-accounts-list li[data-current="true"] {
   border-color: var(--color-success-border);
 }
-.runtime-accounts-list li > .ui-input {
+.runtime-accounts-main > .ui-input {
   flex: 1;
 }
 .runtime-accounts-name {

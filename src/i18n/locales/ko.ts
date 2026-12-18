@@ -371,6 +371,7 @@ const catalog: MessageCatalog = {
   "runtimeAccount.importUnchanged": "이 계정들은 이미 이 컴퓨터에 있으며, 새 로그인 정보는 없습니다.",
   "runtimeUsage.title": "구독 사용량",
   "runtimeUsage.refresh": "사용량 새로고침",
+  "runtimeUsage.view": "사용량 보기",
   "runtimeUsage.loading": "사용량 읽는 중…",
   "runtimeUsage.left": "{n}% 남음",
   "runtimeUsage.resetSoon": "곧 초기화",

@@ -5,7 +5,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use base64::{
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    Engine as _,
+};
 use serde_json::Value;
 
 use crate::runtime_accounts::keychain::{self, Keychain, SystemKeychain};
@@ -50,6 +53,10 @@ pub fn codex_auth(home: &Path) -> Option<CodexAuth> {
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".codex"));
     let root = read_json(&codex_home.join("auth.json"))?;
+    codex_auth_value(&root)
+}
+
+pub(crate) fn codex_auth_value(root: &Value) -> Option<CodexAuth> {
     let tokens = root.get("tokens")?;
     let access_token = tokens
         .get("access_token")
@@ -118,14 +125,9 @@ pub fn claude_auth(home: &Path) -> Option<ClaudeAuth> {
     }
     let path = home.join(".claude").join(".credentials.json");
     if let Some(root) = read_json(&path) {
-        if let Some(token) = root
-            .pointer("/claudeAiOauth/accessToken")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
+        if let Some(access_token) = claude_access_token(&root) {
             return Some(ClaudeAuth {
-                access_token: token.to_string(),
+                access_token,
                 email: claude_email(home),
             });
         }
@@ -137,14 +139,9 @@ pub fn claude_auth(home: &Path) -> Option<ClaudeAuth> {
         if !user.is_empty() {
             if let Ok(Some(raw)) = SystemKeychain.read("Claude Code-credentials", &user) {
                 if let Ok(root) = serde_json::from_str::<Value>(raw.trim()) {
-                    if let Some(token) = root
-                        .pointer("/claudeAiOauth/accessToken")
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .filter(|value| !value.is_empty())
-                    {
+                    if let Some(access_token) = claude_access_token(&root) {
                         return Some(ClaudeAuth {
-                            access_token: token.to_string(),
+                            access_token,
                             email: claude_email(home),
                         });
                     }
@@ -155,10 +152,15 @@ pub fn claude_auth(home: &Path) -> Option<ClaudeAuth> {
     None
 }
 
-fn claude_email(home: &Path) -> Option<String> {
-    let account = read_json(&home.join(".claude.json"))?
-        .get("oauthAccount")?
-        .clone();
+pub(crate) fn claude_access_token(root: &Value) -> Option<String> {
+    root.pointer("/claudeAiOauth/accessToken")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+pub(crate) fn claude_email_value(account: &Value) -> Option<String> {
     account
         .get("emailAddress")
         .or_else(|| account.get("email"))
@@ -166,6 +168,13 @@ fn claude_email(home: &Path) -> Option<String> {
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string)
+}
+
+fn claude_email(home: &Path) -> Option<String> {
+    let account = read_json(&home.join(".claude.json"))?
+        .get("oauthAccount")?
+        .clone();
+    claude_email_value(&account)
 }
 
 pub struct GrokAuth {
@@ -183,6 +192,10 @@ pub fn grok_auth(home: &Path) -> Option<GrokAuth> {
         return None;
     }
     let root = read_json(&home.join(".grok").join("auth.json"))?;
+    grok_auth_value(&root)
+}
+
+pub(crate) fn grok_auth_value(root: &Value) -> Option<GrokAuth> {
     for key in GROK_AUTH_KEYS {
         let Some(entry) = root.get(*key) else {
             continue;
@@ -215,13 +228,8 @@ pub struct CursorAuth {
 }
 
 pub fn cursor_auth(home: &Path) -> Option<CursorAuth> {
-    let email = read_json(&home.join(".cursor").join("cli-config.json")).and_then(|root| {
-        root.pointer("/authInfo/email")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
-    });
+    let email = read_json(&home.join(".cursor").join("cli-config.json"))
+        .and_then(|root| cursor_email_value(&root));
     if let Some(token) = env_nonempty("CURSOR_AUTH_TOKEN") {
         return Some(CursorAuth { token, email });
     }
@@ -238,6 +246,16 @@ pub fn cursor_auth(home: &Path) -> Option<CursorAuth> {
         }
     }
     None
+}
+
+pub(crate) fn cursor_email_value(value: &Value) -> Option<String> {
+    value
+        .get("email")
+        .or_else(|| value.pointer("/authInfo/email"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
 }
 
 fn exchange_cursor_api_key(api_key: &str) -> Result<String, String> {
@@ -275,6 +293,10 @@ pub fn opencode_go_key(home: &Path) -> Option<String> {
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".local").join("share"));
     let root = read_json(&data_home.join("opencode").join("auth.json"))?;
+    opencode_go_key_value(&root)
+}
+
+pub(crate) fn opencode_go_key_value(root: &Value) -> Option<String> {
     let entry = root.get("opencode-go")?;
     if entry.get("type").and_then(Value::as_str) != Some("api") {
         return None;
@@ -359,8 +381,44 @@ pub fn antigravity_oauth(home: &Path) -> Option<GoogleOAuth> {
     None
 }
 
+pub(crate) fn parse_json_bytes(bytes: &[u8]) -> Option<Value> {
+    let text = std::str::from_utf8(bytes)
+        .ok()?
+        .trim()
+        .trim_start_matches('\u{feff}');
+    if let Some(encoded) = text.strip_prefix("go-keyring-base64:") {
+        let decoded = STANDARD.decode(encoded).ok()?;
+        return serde_json::from_slice(&decoded).ok();
+    }
+    serde_json::from_str(text).ok()
+}
+
+/// 从已保存的 Google 登录 JSON 取 access token。过期时用其中的 refresh_token 现换，不写回磁盘。
+pub(crate) fn google_oauth_from_value(
+    root: &Value,
+    email: Option<String>,
+    project_id: Option<String>,
+) -> Option<GoogleOAuth> {
+    let project_id = project_id.filter(|value| !value.is_empty()).or_else(|| {
+        root.get("project_id")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    });
+    google_access_token(root).map(|access_token| GoogleOAuth {
+        access_token,
+        project_id,
+        email,
+    })
+}
+
 fn gemini_account_email(home: &Path) -> Option<String> {
     let accounts = read_json(&home.join(".gemini").join("google_accounts.json"))?;
+    gemini_email_value(&accounts)
+}
+
+pub(crate) fn gemini_email_value(accounts: &Value) -> Option<String> {
     accounts
         .get("active")
         .and_then(Value::as_str)

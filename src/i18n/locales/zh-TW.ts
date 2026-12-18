@@ -371,6 +371,7 @@ const catalog: MessageCatalog = {
   "runtimeAccount.importUnchanged": "這些帳號已經在這台電腦上，沒有新的登入憑證。",
   "runtimeUsage.title": "訂閱用量",
   "runtimeUsage.refresh": "重新整理用量",
+  "runtimeUsage.view": "查看額度",
   "runtimeUsage.loading": "正在讀取用量…",
   "runtimeUsage.left": "剩餘 {n}%",
   "runtimeUsage.resetSoon": "即將重設",

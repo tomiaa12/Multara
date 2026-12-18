@@ -371,6 +371,7 @@ const catalog: MessageCatalog = {
   "runtimeAccount.importUnchanged": "These accounts are already on this computer, with no newer credentials.",
   "runtimeUsage.title": "Subscription usage",
   "runtimeUsage.refresh": "Refresh usage",
+  "runtimeUsage.view": "View usage",
   "runtimeUsage.loading": "Reading usage…",
   "runtimeUsage.left": "{n}% left",
   "runtimeUsage.resetSoon": "Resets soon",
