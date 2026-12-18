@@ -77,7 +77,7 @@ const emit = defineEmits<{
   setUpstream: [upstream: string];
   open: [payload: { group: ScmGroupId; path: string; status?: string }];
   openFile: [path: string];
-  stage: [payload: { paths: string[]; staged: boolean; all?: boolean }];
+  stage: [payload: { paths: string[]; staged: boolean; all?: boolean; deletionsFirst?: boolean }];
   discard: [files: Array<{ path: string; worktreeStatus: string }>];
   attach: [file: { workspaceId: string; path: string; isDirectory?: boolean }];
   error: [message: string];
