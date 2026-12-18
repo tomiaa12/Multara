@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { Eye } from "@lucide/vue";
+import { computed, ref, watch } from "vue";
+import { Eye, EyeOff } from "@lucide/vue";
 import { t } from "../i18n";
 import { maskAccountIdentifier } from "./runtime-account-mask";
 
@@ -8,6 +8,20 @@ const props = defineProps<{ value: string }>();
 
 const revealing = ref(false);
 const masked = computed(() => maskAccountIdentifier(props.value));
+const actionLabel = computed(() =>
+  t(revealing.value ? "runtimeAccount.hideIdentifier" : "runtimeAccount.revealIdentifier"),
+);
+
+watch(
+  () => props.value,
+  () => {
+    revealing.value = false;
+  },
+);
+
+function toggleReveal() {
+  revealing.value = !revealing.value;
+}
 </script>
 
 <template>
@@ -18,12 +32,13 @@ const masked = computed(() => maskAccountIdentifier(props.value));
       variant="ghost"
       size="icon"
       type="button"
-      :tip="t('runtimeAccount.revealIdentifier')"
-      :aria-label="t('runtimeAccount.revealIdentifier')"
-      @mouseenter="revealing = true"
-      @mouseleave="revealing = false"
+      :tip="actionLabel"
+      :aria-label="actionLabel"
+      :aria-pressed="revealing"
+      @click.stop="toggleReveal"
     >
-      <Eye :size="12" />
+      <EyeOff v-if="revealing" :size="12" />
+      <Eye v-else :size="12" />
     </UiButton>
   </span>
 </template>
