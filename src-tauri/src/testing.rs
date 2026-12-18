@@ -106,7 +106,8 @@ mod agent_tests {
 }
 
 fn web_command() -> Result<Command, String> {
-    let mut cmd = crate::process::command(crate::device_hub::find_node().ok_or("找不到 Node.js")?);
+    let node = crate::device_hub::find_node().ok_or("找不到 Node.js")?;
+    let mut cmd = crate::process::command(&node);
     #[cfg(debug_assertions)]
     cmd.current_dir(env!("CARGO_MANIFEST_DIR"));
     #[cfg(not(debug_assertions))]
@@ -116,10 +117,197 @@ fn web_command() -> Result<Command, String> {
             .parent()
             .ok_or("Missing app directory")?,
     );
-    if let Some(path) = std::env::var_os("MULTARA_PLAYWRIGHT_MODULES") {
+    prepend_node_bin(&mut cmd, &node);
+    if let Some(path) = modules_path() {
+        cmd.env("NODE_PATH", path);
+    } else if let Some(path) = std::env::var_os("MULTARA_PLAYWRIGHT_MODULES") {
         cmd.env("NODE_PATH", path);
     }
     Ok(cmd)
+}
+
+/// 安装版从 App 包目录启动，向上找不到仓库里的 node_modules。
+/// 装好的 Playwright 固定放在应用数据目录，网页测试只从这里或 MULTARA_PLAYWRIGHT_MODULES 加载。
+fn playwright_home() -> std::path::PathBuf {
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let mut path = std::path::PathBuf::from(home);
+        if cfg!(target_os = "macos") {
+            path.push("Library/Application Support/com.multara.desktop/playwright");
+        } else if cfg!(windows) {
+            if let Some(appdata) = std::env::var_os("APPDATA") {
+                return std::path::PathBuf::from(appdata).join("com.multara.desktop/playwright");
+            }
+            path.push("AppData/Roaming/com.multara.desktop/playwright");
+        } else {
+            path.push(".local/share/com.multara.desktop/playwright");
+        }
+        return path;
+    }
+    std::env::temp_dir().join("multara-playwright")
+}
+
+fn has_playwright(modules: &std::path::Path) -> bool {
+    modules.join("playwright/package.json").is_file()
+}
+
+fn modules_path() -> Option<std::path::PathBuf> {
+    if let Some(path) = std::env::var_os("MULTARA_PLAYWRIGHT_MODULES") {
+        let path = std::path::PathBuf::from(path);
+        if has_playwright(&path) {
+            return Some(path);
+        }
+    }
+    let bundled = playwright_home().join("node_modules");
+    if has_playwright(&bundled) {
+        return Some(bundled);
+    }
+    #[cfg(debug_assertions)]
+    {
+        let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../node_modules");
+        if has_playwright(&repo) {
+            return Some(repo);
+        }
+    }
+    None
+}
+
+fn prepend_node_bin(cmd: &mut Command, node: &std::path::Path) {
+    let Some(dir) = node.parent() else {
+        return;
+    };
+    let mut path = dir.as_os_str().to_os_string();
+    path.push(if cfg!(windows) { ";" } else { ":" });
+    path.push(std::env::var_os("PATH").unwrap_or_default());
+    cmd.env("PATH", path);
+}
+
+fn output_tail(stdout: &[u8], stderr: &[u8]) -> String {
+    let mut text = String::from_utf8_lossy(stderr).trim().to_string();
+    if text.is_empty() {
+        text = String::from_utf8_lossy(stdout).trim().to_string();
+    }
+    let count = text.chars().count();
+    if count <= 700 {
+        return text;
+    }
+    text.chars().skip(count - 700).collect()
+}
+
+const BROWSER_PROBE: &str = r#"const {chromium,webkit}=require('playwright'),fs=require('fs');
+(async()=>{
+  const ready=[];
+  for (const [name,driver] of [['chromium',chromium],['webkit',webkit]]) {
+    let exe='';
+    try { exe=driver.executablePath(); } catch { continue; }
+    if (!fs.existsSync(exe)) continue;
+    try {
+      const browser=await driver.launch({timeout:20000});
+      await browser.close();
+      ready.push(name);
+    } catch {}
+  }
+  console.log(ready.join(','));
+})().catch(error=>{ console.error(error && error.message || error); process.exit(1); });"#;
+
+fn probe_browsers() -> Result<Vec<String>, String> {
+    let result = web_command()?
+        .args(["-e", BROWSER_PROBE])
+        .output()
+        .map_err(err)?;
+    if !result.status.success() {
+        return Err(output_tail(&result.stdout, &result.stderr));
+    }
+    Ok(String::from_utf8_lossy(&result.stdout)
+        .split(|ch: char| ch == ',' || ch.is_whitespace())
+        .filter(|name| *name == "chromium" || *name == "webkit")
+        .map(str::to_string)
+        .collect())
+}
+
+fn install_web() -> Result<String, String> {
+    let node = crate::device_hub::find_node().ok_or("找不到 Node.js")?;
+    let modules = if let Some(path) = modules_path() {
+        path
+    } else {
+        let home = playwright_home();
+        std::fs::create_dir_all(&home).map_err(err)?;
+        let npm_name = if cfg!(windows) { "npm.cmd" } else { "npm" };
+        let npm = node.parent().ok_or("找不到 npm")?.join(npm_name);
+        let mut cmd = crate::process::command(&npm);
+        cmd.current_dir(&home);
+        prepend_node_bin(&mut cmd, &node);
+        let output = cmd
+            .args(["install", "playwright@1.64.1", "--no-fund", "--no-audit"])
+            .output()
+            .map_err(err)?;
+        if !output.status.success() {
+            return Err(format!(
+                "安装 Playwright 失败\n{}",
+                output_tail(&output.stdout, &output.stderr)
+            ));
+        }
+        home.join("node_modules")
+    };
+    let cli = modules.join("playwright/cli.js");
+    if !cli.is_file() {
+        return Err("Playwright 未安装完整".into());
+    }
+    let mut cmd = crate::process::command(&node);
+    prepend_node_bin(&mut cmd, &node);
+    cmd.env("NODE_PATH", &modules);
+    let output = cmd
+        .arg(&cli)
+        .args(["install", "chromium", "webkit"])
+        .output()
+        .map_err(err)?;
+    if !output.status.success() {
+        return Err(format!(
+            "安装浏览器失败\n{}",
+            output_tail(&output.stdout, &output.stderr)
+        ));
+    }
+    Ok("已安装 Playwright、Chromium 和 WebKit".into())
+}
+
+#[tauri::command]
+pub async fn test_readiness() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let node = crate::device_hub::find_node().is_some();
+        let modules = modules_path();
+        let mut browsers = Vec::new();
+        let playwright = if node && modules.is_some() {
+            match probe_browsers() {
+                Ok(found) => {
+                    browsers = found;
+                    true
+                }
+                Err(_) => false,
+            }
+        } else {
+            false
+        };
+        let maestro = crate::process::command("maestro")
+            .arg("--version")
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false);
+        Ok(json!({
+            "node": node,
+            "playwright": playwright,
+            "browsers": browsers,
+            "maestro": maestro,
+            "home": playwright_home(),
+        }))
+    })
+    .await
+    .map_err(err)?
+}
+
+#[tauri::command]
+pub async fn test_install() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(install_web)
+        .await
+        .map_err(err)?
 }
 #[tauri::command]
 pub fn test_findings(app: tauri::AppHandle, owner: String) -> Result<Value, String> {

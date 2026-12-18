@@ -16,6 +16,13 @@ import DevicePanel from "../../components/workbench/DevicePanel.vue";
 import { confirmDialog } from "../../components/ui/confirm-dialog";
 import { floatDevice } from "../../stores/device-float";
 import { useAppStore } from "../../stores/app";
+import {
+  envGap,
+  installRequest,
+  requiredEngines,
+  type EnvGap,
+  type WebEnv,
+} from "./environment";
 import { listHostDevices, type HostDevice } from "../../services/backend";
 import {
   state as s,
@@ -371,9 +378,136 @@ async function refresh() {
     s.error = String(e);
   }
 }
+const webEnv = ref<WebEnv | null>(null);
+const envChecking = ref(true);
+const envFailed = ref(false);
+const installing = ref(false);
+function personaNames(ids: string[]) {
+  return s.personas
+    .filter((person) => ids.includes(person.id))
+    .map((person) => person.device?.name || "");
+}
+function enginesFor(plan: Plan) {
+  return requiredEngines(plan.engine, personaNames(plan.personas));
+}
+function gapFor(plan: Plan): EnvGap | null {
+  return envGap({
+    checking: envChecking.value,
+    failed: envFailed.value,
+    platform: plan.platform,
+    mode: plan.mode,
+    engines: enginesFor(plan),
+    env: webEnv.value,
+    booted: devices.value.filter(
+      (item) => item.platform === plan.platform && item.state === "booted",
+    ).length,
+  });
+}
+function gapText(gap: EnvGap | null, engines: string[] = []) {
+  if (gap === "checking") return tt("Checking the test environment…");
+  if (gap === "unavailable")
+    return tt("The environment check did not finish, so the test cannot start.");
+  if (gap === "node")
+    return tt("Node.js is required before this web test can start.");
+  if (gap === "playwright")
+    return tt("Playwright is required before this web test can start.");
+  if (gap === "browser")
+    return (
+      tt("The selected browser is required before this web test can start.") +
+      (engines.length ? " " + engines.join(", ") : "")
+    );
+  if (gap === "maestro")
+    return tt("ECR needs Node.js and Maestro before the test can start.");
+  if (gap === "device")
+    return tt("Start a simulator or connect a phone before this app test can start.");
+  return "";
+}
+const listGap = computed(() =>
+  envGap({
+    checking: envChecking.value,
+    failed: envFailed.value,
+    platform: "web",
+    mode: "步骤",
+    engines: ["chromium"],
+    env: webEnv.value,
+    booted: 1,
+  }),
+);
+const browsersMissing = computed(() => {
+  const env = webEnv.value;
+  if (!env || envChecking.value) return false;
+  return !env.browsers.includes("chromium") || !env.browsers.includes("webkit");
+});
+const canInstall = computed(
+  () =>
+    Boolean(webEnv.value?.node) &&
+    (listGap.value === "playwright" || listGap.value === "browser" || browsersMissing.value),
+);
+const envAttention = computed(
+  () => browsersMissing.value || (!!listGap.value && listGap.value !== "checking"),
+);
+const createGap = computed(() => gapFor(draft.value));
+const bootedAndroid = computed(
+  () => devices.value.filter((item) => item.platform === "android" && item.state === "booted").length,
+);
+const bootedIos = computed(
+  () => devices.value.filter((item) => item.platform === "ios" && item.state === "booted").length,
+);
+function mark(ok: boolean | undefined) {
+  if (envChecking.value) return tt("Checking…");
+  return ok ? tt("Installed") : tt("Missing");
+}
+async function checkEnv() {
+  envChecking.value = true;
+  envFailed.value = false;
+  try {
+    webEnv.value = await invoke<WebEnv>("test_readiness");
+  } catch (e) {
+    envFailed.value = true;
+    webEnv.value = null;
+    s.error = String(e);
+  } finally {
+    envChecking.value = false;
+  }
+}
+async function installEnv() {
+  if (installing.value || !webEnv.value?.node) return;
+  installing.value = true;
+  s.error = "";
+  try {
+    message.value = await invoke<string>("test_install");
+    await checkEnv();
+  } catch (e) {
+    s.error = String(e);
+  } finally {
+    installing.value = false;
+  }
+}
+async function askInstall(gap: EnvGap | null) {
+  const text =
+    gap === "maestro"
+      ? tt("ECR needs Node.js and Maestro before the test can start.")
+      : installRequest(webEnv.value?.home || "", gapText(gap), tt);
+  const opened = new Set(app.openedSessionIds(null));
+  const current = app.data?.sessions.find(
+    (session) =>
+      session.id === app.activeSessionId &&
+      session.projectId == null &&
+      opened.has(session.id),
+  );
+  const session = current ?? (await app.createChatSession(null));
+  if (!session) {
+    s.error = tt("Choose an agent in the chat bubble first.");
+    return;
+  }
+  await app.selectSession(session.id);
+  app.chatOpen = true;
+  app.send(text, session.id);
+}
 onMounted(() => {
   if (!s.ready) void load();
   void refresh();
+  void checkEnv();
 });
 function edit(p = fresh(), duplicate = false) {
   draft.value = { ...fresh(), ...copy(p) };
@@ -456,10 +590,15 @@ const jobCount = computed(() => {
     draft.value.repeat * Math.max(1, draft.value.personas.length) * perDevice
   );
 });
-async function launch(p: Plan, check = false) {
+async function launch(p: Plan) {
   try {
     p = copy(p);
     s.error = "";
+    const blocked = gapFor(p);
+    if (blocked) {
+      s.error = gapText(blocked, enginesFor(p));
+      return;
+    }
     validate(p);
     if (p.platform !== "web") {
       await refresh();
@@ -475,10 +614,6 @@ async function launch(p: Plan, check = false) {
         )
       )
         throw Error(tt("设备未启动或已离线"));
-    }
-    if (check) {
-      message.value = await invoke<string>("test_environment", { plan: p });
-      return;
     }
     if (
       !(await confirmDialog(
@@ -784,6 +919,36 @@ async function remove(r: Run) {
         </aside>
       </div>
       <div v-else class="body">
+        <section class="env-card">
+          <header>
+            <strong>{{ tt("Test environment") }}</strong>
+            <b :class="{ miss: envAttention }">{{
+              envAttention
+                ? tt("Environment not ready")
+                : envChecking
+                  ? tt("Checking…")
+                  : tt("Environment ready")
+            }}</b>
+          </header>
+          <ul>
+            <li :class="{ ok: webEnv?.node, miss: webEnv && !webEnv.node }">Node.js · {{ mark(webEnv?.node) }}</li>
+            <li :class="{ ok: webEnv?.playwright, miss: webEnv && !webEnv.playwright }">Playwright · {{ mark(webEnv?.playwright) }}</li>
+            <li :class="{ ok: webEnv?.browsers.includes('chromium'), miss: webEnv && !webEnv.browsers.includes('chromium') }">Chromium · {{ mark(webEnv?.browsers.includes("chromium")) }}</li>
+            <li :class="{ ok: webEnv?.browsers.includes('webkit'), miss: webEnv && !webEnv.browsers.includes('webkit') }">WebKit · {{ mark(webEnv?.browsers.includes("webkit")) }}</li>
+            <li>{{ tt("Booted Android") }} · {{ bootedAndroid }}</li>
+            <li>{{ tt("Booted iOS") }} · {{ bootedIos }}</li>
+          </ul>
+          <p v-if="listGap && listGap !== 'checking'">{{ gapText(listGap, ["chromium"]) }}</p>
+          <footer>
+            <UiButton v-if="canInstall" variant="primary" :disabled="installing" @click="installEnv">{{
+              installing ? tt("Installing…") : tt("Install")
+            }}</UiButton>
+            <UiButton v-if="envAttention" @click="askInstall(listGap || 'browser')">{{
+              tt("Ask the assistant to install")
+            }}</UiButton>
+            <UiButton :disabled="envChecking || installing" @click="checkEnv">{{ tt("Recheck") }}</UiButton>
+          </footer>
+        </section>
         <div v-if="!filtered.length" class="empty">
           <Play :size="28" />
           <h3>{{ tt('还没有匹配的运行记录') }}</h3>
@@ -820,6 +985,7 @@ async function remove(r: Run) {
         <div v-if="s.error" class="error">
           {{ s.error }} <UiButton @click="s.error = ''">{{ tt('关闭') }}</UiButton>
         </div>
+        <p v-if="createGap" class="env-hint">{{ gapText(createGap, enginesFor(draft)) }}</p>
         <p v-if="message">{{ message }}</p>
         <div class="modal-body">
           <div class="form">
@@ -1053,12 +1219,20 @@ async function remove(r: Run) {
           </div>
         </div>
         <footer class="modal-actions">
-          <UiButton variant="primary" @click="launch(draft)"
+          <UiButton variant="primary" :disabled="!!createGap || installing" @click="launch(draft)"
             >{{ tt('开始测试') }}<template v-if="jobCount > 1">
               · {{ jobCount }} {{tt("个任务")}}</template
             ></UiButton
           >
-          <UiButton @click="launch(draft, true)">{{ tt('检查环境') }}</UiButton>
+          <UiButton
+            v-if="canInstall && (createGap === 'playwright' || createGap === 'browser')"
+            :disabled="installing"
+            @click="installEnv"
+          >{{ installing ? tt("Installing…") : tt("Install") }}</UiButton>
+          <UiButton
+            v-if="createGap === 'node' || createGap === 'playwright' || createGap === 'browser' || createGap === 'maestro'"
+            @click="askInstall(createGap)"
+          >{{ tt("Ask the assistant to install") }}</UiButton>
           <UiButton @click="storePlan">{{ tt('保存配置') }}</UiButton>
         </footer>
       </div>
@@ -1292,6 +1466,30 @@ button {
 .empty {
   text-align: center;
   padding: 38px;
+}
+.env-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.env-card header b.miss,
+.env-card li.miss,
+.env-hint {
+  color: var(--color-error);
+}
+.env-card li.ok {
+  color: var(--color-success);
+}
+.env-card ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.env-hint {
+  margin: 0;
 }
 small,
 p {

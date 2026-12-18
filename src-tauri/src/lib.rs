@@ -498,6 +498,8 @@ pub fn run() {
             testing::test_lease,
             testing::test_busy,
             testing::test_environment,
+            testing::test_readiness,
+            testing::test_install,
             testing::test_reveal,
             testing::test_process,
             testing::test_stop,
