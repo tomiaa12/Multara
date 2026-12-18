@@ -140,6 +140,32 @@ pub async fn runtime_account_remove(
 }
 
 #[tauri::command]
+pub async fn runtime_account_export(
+    runtime_id: String,
+    path: String,
+    app: AppHandle,
+) -> Result<AccountStatus, String> {
+    builtin(&runtime_id)?;
+    run(app, move |_, ctx, dir| {
+        super::transfer::export_to(ctx, dir, &runtime_id, Path::new(&path))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn runtime_account_import(
+    runtime_id: String,
+    path: String,
+    app: AppHandle,
+) -> Result<super::transfer::ImportOutcome, String> {
+    builtin(&runtime_id)?;
+    run(app, move |_, ctx, dir| {
+        super::transfer::import_from(ctx, dir, &runtime_id, Path::new(&path))
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn runtime_account_rename(
     runtime_id: String,
     account_id: String,

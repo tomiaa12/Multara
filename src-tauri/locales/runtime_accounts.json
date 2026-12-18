@@ -130,5 +130,53 @@
     "zh-TW": "讀不到 GitHub CLI 目前使用者（hosts.yml 裡沒有 user）",
     "ja": "GitHub CLI の現在のユーザーを読み取れません（hosts.yml に user がありません）",
     "ko": "GitHub CLI 현재 사용자를 읽을 수 없습니다(hosts.yml에 user가 없습니다)"
+  },
+  "请选择导出位置": {
+    "en": "Choose where to save the export",
+    "zh-TW": "請選擇匯出位置",
+    "ja": "書き出す場所を選んでください",
+    "ko": "내보낼 위치를 선택하세요"
+  },
+  "还没有可导出的账号，请先登录": {
+    "en": "There are no accounts to export yet. Sign in first",
+    "zh-TW": "還沒有可匯出的帳號，請先登入",
+    "ja": "書き出せるアカウントがまだありません。先にログインしてください",
+    "ko": "내보낼 계정이 아직 없습니다. 먼저 로그인하세요"
+  },
+  "找不到导出文件": {
+    "en": "Couldn't find the export file",
+    "zh-TW": "找不到匯出檔案",
+    "ja": "書き出したファイルが見つかりません",
+    "ko": "내보낸 파일을 찾을 수 없습니다"
+  },
+  "这不是 Multara 的账号导出文件": {
+    "en": "This isn't a Multara account export",
+    "zh-TW": "這不是 Multara 的帳號匯出檔案",
+    "ja": "これは Multara のアカウント書き出しファイルではありません",
+    "ko": "Multara 계정 내보내기 파일이 아닙니다"
+  },
+  "这份导出文件的版本不受支持，请升级 Multara 后再导入": {
+    "en": "This export is from a newer Multara. Update, then import it again",
+    "zh-TW": "這份匯出檔案的版本不受支援，請升級 Multara 後再匯入",
+    "ja": "この書き出しファイルのバージョンには対応していません。Multara を更新してから読み込んでください",
+    "ko": "이 내보내기 파일 버전은 지원하지 않습니다. Multara를 업데이트한 뒤 다시 가져오세요"
+  },
+  "这份文件是 {runtime} 的账号，请到那个运行时的账号管理里导入": {
+    "en": "This file is for {runtime}. Import it from that runtime's account manager",
+    "zh-TW": "這份檔案是 {runtime} 的帳號，請到那個執行環境的帳號管理裡匯入",
+    "ja": "このファイルは {runtime} のアカウントです。そのランタイムのアカウント管理から読み込んでください",
+    "ko": "이 파일은 {runtime} 계정입니다. 해당 런타임의 계정 관리에서 가져오세요"
+  },
+  "导出文件里没有账号": {
+    "en": "The export file has no accounts",
+    "zh-TW": "匯出檔案裡沒有帳號",
+    "ja": "書き出しファイルにアカウントがありません",
+    "ko": "내보내기 파일에 계정이 없습니다"
+  },
+  "导出文件里的账号不完整，无法导入": {
+    "en": "An account in the export is incomplete and can't be imported",
+    "zh-TW": "匯出檔案裡的帳號不完整，無法匯入",
+    "ja": "書き出しファイル内のアカウントが不完全なため、読み込めません",
+    "ko": "내보내기 파일의 계정이 불완전해서 가져올 수 없습니다"
   }
 }

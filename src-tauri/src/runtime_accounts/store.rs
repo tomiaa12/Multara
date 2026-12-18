@@ -1,4 +1,5 @@
-//! Multara 自己的账号库：`<app_data>/runtime-accounts/<runtime>.json`，0600，不进导出和同步。
+//! Multara 自己的账号库：`<app_data>/runtime-accounts/<runtime>.json`，0600。
+//! 不进应用备份和同步；换电脑用账号管理里的导出 / 导入。
 
 use std::{
     fs,

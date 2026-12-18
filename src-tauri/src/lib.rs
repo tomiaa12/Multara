@@ -656,6 +656,8 @@ pub fn run() {
             runtime_accounts::commands::runtime_account_switch,
             runtime_accounts::commands::runtime_account_remove,
             runtime_accounts::commands::runtime_account_rename,
+            runtime_accounts::commands::runtime_account_export,
+            runtime_accounts::commands::runtime_account_import,
             runtime_accounts::commands::runtime_account_login,
             runtime_usage::commands::probe_runtime_usage,
             runtime_usage::commands::probe_runtime_usages,

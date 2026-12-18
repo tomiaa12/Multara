@@ -277,11 +277,9 @@ pub fn assign_to(
         return Err(tr!("不能把卡片发给自己"));
     }
     let counterpart: Option<String> = parent_run_id.as_deref().and_then(|id| {
-        db.query_row(
-            "SELECT agent_id FROM agent_runs WHERE id=?1",
-            [id],
-            |row| row.get(0),
-        )
+        db.query_row("SELECT agent_id FROM agent_runs WHERE id=?1", [id], |row| {
+            row.get(0)
+        })
         .ok()
     });
     let mut ancestors = HashSet::new();
@@ -346,7 +344,9 @@ pub fn assign_to(
 
 fn resolve_agent(db: &Connection, token: &str) -> Result<String, String> {
     let by_id: Option<String> = db
-        .query_row("SELECT id FROM agents WHERE id=?1", [token], |row| row.get(0))
+        .query_row("SELECT id FROM agents WHERE id=?1", [token], |row| {
+            row.get(0)
+        })
         .optional()
         .map_err(|error| error.to_string())?;
     if let Some(id) = by_id {
@@ -495,8 +495,11 @@ mod tests {
     #[test]
     fn assign_to_opens_a_card_and_wakes_the_named_agent() {
         let db = seed_assignment();
-        db.execute("UPDATE agent_runs SET status='running' WHERE id='parent'", [])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id='parent'",
+            [],
+        )
+        .unwrap();
         let sent = super::assign_to(
             &db,
             "parent",
@@ -526,8 +529,14 @@ mod tests {
         assert_eq!(parent, "parent");
         assert!(assignment.contains("查准入条件"));
         assert!(assignment.contains("session reply --to"));
-        let again = super::assign_to(&db, "parent", "Member", "再对一下日志", "2026-01-01T00:00:03+00:00")
-            .unwrap();
+        let again = super::assign_to(
+            &db,
+            "parent",
+            "Member",
+            "再对一下日志",
+            "2026-01-01T00:00:03+00:00",
+        )
+        .unwrap();
         assert_eq!(again.agent_id, "member");
         assert_ne!(again.run_id, sent.run_id);
     }
@@ -584,17 +593,18 @@ mod tests {
         assert!(super::assign_to(&db, "child", "grand", "跳卡", "now")
             .unwrap_err()
             .contains("跳过"));
-        assert!(super::assign_to(&db, "child", "member", "无补充，本轮不回复。", "now")
-            .unwrap_err()
-            .contains("套话"));
-        db.execute(
-            "UPDATE agent_runs SET mode='plan' WHERE id='child'",
-            [],
-        )
-        .unwrap();
-        assert!(super::assign_to(&db, "child", "lead", "规划里不要派", "now")
-            .unwrap_err()
-            .contains("规划"));
+        assert!(
+            super::assign_to(&db, "child", "member", "无补充，本轮不回复。", "now")
+                .unwrap_err()
+                .contains("套话")
+        );
+        db.execute("UPDATE agent_runs SET mode='plan' WHERE id='child'", [])
+            .unwrap();
+        assert!(
+            super::assign_to(&db, "child", "lead", "规划里不要派", "now")
+                .unwrap_err()
+                .contains("规划")
+        );
         let queued: i64 = db
             .query_row(
                 "SELECT COUNT(*) FROM agent_runs WHERE status='queued'",
@@ -690,7 +700,11 @@ mod tests {
         let mut run_id = "child".to_string();
         let mut speaker = "member";
         for hop in 1..=10 {
-            let target = if speaker == "member" { "lead" } else { "member" };
+            let target = if speaker == "member" {
+                "lead"
+            } else {
+                "member"
+            };
             let sent = super::assign_to(
                 &db,
                 &run_id,

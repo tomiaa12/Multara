@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ChevronDown, ChevronUp, LogIn, Plus } from "@lucide/vue";
+import { ChevronDown, ChevronUp, Download, LogIn, Plus, Upload } from "@lucide/vue";
 import type { Runtime } from "../domain/types";
 import { confirmDialog } from "../components/ui/confirm-dialog";
 import { t } from "../i18n";
 import {
+  exportRuntimeAccounts,
+  importRuntimeAccounts,
+  pickRuntimeAccountExportPath,
+  pickRuntimeAccountImportPath,
   removeRuntimeAccount,
   renameRuntimeAccount,
   switchRuntimeAccount,
@@ -108,6 +112,37 @@ function accountPlainTitle(account: RuntimeAccount) {
 function accountMaskedIdentifier(account: RuntimeAccount) {
   return accountIdentifierForMask(account);
 }
+
+async function exportAccounts() {
+  if (!accounts.value.length || busy.value) return;
+  const confirmed = await confirmDialog(t("runtimeAccount.exportConfirm"), {
+    detail: t("runtimeAccount.exportDetail"),
+    primary: t("runtimeAccount.export"),
+    type: "warning",
+  });
+  if (!confirmed) return;
+  const path = await pickRuntimeAccountExportPath(props.runtime.id);
+  if (!path) return;
+  await act("export", async () => {
+    const next = await exportRuntimeAccounts(props.runtime.id, path);
+    notice.value = t("runtimeAccount.exported", { n: next.accounts.length });
+    return next;
+  });
+}
+
+async function importAccounts() {
+  if (busy.value) return;
+  const path = await pickRuntimeAccountImportPath();
+  if (!path) return;
+  await act("import", async () => {
+    const result = await importRuntimeAccounts(props.runtime.id, path);
+    notice.value =
+      result.added === 0 && result.updated === 0
+        ? t("runtimeAccount.importUnchanged")
+        : t("runtimeAccount.imported", { added: result.added, updated: result.updated });
+    return result.status;
+  });
+}
 </script>
 
 <template>
@@ -180,6 +215,26 @@ function accountMaskedIdentifier(account: RuntimeAccount) {
       <UiButton v-if="visibleCount > ACCOUNT_PAGE_SIZE" size="small" variant="ghost" @click="visibleCount = ACCOUNT_PAGE_SIZE">
         <ChevronUp :size="14" /> {{ t("runtimeAccount.collapse") }}
       </UiButton>
+      <span v-if="status.switchable" class="runtime-accounts-transfer">
+        <UiButton
+          size="small"
+          variant="ghost"
+          :class="{ 'is-loading': busy === 'export' }"
+          :disabled="Boolean(busy) || accounts.length === 0"
+          @click="exportAccounts"
+        >
+          <Download :size="14" /> {{ t("runtimeAccount.export") }}
+        </UiButton>
+        <UiButton
+          size="small"
+          variant="ghost"
+          :class="{ 'is-loading': busy === 'import' }"
+          :disabled="Boolean(busy)"
+          @click="importAccounts"
+        >
+          <Upload :size="14" /> {{ t("runtimeAccount.import") }}
+        </UiButton>
+      </span>
       <UiButton class="runtime-accounts-login" size="small" :disabled="!runtime.path" @click="emit('login')">
         <template v-if="signedIn"><Plus :size="14" /> {{ t("runtimeAccount.add") }}</template>
         <template v-else><LogIn :size="14" /> {{ t("runtimeAccount.loginWith", { name: runtime.name }) }}</template>
@@ -252,7 +307,15 @@ function accountMaskedIdentifier(account: RuntimeAccount) {
   align-items: center;
   gap: var(--spacing-2);
 }
+.runtime-accounts-transfer {
+  display: inline-flex;
+  gap: var(--spacing-1);
+  margin-left: auto;
+}
 .runtime-accounts-login {
   margin-left: auto;
+}
+.runtime-accounts-transfer + .runtime-accounts-login {
+  margin-left: 0;
 }
 </style>

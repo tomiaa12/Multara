@@ -731,6 +731,39 @@ export async function renameRuntimeAccount(
   return invoke<RuntimeAccountStatus>("runtime_account_rename", { runtimeId, accountId, name });
 }
 
+/** 选择账号导出路径；取消时返回 null */
+export async function pickRuntimeAccountExportPath(runtimeId: string): Promise<string | null> {
+  if (!inTauri()) return null;
+  return save({
+    defaultPath: `${runtimeId}-accounts.multara-accounts.json`,
+    filters: [{ name: "Multara Accounts", extensions: ["json"] }],
+  });
+}
+
+/** 选择账号导出文件；取消时返回 null */
+export async function pickRuntimeAccountImportPath(): Promise<string | null> {
+  if (!inTauri()) return null;
+  const picked = await open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: "Multara Accounts", extensions: ["json"] }],
+  });
+  return typeof picked === "string" ? picked : null;
+}
+
+/** 把这个运行时已收录的账号写成文件。文件里含登录凭据。 */
+export async function exportRuntimeAccounts(runtimeId: string, path: string): Promise<RuntimeAccountStatus> {
+  return invoke<RuntimeAccountStatus>("runtime_account_export", { runtimeId, path });
+}
+
+/** 把导出文件合并进这个运行时。不改当前登录，需要再点切换。 */
+export async function importRuntimeAccounts(
+  runtimeId: string,
+  path: string,
+): Promise<{ status: RuntimeAccountStatus; added: number; updated: number }> {
+  return invoke("runtime_account_import", { runtimeId, path });
+}
+
 /** 内嵌终端里要输入的登录命令；调用时会先把当前登录收进账号库 */
 export async function getRuntimeLoginCommand(runtimeId: string): Promise<{ cwd: string; command: string }> {
   if (!hasBackend()) throw new Error("请在桌面应用中登录 CLI");

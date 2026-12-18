@@ -2031,9 +2031,11 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(again.resume_run_id.is_none());
-        assert!(super::maybe_resume_after_run(&db, &parent.session_id, "lead", "t5")
-            .unwrap()
-            .is_none());
+        assert!(
+            super::maybe_resume_after_run(&db, &parent.session_id, "lead", "t5")
+                .unwrap()
+                .is_none()
+        );
         let parent_runs: i64 = db
             .query_row(
                 "SELECT COUNT(*) FROM agent_runs WHERE session_id=?1",

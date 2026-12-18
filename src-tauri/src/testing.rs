@@ -406,9 +406,10 @@ fn latest_download(started: SystemTime) -> Option<ActiveDownload> {
 fn parse_download_url(line: &str) -> Option<&str> {
     let marker = " from https://";
     let start = line.rfind(marker)? + " from ".len();
-    let url = line[start..].split_whitespace().next()?.trim_matches(|ch: char| {
-        matches!(ch, ')' | ']' | '>' | '"' | '\'')
-    });
+    let url = line[start..]
+        .split_whitespace()
+        .next()?
+        .trim_matches(|ch: char| matches!(ch, ')' | ']' | '>' | '"' | '\''));
     url.starts_with("https://").then_some(url)
 }
 
@@ -547,7 +548,11 @@ impl InstallPlan {
     fn package_and_browsers() -> Self {
         Self {
             phase: PlanPhase::Package,
-            steps: vec![plan_run("Playwright"), wait_step("Chromium"), wait_step("WebKit")],
+            steps: vec![
+                plan_run("Playwright"),
+                wait_step("Chromium"),
+                wait_step("WebKit"),
+            ],
         }
     }
 
@@ -559,7 +564,11 @@ impl InstallPlan {
     }
 
     fn finish_package(&mut self) {
-        if let Some(step) = self.steps.iter_mut().find(|step| step.label == "Playwright") {
+        if let Some(step) = self
+            .steps
+            .iter_mut()
+            .find(|step| step.label == "Playwright")
+        {
             step.state = StepState::Done;
         }
         self.phase = PlanPhase::Download;
@@ -1053,10 +1062,7 @@ mod progress_tests {
         );
         assert_eq!(
             texts("4.0 MB\r4.1 MB\r"),
-            vec![
-                ("4.0 MB".to_string(), true),
-                ("4.1 MB".to_string(), true),
-            ]
+            vec![("4.0 MB".to_string(), true), ("4.1 MB".to_string(), true),]
         );
         assert_eq!(
             texts("done\r\nnext\n"),
@@ -1072,7 +1078,10 @@ mod progress_tests {
         assert_eq!(rest.len(), 1);
         assert_eq!(rest[0].text, "Downloading");
         assert!(!rest[0].replace);
-        assert_eq!(browser_download_label("playwright-download-webkit.zip"), "WebKit");
+        assert_eq!(
+            browser_download_label("playwright-download-webkit.zip"),
+            "WebKit"
+        );
         assert_eq!(
             browser_download_label("playwright-download-chromium-headless-shell.zip"),
             "Chromium Headless Shell"
@@ -1096,7 +1105,9 @@ mod progress_tests {
             "Chrome for Testing downloaded to /tmp/chromium"
         ));
         assert_eq!(
-            super::header_content_length("HTTP/1.1 200 OK\nContent-Length: 42\n\nContent-Length: 99\n"),
+            super::header_content_length(
+                "HTTP/1.1 200 OK\nContent-Length: 42\n\nContent-Length: 99\n"
+            ),
             Some(99)
         );
     }

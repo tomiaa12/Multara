@@ -92,7 +92,13 @@ pub fn dispatch(
         };
         let _ = app.emit("session-messages-changed", sent.session_id.clone());
         let _ = app.emit("inbox-changed", ());
-        executor::notify_run(app, &sent.run_id, &sent.session_id, &sent.agent_id, "queued");
+        executor::notify_run(
+            app,
+            &sent.run_id,
+            &sent.session_id,
+            &sent.agent_id,
+            "queued",
+        );
         executor::dispatch(app.clone());
         return Ok(json!({
             "ok": true,

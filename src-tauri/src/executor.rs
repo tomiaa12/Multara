@@ -4835,14 +4835,12 @@ fn place_reply_before_assignments(
     );
 }
 
-
 #[derive(Debug)]
 enum CardReply {
     Silent,
     Note(String),
     Reply(String),
 }
-
 
 /// 去掉段首的 @名字 或 mention 链接，留下后面的正文。
 fn strip_leading_mention(text: &str) -> &str {
@@ -4972,7 +4970,6 @@ fn classify_card_reply(text: &str) -> CardReply {
     CardReply::Reply(trimmed.to_string())
 }
 
-
 fn fail_without_process(app: &AppHandle, run: &QueuedRun, error: &str) {
     finish(app, run, "failed", "", Some(error.to_string()));
 }
@@ -5015,9 +5012,11 @@ fn run_event(run_id: &str, session_id: &str, agent_id: &str, status: &'static st
 }
 
 fn is_phase_marker(line: &str) -> bool {
-    serde_json::from_str::<Value>(line).ok().is_some_and(|value| {
-        value.get("type").and_then(Value::as_str) == Some(crate::protocol::PHASE_EVENT_TYPE)
-    })
+    serde_json::from_str::<Value>(line)
+        .ok()
+        .is_some_and(|value| {
+            value.get("type").and_then(Value::as_str) == Some(crate::protocol::PHASE_EVENT_TYPE)
+        })
 }
 
 /// 只认这几个阶段，流里来的字符串映射成静态 key。
@@ -7344,7 +7343,9 @@ mod tests {
         assert!(super::is_phase_marker(
             r#"{"type":"multara_phase","phase":"connecting"}"#
         ));
-        assert!(!super::is_phase_marker(r#"{"type":"text","text":"multara_phase"}"#));
+        assert!(!super::is_phase_marker(
+            r#"{"type":"text","text":"multara_phase"}"#
+        ));
     }
 
     #[test]
@@ -7558,7 +7559,6 @@ mod tests {
             other => panic!("expected reply, got {other:?}"),
         }
     }
-
 
     #[test]
     fn tool_error_limit_is_counted_per_agent_role() {

@@ -7,6 +7,9 @@
 //! - 写完再读一遍核对身份，不一致就恢复原登录。
 //! - 从列表删除只删 Multara 的副本，不替 CLI 登出；不自动换号。
 //!
+//! 账号管理可以把已收录的账号导出，到另一台电脑导入后点切换即可登录。
+//! 应用自己的备份和同步仍然不带这份账号库。
+//!
 //! 详见 `docs/官方运行时账号管理技术方案.md`。
 
 pub mod commands;
@@ -16,6 +19,7 @@ pub mod keychain;
 pub mod login;
 pub mod registry;
 pub mod store;
+pub mod transfer;
 
 use std::{
     fs,
@@ -681,5 +685,66 @@ mod tests {
         let status = status(&ctx, data.path(), "codex").unwrap();
         assert!(!status.switchable);
         assert!(status.reason.is_some());
+    }
+
+    #[test]
+    fn exported_accounts_import_on_another_machine_and_can_switch() {
+        let home_a = tempfile::tempdir().unwrap();
+        let data_a = tempfile::tempdir().unwrap();
+        let keychain_a = MemoryKeychain::default();
+        let ctx_a = ctx(home_a.path(), &keychain_a);
+        let auth_a = home_a.path().join(".codex/auth.json");
+        item::write_private(&auth_a, codex_auth("a", "a@x.com").as_bytes()).unwrap();
+        status(&ctx_a, data_a.path(), "codex").unwrap();
+        item::write_private(&auth_a, codex_auth("b", "b@x.com").as_bytes()).unwrap();
+        status(&ctx_a, data_a.path(), "codex").unwrap();
+
+        let file = data_a.path().join("codex.multara-accounts.json");
+        let exported = transfer::export_to(&ctx_a, data_a.path(), "codex", &file).unwrap();
+        assert_eq!(exported.accounts.len(), 2);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        let home_b = tempfile::tempdir().unwrap();
+        let data_b = tempfile::tempdir().unwrap();
+        let keychain_b = MemoryKeychain::default();
+        let ctx_b = ctx(home_b.path(), &keychain_b);
+        let imported = transfer::import_from(&ctx_b, data_b.path(), "codex", &file).unwrap();
+        assert_eq!(imported.added, 2);
+        assert_eq!(imported.updated, 0);
+        assert_eq!(imported.status.live.signed_in, Some(false));
+        let account_a = imported
+            .status
+            .accounts
+            .iter()
+            .find(|account| account.label.as_deref() == Some("a@x.com"))
+            .unwrap();
+        let switched = switch(
+            &ctx_b,
+            data_b.path(),
+            "codex",
+            &account_a.id,
+            "codex-missing",
+        )
+        .unwrap();
+        assert_eq!(switched.live.label.as_deref(), Some("a@x.com"));
+
+        let again = transfer::import_from(&ctx_b, data_b.path(), "codex", &file).unwrap();
+        assert_eq!(again.added, 0);
+        assert_eq!(again.updated, 0);
+        assert_eq!(again.status.accounts.len(), 2);
+
+        let wrong = match transfer::import_from(&ctx_b, data_b.path(), "grok", &file) {
+            Err(message) => message,
+            Ok(_) => panic!("其他运行时的导出文件不应导入"),
+        };
+        assert!(wrong.contains("codex"));
+        let bad = data_b.path().join("bad.json");
+        item::write_private(&bad, b"{}").unwrap();
+        assert!(transfer::import_from(&ctx_b, data_b.path(), "codex", &bad).is_err());
     }
 }

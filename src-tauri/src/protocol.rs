@@ -946,7 +946,11 @@ fn acp_tool_output(update: &Value) -> String {
     let value = match raw {
         Value::String(text) => {
             if text.chars().count() <= TOOL_RESULT_CHARS {
-                return if text.is_empty() { content } else { text.clone() };
+                return if text.is_empty() {
+                    content
+                } else {
+                    text.clone()
+                };
             }
             match serde_json::from_str::<Value>(text) {
                 Ok(value) => value,
@@ -962,13 +966,21 @@ fn acp_tool_output(update: &Value) -> String {
         other => {
             if other.to_string().chars().count() <= TOOL_RESULT_CHARS {
                 let rendered = other.to_string();
-                return if rendered.is_empty() { content } else { rendered };
+                return if rendered.is_empty() {
+                    content
+                } else {
+                    rendered
+                };
             }
             other.clone()
         }
     };
     let rendered = fit_diff_result(&value, TOOL_RESULT_CHARS).to_string();
-    if rendered.is_empty() { content } else { rendered }
+    if rendered.is_empty() {
+        content
+    } else {
+        rendered
+    }
 }
 
 fn emit_acp_update<E: Write>(params: Option<&Value>, events: &mut E) {
@@ -1643,7 +1655,11 @@ mod tests {
                 }
             }
         }));
-        assert!(output.chars().count() <= 32_000, "len {}", output.chars().count());
+        assert!(
+            output.chars().count() <= 32_000,
+            "len {}",
+            output.chars().count()
+        );
         let parsed: serde_json::Value = serde_json::from_str(&output).expect("valid json");
         let shown = parsed["success"]["diffString"].as_str().unwrap();
         assert!(shown.contains("-  \"name\": \"old\""));
