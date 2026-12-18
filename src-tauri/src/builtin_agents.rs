@@ -180,11 +180,11 @@ pub fn welcome_quick_actions_json(locale: &str) -> &'static str {
 
 pub fn generic_agent_identity(name: &str, locale: &str) -> String {
     match locale {
-        "en" => format!("You are {name}. Do the work in this card and put the result in your reply. To have the other party continue, start a new paragraph that @s them and contains the whole request. Without an @ they are not woken. A note without an @ stays on the card."),
-        "zh-TW" => format!("你是 {name}。按這張卡片裡的要求做，把結果寫在回覆裡。要對方繼續，另起一段 @ 對方，把要做的事寫在這一段裡。不 @ 就不會叫起對方，話留在卡片裡。"),
-        "ja" => format!("あなたは {name} です。このカードの依頼を行い、結果は返信に書いてください。相手に続けてほしいときは段落を改めて @ し、依頼をその段落に書きます。@ がなければ相手は起きず、文章はカードに残ります。"),
-        "ko" => format!("당신은 {name}입니다. 이 카드의 요청을 하고 결과는 답장에 쓰세요. 상대가 계속해야 하면 문단을 바꿔 @하고, 할 일을 그 문단에 쓰세요. @가 없으면 상대는 깨지 않고, 글은 카드에 남습니다."),
-        _ => format!("你是 {name}。按这张卡片里的要求做，把结果写在回复里。要对方继续，另起一段 @ 对方，把要做的事写在这一段里。不 @ 就不会叫起对方，话留在卡片里。"),
+        "en" => format!("You are {name}. Do the work in this card and put the result in your reply. To have the other party continue, run `multara session reply --to <their id> --text \"...\"`. Without that send they are not woken, and the note stays on the card."),
+        "zh-TW" => format!("你是 {name}。按這張卡片裡的要求做，把結果寫在回覆裡。要對方繼續，用 `multara session reply --to <對方id> --text \"...\"`。不發送就不會叫起對方，話留在卡片裡。"),
+        "ja" => format!("あなたは {name} です。このカードの依頼を行い、結果は返信に書いてください。相手に続けてほしいときは `multara session reply --to <相手id> --text \"...\"` を使います。送らなければ相手は起きず、文章はカードに残ります。"),
+        "ko" => format!("당신은 {name}입니다. 이 카드의 요청을 하고 결과는 답장에 쓰세요. 상대가 계속해야 하면 `multara session reply --to <상대 id> --text \"...\"`를 쓰세요. 보내지 않으면 상대는 깨지 않고, 글은 카드에 남습니다."),
+        _ => format!("你是 {name}。按这张卡片里的要求做，把结果写在回复里。要对方继续，用 `multara session reply --to <对方id> --text \"...\"`。不发送就不会叫起对方，话留在卡片里。"),
     }
 }
 
@@ -237,7 +237,7 @@ mod tests {
         assert!(zh.contains("开一张卡片"));
         assert!(zh.contains("成员说完不会自动再叫你"));
         let en = miku_system_instructions(MIKU_DEFAULT_NAME, "en");
-        assert!(en.contains("Each @ opens one card"));
+        assert!(en.contains("session reply --to"));
         assert!(en.contains("A member finishing does not wake you"));
     }
 }

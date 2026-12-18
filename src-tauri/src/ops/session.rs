@@ -1,9 +1,12 @@
+use std::collections::HashSet;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::{
     conversation::{self, CONTINUE_ASSIGNMENT},
+    models::RunMode,
     ops::run::{self, Enqueue},
     session,
 };
@@ -124,26 +127,8 @@ pub enum ReplyDelivery {
     Comment,
 }
 
-fn text_mentions_agent(text: &str, agent_id: &str, agent_name: &str) -> bool {
-    if text.contains(&format!("mention://agent/{agent_id}")) {
-        return true;
-    }
-    let name = agent_name.trim();
-    if name.is_empty() {
-        return false;
-    }
-    text.lines().any(|line| {
-        let line = line.trim_start();
-        line.strip_prefix('@')
-            .is_some_and(|rest| rest.starts_with(name))
-            || line
-                .strip_prefix("[@")
-                .is_some_and(|rest| rest.starts_with(name))
-    })
-}
-
 /// 运行中的成员写一条中途进展。
-/// `Notify` 在正文 @ 了对方时才叫起对方；`Outside` 直接写给用户；`Comment` 只留在卡片里。
+/// `Outside` 直接写给用户；`Comment` 只留在卡片里。叫起另一个人用 `assign_to`，不从正文里认 @。
 pub fn reply(
     db: &Connection,
     run_id: &str,
@@ -223,62 +208,180 @@ pub fn reply(
     )
     .map_err(|error| error.to_string())?;
 
-    let (leader_run_id, leader_agent_id, enqueued) = if delivery != ReplyDelivery::Notify {
-        (None, None, false)
-    } else if let Some((leader_id, _)) = parent {
-        let leader_name: String = db
-            .query_row("SELECT name FROM agents WHERE id=?1", [&leader_id], |row| {
-                row.get(0)
-            })
-            .unwrap_or_default();
-        if !text_mentions_agent(&text, &leader_id, &leader_name) {
-            (None, None, false)
-        } else {
-            let queued: Option<String> = db
-                .query_row(
-                    "SELECT id FROM agent_runs
-                 WHERE session_id=?1 AND agent_id=?2 AND status='queued'
-                 ORDER BY created_at LIMIT 1",
-                    params![session_id, leader_id],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(|error| error.to_string())?;
-            if let Some(existing) = queued {
-                (Some(existing), Some(leader_id), false)
-            } else {
-                let assignment = tr!(
-                "这是同一张卡片里的下一条消息。对方 @ 了你：\n\n{text}\n\n要对方继续，另起一段 @ 对方，把要做的事写在这一段里。不 @ 就不会再叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。要给用户的话，调用 `multara session reply --outside --text \"...\"`，自己的正文留空。",
-                text = text
-            );
-                let id = run::enqueue(
-                    db,
-                    Enqueue {
-                        session_id: &session_id,
-                        turn_id: turn_id.as_deref(),
-                        agent_id: &leader_id,
-                        // 挂在队员这次 run 下面，收口时才能把负责人的话放回这张卡片。
-                        parent_run_id: Some(run_id),
-                        assignment: &assignment,
-                        status: "queued",
-                        now,
-                        mode: crate::models::RunMode::Auto,
-                    },
-                )?;
-                (Some(id), Some(leader_id), true)
-            }
-        }
-    } else {
-        (None, None, false)
-    };
-
     Ok(InterimReply {
         message_id,
         session_id,
-        leader_run_id,
-        leader_agent_id,
-        enqueued,
+        leader_run_id: None,
+        leader_agent_id: None,
+        enqueued: false,
     })
+}
+
+#[derive(Debug)]
+pub struct AssignmentSend {
+    pub message_id: String,
+    pub session_id: String,
+    pub run_id: String,
+    pub agent_id: String,
+}
+
+/// 智能体指定对方，把这段要求单独发成卡片并叫起对方。不改本轮回复正文。
+pub fn assign_to(
+    db: &Connection,
+    run_id: &str,
+    target: &str,
+    text: &str,
+    now: &str,
+) -> Result<AssignmentSend, String> {
+    let instruction: String = text.trim().chars().take(8_000).collect();
+    if instruction.is_empty() {
+        return Err(tr!("缺少 --text"));
+    }
+    if crate::executor::assignment_text_is_declination(&instruction) {
+        return Err(tr!("这句是不回复的套话，没有发出去"));
+    }
+    let (session_id, turn_id, agent_id, status, parent_run_id, mode): (
+        String,
+        Option<String>,
+        String,
+        String,
+        Option<String>,
+        String,
+    ) = db
+        .query_row(
+            "SELECT session_id, turn_id, agent_id, status, parent_run_id, mode FROM agent_runs WHERE id=?1",
+            [run_id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
+        )
+        .map_err(|_| tr!("这条运行不存在"))?;
+    if status != "queued" && status != "running" {
+        return Err(tr!("运行已经结束，不能再回报进展"));
+    }
+    if mode == "plan" || crate::plan::latest_awaiting_plan(db, &session_id)?.is_some() {
+        return Err(tr!("规划时不能派活"));
+    }
+    if crate::workflow::is_plain_agent_node_session(db, &session_id) {
+        return Err(tr!("工作流节点里不能派活"));
+    }
+    let target_id = resolve_agent(db, target.trim())?;
+    if target_id == agent_id {
+        return Err(tr!("不能把卡片发给自己"));
+    }
+    let counterpart: Option<String> = parent_run_id.as_deref().and_then(|id| {
+        db.query_row(
+            "SELECT agent_id FROM agent_runs WHERE id=?1",
+            [id],
+            |row| row.get(0),
+        )
+        .ok()
+    });
+    let mut ancestors = HashSet::new();
+    ancestors.insert(agent_id.clone());
+    let mut seen_runs = HashSet::new();
+    let mut cursor = parent_run_id.clone();
+    while let Some(id) = cursor {
+        if !seen_runs.insert(id.clone()) {
+            break;
+        }
+        let row: (String, Option<String>) = db
+            .query_row(
+                "SELECT agent_id, parent_run_id FROM agent_runs WHERE id=?1",
+                [&id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(|error| error.to_string())?;
+        ancestors.insert(row.0);
+        cursor = row.1;
+    }
+    let same_card = counterpart.as_ref() == Some(&target_id);
+    if !same_card && ancestors.contains(&target_id) {
+        return Err(tr!("不能跳过中间的人，直接叫更上面的人"));
+    }
+    let message_id = Uuid::new_v4().to_string();
+    db.execute(
+        "INSERT INTO messages
+         (id, session_id, turn_id, role, content, agent_id, audience_type, audience_id, message_kind, created_at)
+         VALUES (?1, ?2, ?3, 'assistant', ?4, ?5, 'agent', ?6, 'assignment', ?7)",
+        params![
+            message_id,
+            session_id,
+            turn_id,
+            instruction,
+            agent_id,
+            target_id,
+            now
+        ],
+    )
+    .map_err(|error| error.to_string())?;
+    let assignment = handoff_prompt(same_card, &instruction);
+    let child_id = run::enqueue(
+        db,
+        Enqueue {
+            session_id: &session_id,
+            turn_id: turn_id.as_deref(),
+            agent_id: &target_id,
+            parent_run_id: Some(run_id),
+            assignment: &assignment,
+            status: "queued",
+            now,
+            mode: RunMode::Agent,
+        },
+    )?;
+    Ok(AssignmentSend {
+        message_id,
+        session_id,
+        run_id: child_id,
+        agent_id: target_id,
+    })
+}
+
+fn resolve_agent(db: &Connection, token: &str) -> Result<String, String> {
+    let by_id: Option<String> = db
+        .query_row("SELECT id FROM agents WHERE id=?1", [token], |row| row.get(0))
+        .optional()
+        .map_err(|error| error.to_string())?;
+    if let Some(id) = by_id {
+        return Ok(id);
+    }
+    let ids = db
+        .prepare("SELECT id FROM agents WHERE name=?1")
+        .map_err(|error| error.to_string())?
+        .query_map([token], |row| row.get(0))
+        .map_err(|error| error.to_string())?
+        .collect::<Result<Vec<String>, _>>()
+        .map_err(|error| error.to_string())?;
+    match ids.as_slice() {
+        [id] => Ok(id.clone()),
+        [] => Err(tr!("找不到智能体：{name}", name = token)),
+        _ => Err(tr!(
+            "有多个叫这个名字的智能体，改用 id：{name}",
+            name = token
+        )),
+    }
+}
+
+fn handoff_prompt(same_card: bool, instruction: &str) -> String {
+    if same_card {
+        return tr!(
+            "这是同一张卡片里的下一条消息。对方发给你：\n\n{instruction}\n\n要对方继续，用 `multara session reply --to <对方id> --text \"…\"`。不发送就不会再叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。要给用户的话，调用 `multara session reply --outside --text \"...\"`。",
+            instruction = instruction
+        );
+    }
+    format!(
+        "{}\n\n{}\n\n{}\n{instruction}",
+        tr!("你在这张卡片里接手这件事。按下面的要求做，把结果写在回复正文里。不要再调用 session reply 把同一段结论发一遍。"),
+        tr!("这张卡片是你和对方的一段对话。要对方继续，用 `multara session reply --to <对方id> --text \"…\"`。不发送就不会叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、还在看，都不要发。"),
+        tr!("对方的要求："),
+    )
 }
 
 #[cfg(test)]
@@ -359,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn interim_reply_writes_a_message_and_queues_the_leader() {
+    fn interim_reply_with_a_mention_does_not_open_a_card() {
         let db = seed_assignment();
         let result = super::reply(
             &db,
@@ -369,94 +472,137 @@ mod tests {
             ReplyDelivery::Notify,
         )
         .unwrap();
-        assert!(result.enqueued);
-        assert_eq!(result.leader_agent_id.as_deref(), Some("lead"));
-        let audience: String = db
-            .query_row(
-                "SELECT audience_id FROM messages WHERE id=?1",
-                [&result.message_id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(audience, "lead");
+        assert!(!result.enqueued);
+        assert!(result.leader_run_id.is_none());
         let queued: i64 = db
             .query_row(
-                "SELECT COUNT(*) FROM agent_runs WHERE agent_id='lead' AND status='queued' AND turn_id='turn-1'",
+                "SELECT COUNT(*) FROM agent_runs WHERE status='queued'",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(queued, 1);
+        assert_eq!(queued, 0);
+        let assignments: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE message_kind='assignment'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(assignments, 0);
+    }
+
+    #[test]
+    fn assign_to_opens_a_card_and_wakes_the_named_agent() {
+        let db = seed_assignment();
+        db.execute("UPDATE agent_runs SET status='running' WHERE id='parent'", [])
+            .unwrap();
+        let sent = super::assign_to(
+            &db,
+            "parent",
+            "member",
+            "查准入条件",
+            "2026-01-01T00:00:02+00:00",
+        )
+        .unwrap();
+        assert_eq!(sent.agent_id, "member");
+        let (kind, content, audience): (String, String, String) = db
+            .query_row(
+                "SELECT message_kind, content, audience_id FROM messages WHERE id=?1",
+                [&sent.message_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(kind, "assignment");
+        assert_eq!(content, "查准入条件");
+        assert_eq!(audience, "member");
+        let (parent, assignment): (String, String) = db
+            .query_row(
+                "SELECT parent_run_id, assignment FROM agent_runs WHERE id=?1",
+                [&sent.run_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(parent, "parent");
+        assert!(assignment.contains("查准入条件"));
+        assert!(assignment.contains("session reply --to"));
+        let again = super::assign_to(&db, "parent", "Member", "再对一下日志", "2026-01-01T00:00:03+00:00")
+            .unwrap();
+        assert_eq!(again.agent_id, "member");
+        assert_ne!(again.run_id, sent.run_id);
+    }
+
+    #[test]
+    fn assign_to_wakes_the_counterpart_on_the_same_card() {
+        let db = seed_assignment();
+        let sent = super::assign_to(
+            &db,
+            "child",
+            "lead",
+            "接着查前端为什么没带上 session",
+            "2026-01-01T00:00:04+00:00",
+        )
+        .unwrap();
+        assert_eq!(sent.agent_id, "lead");
         let assignment: String = db
             .query_row(
                 "SELECT assignment FROM agent_runs WHERE id=?1",
-                [result.leader_run_id.as_deref().unwrap()],
+                [&sent.run_id],
                 |row| row.get(0),
             )
             .unwrap();
-        assert!(assignment.contains("@Lead 已提交，还在等"));
         assert!(assignment.contains("同一张卡片"));
-        assert!(assignment.contains("不 @ 就不会再叫起对方"));
-        let parent_run: String = db
-            .query_row(
-                "SELECT parent_run_id FROM agent_runs WHERE id=?1",
-                [result.leader_run_id.as_deref().unwrap()],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(parent_run, "child");
+        assert!(assignment.contains("接着查前端"));
+        assert!(assignment.contains("不发送就不会再叫起对方"));
     }
 
     #[test]
-    fn interim_reply_reuses_a_queued_leader_run_in_the_same_session() {
+    fn assign_to_rejects_self_declination_and_skipping_up() {
         let db = seed_assignment();
         db.execute(
-            "INSERT INTO agent_runs
-             (id, session_id, turn_id, agent_id, runtime_id, assignment, status, created_at, mode)
-             VALUES ('queued-lead', 's', 'turn-1', 'lead', 'cursor', 'already', 'queued', 'now', 'auto')",
+            "INSERT INTO agents
+               (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
+             VALUES ('grand', 'Grand', '', '', '', 'cursor', 'auto', 1)",
             [],
         )
         .unwrap();
-        let result = super::reply(
-            &db,
-            "child",
-            "@Lead 又有进展",
-            "2026-01-01T00:00:02+00:00",
-            ReplyDelivery::Notify,
+        db.execute(
+            "INSERT INTO agent_runs
+               (id, session_id, agent_id, runtime_id, assignment, status, created_at, mode)
+             VALUES ('grand-run', 's', 'grand', 'cursor', 'root', 'completed', 'now', 'agent')",
+            [],
         )
         .unwrap();
-        assert!(!result.enqueued);
-        assert_eq!(result.leader_run_id.as_deref(), Some("queued-lead"));
+        db.execute(
+            "UPDATE agent_runs SET parent_run_id='grand-run' WHERE id='parent'",
+            [],
+        )
+        .unwrap();
+        assert!(super::assign_to(&db, "child", "member", "自己", "now")
+            .unwrap_err()
+            .contains("自己"));
+        assert!(super::assign_to(&db, "child", "grand", "跳卡", "now")
+            .unwrap_err()
+            .contains("跳过"));
+        assert!(super::assign_to(&db, "child", "member", "无补充，本轮不回复。", "now")
+            .unwrap_err()
+            .contains("套话"));
+        db.execute(
+            "UPDATE agent_runs SET mode='plan' WHERE id='child'",
+            [],
+        )
+        .unwrap();
+        assert!(super::assign_to(&db, "child", "lead", "规划里不要派", "now")
+            .unwrap_err()
+            .contains("规划"));
         let queued: i64 = db
             .query_row(
-                "SELECT COUNT(*) FROM agent_runs WHERE agent_id='lead' AND status='queued'",
+                "SELECT COUNT(*) FROM agent_runs WHERE status='queued'",
                 [],
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(queued, 1);
-    }
-
-    #[test]
-    fn interim_reply_does_not_reuse_a_queued_run_in_another_session() {
-        let db = seed_assignment();
-        db.execute(
-            "INSERT INTO agent_runs
-             (id, session_id, agent_id, runtime_id, assignment, status, created_at, mode)
-             VALUES ('elsewhere', 'other', 'lead', 'cursor', 'other', 'queued', 'now', 'auto')",
-            [],
-        )
-        .unwrap();
-        let result = super::reply(
-            &db,
-            "child",
-            "@Lead 本会话的进展",
-            "2026-01-01T00:00:03+00:00",
-            ReplyDelivery::Notify,
-        )
-        .unwrap();
-        assert!(result.enqueued);
-        assert_ne!(result.leader_run_id.as_deref(), Some("elsewhere"));
+        assert_eq!(queued, 0);
     }
 
     #[test]
@@ -536,5 +682,26 @@ mod tests {
             )
             .unwrap();
         assert_eq!(queued, 0);
+    }
+
+    #[test]
+    fn assign_to_can_bounce_the_same_card_many_times() {
+        let db = seed_assignment();
+        let mut run_id = "child".to_string();
+        let mut speaker = "member";
+        for hop in 1..=10 {
+            let target = if speaker == "member" { "lead" } else { "member" };
+            let sent = super::assign_to(
+                &db,
+                &run_id,
+                target,
+                &format!("第 {hop} 跳继续"),
+                "2026-01-01T00:00:00+00:00",
+            )
+            .unwrap();
+            assert_eq!(sent.agent_id, target, "hop {hop}");
+            run_id = sent.run_id;
+            speaker = target;
+        }
     }
 }

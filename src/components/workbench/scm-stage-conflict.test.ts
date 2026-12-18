@@ -112,6 +112,88 @@ describe("resolveMergeStage", () => {
     expect(deletionConflictMessage("ours.ts", "deleted-by-them")).toContain("ours.ts");
   });
 
+  test("asks about conflict markers before a deletion prompt", async () => {
+    const order: string[] = [];
+    const ok = await resolveMergeStage(
+      [
+        { path: "gone.ts", indexStatus: "D", worktreeStatus: "U" },
+        { path: "a.ts", indexStatus: "U", worktreeStatus: "U" },
+      ],
+      ["gone.ts", "a.ts"],
+      {
+        read: async () => conflict,
+        confirmUnresolved: async () => {
+          order.push("unresolved");
+          return false;
+        },
+        chooseDeletion: async () => {
+          order.push("deletion");
+          return "keep";
+        },
+        remove: async () => undefined,
+        stage: async () => {
+          throw new Error("should not stage");
+        },
+      },
+    );
+    expect(order).toEqual(["unresolved"]);
+    expect(ok).toBe(false);
+  });
+
+  test("added-by-us still asks even without conflict markers", async () => {
+    let asked = false;
+    const staged: string[][] = [];
+    await resolveMergeStage(
+      [{ path: "a.ts", indexStatus: "A", worktreeStatus: "U" }],
+      ["a.ts"],
+      {
+        read: async () => "clean\n",
+        confirmUnresolved: async () => {
+          asked = true;
+          return true;
+        },
+        chooseDeletion: async () => "cancel",
+        remove: async () => undefined,
+        stage: async (paths) => {
+          staged.push(paths);
+        },
+      },
+    );
+    expect(asked).toBe(true);
+    expect(staged).toEqual([["a.ts"]]);
+  });
+
+  test("stage all merge asks deletions first and keeps that choice if the conflict prompt is declined", async () => {
+    const staged: string[][] = [];
+    const order: string[] = [];
+    const ok = await resolveMergeStage(
+      [
+        { path: "gone.ts", indexStatus: "D", worktreeStatus: "U" },
+        { path: "a.ts", indexStatus: "U", worktreeStatus: "U" },
+      ],
+      ["gone.ts", "a.ts"],
+      {
+        deletionsFirst: true,
+        read: async () => conflict,
+        confirmUnresolved: async () => {
+          order.push("unresolved");
+          return false;
+        },
+        chooseDeletion: async () => {
+          order.push("deletion");
+          return "keep";
+        },
+        remove: async () => undefined,
+        stage: async (paths) => {
+          staged.push(paths);
+        },
+      },
+    );
+    expect(order).toEqual(["deletion", "unresolved"]);
+    expect(ok).toBe(false);
+    expect(staged).toEqual([["gone.ts"]]);
+  });
+
   test("stops the rest of the stage when a deletion prompt is cancelled", async () => {
     let staged = false;
     const ok = await resolveMergeStage(

@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     io::{BufReader, Read, Write},
     process::{Child, ChildStdin, Stdio},
     sync::{
@@ -4246,7 +4246,6 @@ fn finish(
     let state = app.state::<AppState>();
     let completed_at = Utc::now();
     let mut elapsed_ms = None;
-    let mut member_runs = Vec::new();
     let mut parent_followups: Vec<crate::ops::task::ParentFollowup> = Vec::new();
     let mut plan_item = None;
     if let Ok(db) = state.lock_db() {
@@ -4375,19 +4374,6 @@ fn finish(
                 &completed_at.to_rfc3339(),
             );
         }
-        // 工作流里单个智能体节点的回答不解析 @ 派活，避免串到流程外
-        // 卡片里的空回复和「评论：」都不解析 @。写了 @ 就会再触发对方。
-        let card_mentions =
-            matches!(classify_card_reply(output), CardReply::Reply(_)) || !is_card_reply(&db, run);
-        if status == "completed"
-            && card_mentions
-            && !crate::workflow::is_plain_agent_node_session(&db, &run.session_id)
-        {
-            let now = completed_at.to_rfc3339();
-            if let Ok(created) = dispatch_mentions(&db, &run.id, output, &now) {
-                member_runs = created;
-            }
-        }
         if let Some(automation_run_id) = run.session_id.strip_prefix("automation-run:") {
             let active: u32 = db
                 .query_row(
@@ -4473,9 +4459,6 @@ fn finish(
         error,
         elapsed_ms,
     );
-    for (run_id, agent_id) in &member_runs {
-        notify_run(app, run_id, &run.session_id, agent_id, "queued");
-    }
     for followup in &parent_followups {
         // 桥接消息已写入父会话/来源会话；通知前端重载，避免只刷新子任务会话。
         let _ = app.emit("session-messages-changed", &followup.parent_session_id);
@@ -4814,30 +4797,6 @@ fn place_reply_before_assignments(
     );
 }
 
-/// 回答里以 `@成员` 开头的段落即派活（对齐 multica 的 @mention）：
-/// 去掉 @ 后的指令，连同紧跟着的清单或多段说明，在同一会话里唤起被 @ 的智能体。
-/// 这些段落从总管自己的正文里移走，避免同一句话出现两次。对方的回复和中途回报都回到这张卡片。
-fn mention_hit(
-    paragraph: &str,
-    agents: &[(String, String)],
-    link: &Regex,
-) -> Option<(String, usize)> {
-    if let Some(caps) = link.captures(paragraph) {
-        let id = caps[1].to_string();
-        if agents.iter().any(|(agent_id, _)| *agent_id == id) {
-            return Some((id, caps.get(0).map_or(0, |m| m.end())));
-        }
-    } else if let Some(rest) = paragraph.trim_start().strip_prefix('@') {
-        let offset = paragraph.len() - rest.len();
-        if let Some((id, name)) = agents
-            .iter()
-            .find(|(_, name)| rest.starts_with(name.as_str()))
-        {
-            return Some((id.clone(), offset + name.len()));
-        }
-    }
-    None
-}
 
 #[derive(Debug)]
 enum CardReply {
@@ -4846,18 +4805,6 @@ enum CardReply {
     Reply(String),
 }
 
-fn is_card_reply(db: &rusqlite::Connection, run: &QueuedRun) -> bool {
-    db.query_row(
-        "SELECT grand.agent_id = ?2
-         FROM agent_runs child
-         JOIN agent_runs parent ON parent.id = child.parent_run_id
-         JOIN agent_runs grand ON grand.id = parent.parent_run_id
-         WHERE child.id = ?1",
-        params![run.id, run.agent_id],
-        |row| row.get(0),
-    )
-    .unwrap_or(false)
-}
 
 /// 去掉段首的 @名字 或 mention 链接，留下后面的正文。
 fn strip_leading_mention(text: &str) -> &str {
@@ -4964,6 +4911,10 @@ pub(crate) fn terminal_text_is_silent(text: &str) -> bool {
     matches!(classify_card_reply(text), CardReply::Silent)
 }
 
+pub(crate) fn assignment_text_is_declination(text: &str) -> bool {
+    is_declination(text)
+}
+
 /// 负责人接中途进展时的正文：空着或「不回复」套话都不展示；「评论：」留在卡片里但不 @；其余才会 @ 回去。
 fn classify_card_reply(text: &str) -> CardReply {
     let trimmed = text.trim();
@@ -4983,231 +4934,6 @@ fn classify_card_reply(text: &str) -> CardReply {
     CardReply::Reply(trimmed.to_string())
 }
 
-fn looks_like_list(paragraph: &str) -> bool {
-    let trimmed = paragraph.trim_start().trim_start_matches('*').trim_start();
-    trimmed.starts_with("- ")
-        || trimmed.starts_with("1）")
-        || trimmed.starts_with("1)")
-        || trimmed.starts_with("1.")
-        || trimmed.starts_with("（1）")
-}
-fn dispatch_mentions(
-    db: &rusqlite::Connection,
-    leader_run_id: &str,
-    output: &str,
-    now: &str,
-) -> Result<Vec<(String, String)>, String> {
-    if !output.contains('@') {
-        return Ok(Vec::new());
-    }
-    let (session_id, turn_id, leader_id, parent_run_id, mode): (
-        String,
-        Option<String>,
-        String,
-        Option<String>,
-        String,
-    ) = db
-        .query_row(
-            "SELECT session_id, turn_id, agent_id, parent_run_id, mode
-             FROM agent_runs WHERE id = ?1",
-            [leader_run_id],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
-            },
-        )
-        .map_err(|error| error.to_string())?;
-    // 成员也能继续 @ 别人。卡片的对方（直接上级）可以被 @ 回来；再往上的人不许跳卡。
-    // 来回不设次数上限。沿 parent_run_id 收集祖先只为挡住跳卡，遇到环就停。
-    let counterpart: Option<String> = parent_run_id.as_deref().and_then(|id| {
-        db.query_row(
-            "SELECT agent_id FROM agent_runs WHERE id = ?1",
-            [id],
-            |row| row.get(0),
-        )
-        .ok()
-    });
-    let mut ancestors: Vec<String> = vec![leader_id.clone()];
-    let mut seen_runs = HashSet::new();
-    let mut cursor = parent_run_id.clone();
-    while let Some(id) = cursor {
-        if !seen_runs.insert(id.clone()) {
-            break;
-        }
-        let row: (String, Option<String>) = db
-            .query_row(
-                "SELECT agent_id, parent_run_id FROM agent_runs WHERE id = ?1",
-                [&id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .map_err(|error| error.to_string())?;
-        ancestors.push(row.0);
-        cursor = row.1;
-    }
-    if mode == "plan" || crate::plan::latest_awaiting_plan(db, &session_id)?.is_some() {
-        return Ok(Vec::new());
-    }
-    let already: u32 = db
-        .query_row(
-            "SELECT COUNT(*) FROM agent_runs WHERE parent_run_id = ?1",
-            [leader_run_id],
-            |row| row.get(0),
-        )
-        .map_err(|error| error.to_string())?;
-    if already > 0 {
-        return Ok(Vec::new());
-    }
-    let mut agents: Vec<(String, String)> = db
-        .prepare("SELECT id, name FROM agents")
-        .map_err(|error| error.to_string())?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-        .map_err(|error| error.to_string())?
-        .collect::<rusqlite::Result<Vec<(String, String)>>>()
-        .map_err(|error| error.to_string())?;
-    agents.retain(|(id, _)| {
-        if id == &leader_id {
-            return false;
-        }
-        counterpart.as_ref().is_some_and(|other| other == id) || !ancestors.contains(id)
-    });
-    // 名字长的优先，避免「前端」吃掉「前端队长」。
-    agents.sort_by_key(|(_, name)| std::cmp::Reverse(name.chars().count()));
-    let link =
-        Regex::new(r"^\s*\[@?[^\]]+\]\(mention://agent/([^)\s]+)\)").map_err(|e| e.to_string())?;
-
-    let paragraphs: Vec<&str> = output.split("\n\n").collect();
-    let mut kept: Vec<&str> = Vec::new();
-    let mut jobs: Vec<(String, String)> = Vec::new();
-    let mut dropped_declination = false;
-    let mut index = 0;
-    while index < paragraphs.len() {
-        let paragraph = paragraphs[index];
-        let Some((id, end)) = mention_hit(paragraph, &agents, &link) else {
-            kept.push(paragraph);
-            index += 1;
-            continue;
-        };
-        let mut instruction = paragraph[end..]
-            .trim_start_matches(|c: char| c.is_whitespace() || "，,：:、".contains(c))
-            .trim()
-            .to_string();
-        index += 1;
-        // 「@名字 两件事：」后面的空行分段仍是同一段派活，要整段进卡片。
-        // 一句已经说完的指令（不以冒号结尾、下一段也不是清单）留给负责人自己的正文。
-        let absorb = instruction.is_empty()
-            || instruction.ends_with('：')
-            || instruction.ends_with(':')
-            || paragraphs
-                .get(index)
-                .is_some_and(|next| looks_like_list(next));
-        if absorb {
-            while index < paragraphs.len() {
-                if mention_hit(paragraphs[index], &agents, &link).is_some() {
-                    break;
-                }
-                let next = paragraphs[index].trim();
-                index += 1;
-                if next.is_empty() {
-                    continue;
-                }
-                if !instruction.is_empty() {
-                    instruction.push_str("\n\n");
-                }
-                instruction.push_str(next);
-            }
-        }
-        if instruction.is_empty() {
-            kept.push(paragraph);
-        } else if is_declination(&instruction) {
-            // 「@对方（无补充，本轮不回复）」不是派活。留下这段会再触发对方。
-            dropped_declination = true;
-        } else {
-            jobs.push((id, instruction));
-        }
-    }
-    if jobs.is_empty() {
-        if dropped_declination {
-            let remaining = kept.join("\n\n").trim().to_string();
-            let message_id = format!("run:{leader_run_id}");
-            if remaining.is_empty() {
-                db.execute("DELETE FROM messages WHERE id=?1", [&message_id])
-                    .map_err(|error| error.to_string())?;
-            } else {
-                db.execute(
-                    "UPDATE messages SET content=?1 WHERE id=?2",
-                    params![remaining, message_id],
-                )
-                .map_err(|error| error.to_string())?;
-            }
-        }
-        return Ok(Vec::new());
-    }
-    let remaining = kept.join("\n\n").trim().to_string();
-    db.execute(
-        "UPDATE messages SET content=?1 WHERE id=?2",
-        params![remaining, format!("run:{leader_run_id}")],
-    )
-    .map_err(|error| error.to_string())?;
-
-    let base = chrono::DateTime::parse_from_rfc3339(now).ok();
-    let mut created = Vec::new();
-    for (index, (member_id, instruction)) in jobs.iter().enumerate() {
-        // 派活卡片排在总管正文之后。
-        let stamp = base
-            .map(|t| (t + chrono::Duration::milliseconds(index as i64 + 1)).to_rfc3339())
-            .unwrap_or_else(|| now.to_string());
-        db.execute(
-            "INSERT INTO messages
-             (id, session_id, turn_id, role, content, agent_id, audience_type, audience_id, message_kind, created_at)
-             VALUES (?1, ?2, ?3, 'assistant', ?4, ?5, 'agent', ?6, 'assignment', ?7)",
-            params![
-                uuid::Uuid::new_v4().to_string(),
-                session_id,
-                turn_id,
-                instruction,
-                leader_id,
-                member_id,
-                stamp
-            ],
-        )
-        .map_err(|error| error.to_string())?;
-        let runtime_id: String = db
-            .query_row(
-                "SELECT runtime_id FROM agents WHERE id = ?1",
-                [member_id],
-                |row| row.get(0),
-            )
-            .map_err(|error| error.to_string())?;
-        let id = uuid::Uuid::new_v4().to_string();
-        let prompt = if counterpart.as_ref() == Some(member_id) {
-            tr!(
-                "这是同一张卡片里的下一条消息。对方 @ 了你：\n\n{instruction}\n\n要对方继续，另起一段 @ 对方，把要做的事写在这一段里。不 @ 就不会再叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。要给用户的话，调用 `multara session reply --outside --text \"...\"`。",
-                instruction = instruction
-            )
-        } else {
-            format!(
-                "{}\n\n{}\n\n{}\n{instruction}",
-                tr!("你在这张卡片里接手这件事。按下面的要求做，把结果写在回复正文里。不要再调用 session reply 把同一段结论发一遍。"),
-                tr!("这张卡片是你和对方的一段对话。要对方继续，另起一段 @ 对方，把要做的事写在这一段里；不 @ 就不会叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、还在看，都不要发。"),
-                tr!("对方的要求："),
-            )
-        };
-        db.execute(
-            "INSERT INTO agent_runs
-             (id, session_id, turn_id, agent_id, runtime_id, parent_run_id, assignment, status, created_at, mode)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'queued', ?8, 'agent')",
-            params![id, session_id, turn_id, member_id, runtime_id, leader_run_id, prompt, stamp],
-        )
-        .map_err(|error| error.to_string())?;
-        created.push((id, member_id.clone()));
-    }
-    Ok(created)
-}
 
 fn fail_without_process(app: &AppHandle, run: &QueuedRun, error: &str) {
     finish(app, run, "failed", "", Some(error.to_string()));
@@ -7532,7 +7258,6 @@ mod tests {
         PendingStream, PingTimeoutText, ToolErrorActor, ToolErrorTracker,
         MAX_CONSECUTIVE_TOOL_ERRORS,
     };
-    use rusqlite::params;
     use serde_json::{json, Value};
 
     #[test]
@@ -7747,253 +7472,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn mention_paragraphs_dispatch_members_and_leave_the_rest() {
-        let db = rusqlite::Connection::open_in_memory().unwrap();
-        crate::database::migrate(&db).unwrap();
-        db.execute_batch(
-            "INSERT INTO projects (id, name, created_at, opened_at) VALUES ('p', 'P', 'n', 'n');
-             INSERT INTO agents (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
-               VALUES ('miku', 'Miku', '', '', '', 'cursor', 'auto', 1),
-                      ('doc', '文档助手', '', '', '', 'cursor', 'auto', 1);
-             INSERT INTO chat_sessions (id, project_id, title, target_type, target_id, created_at, updated_at)
-               VALUES ('s', 'p', 'S', 'agent', 'miku', 'n', 'n');
-             INSERT INTO agent_runs (id, session_id, agent_id, runtime_id, assignment, status, created_at, mode)
-               VALUES ('r', 's', 'miku', 'cursor', 'go', 'completed', 'n', 'agent');
-             INSERT INTO messages (id, session_id, role, content, created_at)
-               VALUES ('run:r', 's', 'assistant', 'x', '2026-01-01T00:00:00+00:00');",
-        )
-        .unwrap();
-        let output = "好的，我来安排。\n\n[@文档助手](mention://agent/doc) 写一段简介\n\n稍等。";
-        let created =
-            super::dispatch_mentions(&db, "r", output, "2026-01-01T00:00:00+00:00").unwrap();
-        assert_eq!(created.len(), 1);
-        assert_eq!(created[0].1, "doc");
-        let content: String = db
-            .query_row("SELECT content FROM messages WHERE id='run:r'", [], |r| {
-                r.get(0)
-            })
-            .unwrap();
-        assert_eq!(content, "好的，我来安排。\n\n稍等。");
-        let instruction: String = db
-            .query_row(
-                "SELECT content FROM messages WHERE message_kind='assignment'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(instruction, "写一段简介");
-        let long = "好的。\n\n[@文档助手](mention://agent/doc) 两件事：\n\n1）改规则\n\n2）改工单";
-        // 同一轮已经派过，长正文这条用来单独验证分段，换一条还没派过的 run。
-        db.execute(
-            "INSERT INTO agent_runs (id, session_id, agent_id, runtime_id, assignment, status, created_at, mode)
-             VALUES ('r2', 's', 'miku', 'cursor', 'go', 'completed', 'n', 'agent')",
-            [],
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO messages (id, session_id, role, content, created_at)
-             VALUES ('run:r2', 's', 'assistant', 'x', '2026-01-01T00:00:02+00:00')",
-            [],
-        )
-        .unwrap();
-        super::dispatch_mentions(&db, "r2", long, "2026-01-01T00:00:02+00:00").unwrap();
-        let long_instruction: String = db
-            .query_row(
-                "SELECT content FROM messages WHERE message_kind='assignment' AND agent_id='miku' ORDER BY created_at DESC LIMIT 1",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert!(long_instruction.contains("两件事："));
-        assert!(long_instruction.contains("1）改规则"));
-        assert!(long_instruction.contains("2）改工单"));
-        let leader_left: String = db
-            .query_row("SELECT content FROM messages WHERE id='run:r2'", [], |r| {
-                r.get(0)
-            })
-            .unwrap();
-        assert_eq!(leader_left, "好的。");
-        // 重复收口不会再派一次
-        assert!(
-            super::dispatch_mentions(&db, "r", output, "2026-01-01T00:00:01+00:00")
-                .unwrap()
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn a_no_reply_mention_does_not_wake_the_member_or_stay_on_screen() {
-        let db = rusqlite::Connection::open_in_memory().unwrap();
-        crate::database::migrate(&db).unwrap();
-        db.execute_batch(
-            "INSERT INTO agents (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
-               VALUES ('miku', 'Miku', '', '', '', 'cursor', 'auto', 1),
-                      ('cmdb', 'CMDB发布', '', '', '', 'cursor', 'auto', 1);
-             INSERT INTO chat_sessions (id, title, target_type, target_id, created_at, updated_at)
-               VALUES ('s', 'S', 'agent', 'miku', 'n', 'n');
-             INSERT INTO agent_runs (id, session_id, agent_id, runtime_id, assignment, status, created_at, mode)
-               VALUES ('r', 's', 'miku', 'cursor', 'go', 'completed', 'n', 'agent');
-             INSERT INTO messages (id, session_id, role, content, created_at)
-               VALUES ('run:r', 's', 'assistant', 'x', '2026-01-01T00:00:00+00:00');",
-        )
-        .unwrap();
-        let created = super::dispatch_mentions(
-            &db,
-            "r",
-            "@CMDB发布（无补充，本轮不回复。）",
-            "2026-01-01T00:00:00+00:00",
-        )
-        .unwrap();
-        assert!(created.is_empty());
-        let runs: i64 = db
-            .query_row(
-                "SELECT COUNT(*) FROM agent_runs WHERE parent_run_id='r'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(runs, 0);
-        let messages: i64 = db
-            .query_row(
-                "SELECT COUNT(*) FROM messages WHERE id='run:r'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(messages, 0);
-    }
-
-    #[test]
-    fn multiple_members_get_real_assignment_cards_before_owner_summary() {
-        let db = rusqlite::Connection::open_in_memory().unwrap();
-        crate::database::migrate(&db).unwrap();
-        db.execute_batch(
-            "INSERT INTO agents (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
-               VALUES ('lead', '负责人', '', '', '', 'cursor', 'auto', 1),
-                      ('db', '测试库查询', '', '', '', 'cursor', 'auto', 1),
-                      ('logs', '测试日志', '', '', '', 'cursor', 'auto', 1);
-             INSERT INTO chat_sessions (id, title, target_type, target_id, created_at, updated_at)
-               VALUES ('s', '聊天', 'agent', 'lead', 'now', 'now');
-             INSERT INTO agent_runs (id, session_id, agent_id, runtime_id, assignment, status, created_at, mode)
-               VALUES ('r', 's', 'lead', 'cursor', '查账号', 'completed', 'now', 'agent');
-             INSERT INTO messages (id, session_id, role, content, created_at)
-               VALUES ('run:r', 's', 'assistant', '准备安排', '2026-01-01T00:00:00+00:00');",
-        ).unwrap();
-        let now = "2026-01-01T00:00:01+00:00";
-        assert!(
-            super::dispatch_mentions(&db, "r", "准备安排测试库查询和测试日志。", now)
-                .unwrap()
-                .is_empty()
-        );
-        let output = "我来安排。\n\n[@测试库查询](mention://agent/db) 查准入条件\n\n[@测试日志](mention://agent/logs) 核对失败原因";
-        let created = super::dispatch_mentions(&db, "r", output, now).unwrap();
-        assert_eq!(created.len(), 2);
-        let count: i64 = db
-            .query_row(
-                "SELECT COUNT(*) FROM messages WHERE message_kind='assignment'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(count, 2);
-        for (id, agent_id) in &created {
-            let parent: String = db
-                .query_row(
-                    "SELECT parent_run_id FROM agent_runs WHERE id=?1",
-                    [id],
-                    |r| r.get(0),
-                )
-                .unwrap();
-            assert_eq!(parent, "r");
-            assert!(!crate::runtime_brief::session_is_lead(&db, "s", agent_id, true).unwrap());
-        }
-        assert!(super::dispatch_mentions(&db, "r", output, now)
-            .unwrap()
-            .is_empty());
-        let first = &created[0].0;
-        db.execute(
-            "UPDATE agent_runs SET status='completed' WHERE id=?1",
-            [first],
-        )
-        .unwrap();
-        db.execute("INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?1, 's', 'assistant', '已找到账号', ?2)", params![format!("run:{first}"), now]).unwrap();
-        let second = &created[1].0;
-        db.execute(
-            "UPDATE agent_runs SET status='completed' WHERE id=?1",
-            [second],
-        )
-        .unwrap();
-        db.execute("INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?1, 's', 'assistant', '下一步应查前端', ?2)", params![format!("run:{second}"), now]).unwrap();
-        let lead_runs: i64 = db
-            .query_row(
-                "SELECT COUNT(*) FROM agent_runs WHERE agent_id='lead' AND id != 'r'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(lead_runs, 0);
-        let woken = super::dispatch_mentions(
-            &db,
-            second,
-            "下一步应查前端。\n\n[@负责人](mention://agent/lead) 接着查前端为什么没带上 session。",
-            now,
-        )
-        .unwrap();
-        assert_eq!(woken.len(), 1);
-        assert_eq!(woken[0].1, "lead");
-        let summary: String = db
-            .query_row(
-                "SELECT assignment FROM agent_runs WHERE id=?1",
-                [&woken[0].0],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert!(summary.contains("接着查前端"));
-        assert!(summary.contains("不 @ 就不会再叫起对方"));
-    }
-
-    #[test]
-    fn card_mentions_continue_past_the_old_three_hop_cap() {
-        let db = rusqlite::Connection::open_in_memory().unwrap();
-        crate::database::migrate(&db).unwrap();
-        db.execute_batch(
-            "INSERT INTO agents (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
-               VALUES ('lead', '负责人', '', '', '', 'cursor', 'auto', 1),
-                      ('logs', '生产日志', '', '', '', 'cursor', 'auto', 1);
-             INSERT INTO chat_sessions (id, title, target_type, target_id, created_at, updated_at)
-               VALUES ('s', '聊天', 'agent', 'lead', 'now', 'now');
-             INSERT INTO agent_runs (id, session_id, agent_id, runtime_id, assignment, status, created_at, mode)
-               VALUES ('r0', 's', 'lead', 'cursor', '查记录', 'completed', 'now', 'agent');
-             INSERT INTO messages (id, session_id, role, content, created_at)
-               VALUES ('run:r0', 's', 'assistant', '开始查', '2026-01-01T00:00:00+00:00');",
-        )
-        .unwrap();
-
-        let mut run_id = "r0".to_string();
-        let mut speaker = "lead";
-        for hop in 1..=10 {
-            let target = if speaker == "lead" { "logs" } else { "lead" };
-            let target_name = if target == "lead" {
-                "负责人"
-            } else {
-                "生产日志"
-            };
-            let output =
-                format!("查完了。\n\n[@{target_name}](mention://agent/{target}) 第 {hop} 跳继续。");
-            let created =
-                super::dispatch_mentions(&db, &run_id, &output, "2026-01-01T00:00:00+00:00")
-                    .unwrap();
-            assert_eq!(
-                created.len(),
-                1,
-                "hop {hop} should still wake the other side"
-            );
-            assert_eq!(created[0].1, target);
-            run_id = created[0].0.clone();
-            speaker = target;
-        }
-    }
 
     #[test]
     fn tool_error_limit_is_counted_per_agent_role() {

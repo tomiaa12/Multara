@@ -38,6 +38,7 @@ import {
   listSelectableLanguages,
 } from "../monaco-language";
 import type * as Monaco from "monaco-editor";
+import type { DiffHunk } from "../domain/diff";
 import type {
   CanvasInstance,
   ChatMessage,
@@ -48,6 +49,7 @@ import type {
   GitRepositoryStatus,
   Workspace,
 } from "../domain/types";
+import { applyKeepHunk, applyReversePatch } from "../utils/diff-engine";
 import ChatPanel from "./ChatPanel.vue";
 import AddWorkspaceModal from "./dashboard/AddWorkspaceModal.vue";
 import ExplorerTreeList from "./workbench/ExplorerTreeList.vue";
@@ -110,6 +112,8 @@ import {
 import QuickOpen from "./workbench/QuickOpen.vue";
 import type { QuickOpenFile } from "./workbench/quick-open";
 import { isPreviewMedia, loadScmDiff, scmDiffId, scmOpensAsFile } from "./workbench/scm-diff";
+import { mergeStageDialogs, resolveMergeStage } from "./workbench/scm-stage-conflict";
+import { mergeConflictKind } from "./workbench/tree-git-status";
 import { fileNameFromFileUrl, fileUrlFromPath } from "../views/inbox/inbox-browser-links";
 import { localHistoryEntry, recordLocalHistory, renameLocalHistoryPath } from "./workbench/local-history";
 import { scmGroups, type ScmOpenChangesPayload, type ScmOpenTarget } from "./workbench/scm-groups";
@@ -308,6 +312,8 @@ type EditorTab = {
     tabName?: string;
     /** MultiDiff：一次打开整个提交 */
     commitFiles?: CommitDiffFile[];
+    /** 这份 diff 从哪一组打开，用来决定槽上的暂存 / 还原 */
+    source?: { group: ScmOpenTarget["group"]; status?: string };
   };
   /** Canvas 标签（生成式界面 L2）：归属需求。切对话不拿掉；关标签只改可见性 */
   canvas?: { sessionId: string; instanceId: string; title: string };
@@ -2656,7 +2662,15 @@ async function runTreeGitAction(id: "git-stage" | "git-unstage" | "git-discard",
   try {
     for (const [workspaceId, paths] of byWorkspace) {
       if (id === "git-discard") await backend.gitDiscardFiles(workspaceId, paths);
-      else await backend.gitStageFiles(workspaceId, paths, id === "git-stage");
+      else if (id === "git-stage") {
+        const changes = gitRepositoryByWorkspace.value.get(workspaceId)?.changes ?? [];
+        await resolveMergeStage(changes, paths, {
+          ...mergeStageDialogs(),
+          read: async (path) => (await backend.readWorkspaceFile(workspaceId, path)).content,
+          remove: (pending) => backend.gitRemoveFiles(workspaceId, pending),
+          stage: (pending) => backend.gitStageFiles(workspaceId, pending, true),
+        });
+      } else await backend.gitStageFiles(workspaceId, paths, false);
     }
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause);
@@ -2833,6 +2847,13 @@ function tabKey(tab: EditorTab) {
 const activeGitDiff = computed(() => {
   const tab = editorTabs.value.find((item) => tabKey(item) === activeEditorKey.value);
   return tab?.gitDiff ?? null;
+});
+
+const diffEditorActions = computed(() => {
+  const group = activeGitDiff.value?.source?.group;
+  if (group === "changes") return "worktree" as const;
+  if (group === "merge") return "merge" as const;
+  return "none" as const;
 });
 
 const mergeEditorSides = ref<{ current: string; incoming: string } | null>(null);
@@ -4930,8 +4951,9 @@ async function openSourceControlChange(target: ScmOpenTarget, opts?: { activate?
       size: loaded.modified.length,
       readOnly: true,
     };
+    const source = { group: target.group, status: target.status };
     if (existing?.gitDiff) {
-      existing.gitDiff = { ...existing.gitDiff, ...loaded };
+      existing.gitDiff = { ...existing.gitDiff, ...loaded, source };
       existing.file = file;
       existing.original = loaded.modified;
       existing.detectedLanguage = loaded.language;
@@ -4945,10 +4967,76 @@ async function openSourceControlChange(target: ScmOpenTarget, opts?: { activate?
       file,
       original: loaded.modified,
       detectedLanguage: loaded.language,
-      gitDiff: { id, ...loaded },
+      gitDiff: { id, ...loaded, source },
     };
     editorTabs.value = [...editorTabs.value, tab];
     if (activate) activateEditorTab(tab);
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  }
+}
+
+async function reloadScmDiff(tab: EditorTab) {
+  const source = tab.gitDiff?.source;
+  if (!source || source.group === "commit" || source.group === "local") return;
+  const change = entryGitChange(tab.workspaceId, tab.path);
+  const still = source.group === "merge"
+    ? Boolean(change && mergeConflictKind(change))
+    : Boolean(change && change.worktreeStatus !== " " && change.worktreeStatus !== "?");
+  if (!still || !change) {
+    removeEditorTab(tab);
+    return;
+  }
+  const status = source.group === "merge"
+    ? `${change.indexStatus}${change.worktreeStatus}`
+    : change.worktreeStatus;
+  await openSourceControlChange({
+    workspaceId: tab.workspaceId,
+    path: tab.path,
+    group: source.group,
+    status,
+  }, { activate: false });
+}
+
+async function stageDiffHunk(hunk: DiffHunk) {
+  const tab = activeEditorTab();
+  if (props.preview || !tab?.gitDiff || tab.gitDiff.source?.group !== "changes") return;
+  try {
+    await backend.gitStageContents(tab.workspaceId, tab.path, applyKeepHunk(tab.gitDiff.original, hunk));
+    await refreshGitViews();
+    await reloadScmDiff(tab);
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  }
+}
+
+async function revertDiffHunk(hunk: DiffHunk) {
+  const tab = activeEditorTab();
+  if (props.preview || !tab?.gitDiff || tab.gitDiff.source?.group !== "changes") return;
+  try {
+    await backend.writeWorkspaceFile(tab.workspaceId, tab.path, applyReversePatch(tab.gitDiff.modified, hunk));
+    await refreshGitViews();
+    void reconcileOpenEditors(tab.workspaceId, [tab.path]);
+    await reloadScmDiff(tab);
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  }
+}
+
+async function stageDiffFile() {
+  const tab = activeEditorTab();
+  if (props.preview || !tab?.gitDiff || tab.gitDiff.source?.group !== "merge") return;
+  try {
+    const changes = gitRepositoryByWorkspace.value.get(tab.workspaceId)?.changes ?? [];
+    const ok = await resolveMergeStage(changes, [tab.path], {
+      ...mergeStageDialogs(),
+      read: async (path) => (await backend.readWorkspaceFile(tab.workspaceId, path)).content,
+      remove: (pending) => backend.gitRemoveFiles(tab.workspaceId, pending),
+      stage: (pending) => backend.gitStageFiles(tab.workspaceId, pending, true),
+    });
+    if (!ok) return;
+    await refreshGitViews();
+    await reloadScmDiff(tab);
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : String(cause);
   }
@@ -7517,6 +7605,10 @@ defineExpose({
           :file-path="activeFile.path"
           :theme="editorTheme"
           :binary="activeGitDiff.binary"
+          :actions="diffEditorActions"
+          :stage-hunk="stageDiffHunk"
+          :revert-hunk="revertDiffHunk"
+          :stage-file="stageDiffFile"
         />
         <template v-else>
           <iframe

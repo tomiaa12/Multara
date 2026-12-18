@@ -2174,7 +2174,7 @@ mod tests {
             .unwrap();
         assert!(
             parent_run.is_none(),
-            "task run must stay a root run so dispatch_mentions still works"
+            "task run must stay a root run so assign_to can open a card"
         );
     }
 }

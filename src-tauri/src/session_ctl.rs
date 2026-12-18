@@ -56,6 +56,7 @@ pub fn dispatch(
             ),
         ));
     }
+    let target = text(args, "to");
     let text = text(args, "text")
         .ok_or_else(|| SessionCtlError::new("session.invalid_args", tr!("缺少 --text")))?;
     let outside = flag_bool(args, "outside");
@@ -66,6 +67,12 @@ pub fn dispatch(
             tr!("不能同时使用 --outside 和 --comment"),
         ));
     }
+    if target.is_some() && (outside || comment) {
+        return Err(SessionCtlError::new(
+            "session.invalid_args",
+            tr!("--to 不能和 --outside 或 --comment 一起用"),
+        ));
+    }
     let delivery = if comment {
         crate::ops::session::ReplyDelivery::Comment
     } else if outside {
@@ -74,6 +81,26 @@ pub fn dispatch(
         crate::ops::session::ReplyDelivery::Notify
     };
     let now = chrono::Utc::now().to_rfc3339();
+    if let Some(target) = target {
+        let sent = {
+            let state = app.state::<AppState>();
+            let db = state
+                .lock_db()
+                .map_err(|error| SessionCtlError::new("session.internal", error))?;
+            crate::ops::session::assign_to(&db, &ctx.run_id, &target, &text, &now)
+                .map_err(|error| SessionCtlError::new("session.failed", error))?
+        };
+        let _ = app.emit("session-messages-changed", sent.session_id.clone());
+        let _ = app.emit("inbox-changed", ());
+        executor::notify_run(app, &sent.run_id, &sent.session_id, &sent.agent_id, "queued");
+        executor::dispatch(app.clone());
+        return Ok(json!({
+            "ok": true,
+            "messageId": sent.message_id,
+            "runId": sent.run_id,
+            "agentId": sent.agent_id,
+        }));
+    }
     let result = {
         let state = app.state::<AppState>();
         let db = state
@@ -84,21 +111,6 @@ pub fn dispatch(
     };
     let _ = app.emit("session-messages-changed", result.session_id.clone());
     let _ = app.emit("inbox-changed", ());
-    if result.enqueued {
-        if let (Some(leader_run_id), Some(leader_agent_id)) = (
-            result.leader_run_id.as_deref(),
-            result.leader_agent_id.as_deref(),
-        ) {
-            executor::notify_run(
-                app,
-                leader_run_id,
-                &result.session_id,
-                leader_agent_id,
-                "queued",
-            );
-            executor::dispatch(app.clone());
-        }
-    }
     Ok(json!({
         "ok": true,
         "messageId": result.message_id,

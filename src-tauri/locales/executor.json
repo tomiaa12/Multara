@@ -545,6 +545,66 @@
     "ja": "--outside と --comment は同時に使えません",
     "ko": "--outside 와 --comment 는 함께 쓸 수 없습니다"
   },
+  "--to 不能和 --outside 或 --comment 一起用": {
+    "en": "Do not pass --to together with --outside or --comment",
+    "zh-TW": "--to 不能和 --outside 或 --comment 一起用",
+    "ja": "--to は --outside や --comment と同時に使えません",
+    "ko": "--to 는 --outside 나 --comment 와 함께 쓸 수 없습니다"
+  },
+  "这句是不回复的套话，没有发出去": {
+    "en": "That text only says there is nothing to add, so it was not sent",
+    "zh-TW": "這句是不回覆的套話，沒有發出去",
+    "ja": "これは返信しない定型文なので、送信しませんでした",
+    "ko": "답하지 않겠다는 상투적인 문장이라 보내지 않았습니다"
+  },
+  "规划时不能派活": {
+    "en": "Cannot open a card while planning",
+    "zh-TW": "規劃時不能派工",
+    "ja": "計画中はカードを送れません",
+    "ko": "계획 중에는 카드를 보낼 수 없습니다"
+  },
+  "工作流节点里不能派活": {
+    "en": "Cannot open a card from a workflow node",
+    "zh-TW": "工作流節點裡不能派工",
+    "ja": "ワークフローノードからはカードを送れません",
+    "ko": "워크플로 노드에서는 카드를 보낼 수 없습니다"
+  },
+  "不能把卡片发给自己": {
+    "en": "Cannot send a card to yourself",
+    "zh-TW": "不能把卡片發給自己",
+    "ja": "自分にカードは送れません",
+    "ko": "자기 자신에게 카드를 보낼 수 없습니다"
+  },
+  "不能跳过中间的人，直接叫更上面的人": {
+    "en": "Cannot skip the person on this card and wake someone further up",
+    "zh-TW": "不能跳過中間的人，直接叫更上面的人",
+    "ja": "間の人を飛ばして、さらに上の人を起こすことはできません",
+    "ko": "중간의 사람을 건너뛰고 더 위의 사람을 부를 수 없습니다"
+  },
+  "找不到智能体：{name}": {
+    "en": "No agent found: {name}",
+    "zh-TW": "找不到智慧體：{name}",
+    "ja": "エージェントが見つかりません：{name}",
+    "ko": "에이전트를 찾을 수 없습니다: {name}"
+  },
+  "有多个叫这个名字的智能体，改用 id：{name}": {
+    "en": "More than one agent is named {name}; use the id",
+    "zh-TW": "有多個叫這個名字的智慧體，改用 id：{name}",
+    "ja": "{name} というエージェントが複数います。id を使ってください",
+    "ko": "{name}이라는 에이전트가 여러 명입니다. id를 쓰세요"
+  },
+  "这是同一张卡片里的下一条消息。对方发给你：\n\n{instruction}\n\n要对方继续，用 `multara session reply --to <对方id> --text \"…\"`。不发送就不会再叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。要给用户的话，调用 `multara session reply --outside --text \"...\"`。": {
+    "en": "This is the next message on the same card. They sent you:\n\n{instruction}\n\nTo have them continue, run `multara session reply --to <their id> --text \"…\"`. Without that send they are not woken. To leave one note without waking them, use `multara session reply --comment --text \"…\"`. For the user, run `multara session reply --outside --text \"...\"`.",
+    "zh-TW": "這是同一張卡片裡的下一條訊息。對方發給你：\n\n{instruction}\n\n要對方繼續，用 `multara session reply --to <對方id> --text \"…\"`。不發送就不會再叫起對方。只在卡片裡留一句、不叫對方，用 `multara session reply --comment --text \"…\"`。要給使用者的話，呼叫 `multara session reply --outside --text \"...\"`。",
+    "ja": "これは同じカードの次のメッセージです。相手からの依頼：\n\n{instruction}\n\n相手に続けてほしいときは `multara session reply --to <相手id> --text \"…\"` を使います。送らなければ相手は起きません。起こさずに一言残すだけなら `multara session reply --comment --text \"…\"` を使います。ユーザーへの言葉は `multara session reply --outside --text \"...\"` を呼びます。",
+    "ko": "같은 카드의 다음 메시지입니다. 상대가 보낸 내용:\n\n{instruction}\n\n상대가 계속해야 하면 `multara session reply --to <상대 id> --text \"…\"`를 쓰세요. 보내지 않으면 상대는 깨지 않습니다. 깨우지 않고 한 줄만 남기려면 `multara session reply --comment --text \"…\"`를 쓰세요. 사용자에게 할 말은 `multara session reply --outside --text \"...\"`를 호출하세요."
+  },
+  "这张卡片是你和对方的一段对话。要对方继续，用 `multara session reply --to <对方id> --text \"…\"`。不发送就不会叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、还在看，都不要发。": {
+    "en": "This card is a conversation between you and the other party. To have them continue, run `multara session reply --to <their id> --text \"…\"`. Without that send they are not woken. To leave one note without waking them, use `multara session reply --comment --text \"…\"`. Do not send either while you are still looking, running a command, or reading.",
+    "zh-TW": "這張卡片是你和對方的一段對話。要對方繼續，用 `multara session reply --to <對方id> --text \"…\"`。不發送就不會叫起對方。只在卡片裡留一句、不叫對方，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、還在看，都不要發。",
+    "ja": "このカードは相手との会話です。続けてほしいときは `multara session reply --to <相手id> --text \"…\"` を使います。送らなければ相手は起きません。起こさずに一言残すだけなら `multara session reply --comment --text \"…\"` を使います。調べている途中、コマンド実行中、読んでいる最中は送らないでください。",
+    "ko": "이 카드는 상대와의 대화입니다. 상대가 계속해야 하면 `multara session reply --to <상대 id> --text \"…\"`를 쓰세요. 보내지 않으면 상대는 깨지 않습니다. 깨우지 않고 한 줄만 남기려면 `multara session reply --comment --text \"…\"`를 쓰세요. 조회 중, 명령 실행 중, 읽는 중에는 보내지 마세요."
+  },
   "你 @ 的成员发来一条中间进展（他还在运行，完成后还会再回你）：\n\n{text}\n\n默认不要回复：正文留空，一个字都不要写。不要写 @对方，也不要写「无补充」「本轮不回复」。这里出现 @ 会再发一条消息给他，把他重新触发起来。\n\n只有要他改做法或补信息时才写正文，界面会替你 @ 他。只在卡片里留一句、不触发对方，用「评论：」开头，正文里不要写 @。要给用户的总结，调用 `multara session reply --outside --text \"...\"`，自己的正文留空。不要自己接手他的部分，也不要因为这条进展重新派活。": {
     "en": "Someone you @mentioned sent a progress update (they are still running and will reply again when finished):\n\n{text}\n\nStay silent by default: leave the text empty and write nothing. Do not write @name, and do not write \"nothing to add\" or \"no reply this turn\". An @ here sends them another message and wakes them again.\n\nWrite text only when they should change approach or add something; the UI will @ them for you. To leave one note on the card without waking them, start with「评论：」 and do not write @ in it. For a summary to the user, run `multara session reply --outside --text \"...\"` and leave your own text empty. Do not take over their part, and do not assign the work again because of this update.",
     "zh-TW": "你 @ 的成員發來一條中間進展（他還在執行，完成後還會再回你）：\n\n{text}\n\n預設不要回覆：正文留空，一個字都不要寫。不要寫 @對方，也不要寫「無補充」「本輪不回覆」。這裡出現 @ 會再發一條訊息給他，把他重新觸發起來。\n\n只有要他改做法或補資訊時才寫正文，介面會替你 @ 他。只在卡片裡留一句、不觸發對方，用「評論：」開頭，正文裡不要寫 @。要給使用者的總結，呼叫 `multara session reply --outside --text \"...\"`，自己的正文留空。不要自己接手他的部分，也不要因為這條進展重新派活。",

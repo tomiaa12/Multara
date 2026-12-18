@@ -655,6 +655,7 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
                 "session.reply",
                 &serde_json::json!({
                     "text": text,
+                    "to": parsed.flag(&["to"]),
                     "outside": parsed.flags.contains_key("outside"),
                     "comment": parsed.flags.contains_key("comment"),
                 }),

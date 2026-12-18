@@ -36,7 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   open: [payload: { group: ScmGroupId; path: string; status?: string }];
   openFile: [path: string];
-  stage: [payload: { paths: string[]; staged: boolean; all?: boolean }];
+  stage: [payload: { paths: string[]; staged: boolean; all?: boolean; deletionsFirst?: boolean }];
   discard: [files: Array<{ path: string; worktreeStatus: string }>];
   attach: [file: { workspaceId: string; path: string; isDirectory?: boolean }];
 }>();
@@ -345,7 +345,7 @@ function onRowMenu(group: ScmGroupId, row: Row, event: MouseEvent) {
           size="icon"
           :tip="scmBusyTitle(busy, `stage:${workspaceId}`, group.id === 'merge' ? t('scm.resource.stageAllMerge') : t('scm.resource.stageAll'))"
           :disabled="Boolean(busy)"
-          @click.stop="emit('stage', { paths: group.files.map((file) => file.path), staged: true })"
+          @click.stop="emit('stage', { paths: group.files.map((file) => file.path), staged: true, deletionsFirst: group.id === 'merge' })"
         >
           <Codicon name="add" :size="12" />
         </UiButton>

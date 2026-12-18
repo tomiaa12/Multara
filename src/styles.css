@@ -7381,6 +7381,30 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
 .monaco-host.is-editor-pending {
   visibility: hidden !important;
 }
+.git-diff-editor {
+  position: relative;
+}
+.git-diff-editor-surface {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.diff-hunk-gutter {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+.diff-hunk-gutter-item {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+}
+.diff-hunk-gutter-item .dirty-diff-peek-action:disabled {
+  opacity: 0.45;
+}
 /* Diff 颜色：挂在 host 上继承，并用 !important 压过 monaco 内联变量为空的情况 */
 .git-diff-editor,
 .git-diff-editor .monaco-editor,
