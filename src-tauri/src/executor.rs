@@ -624,6 +624,9 @@ fn drive_output(
     let mut error = String::new();
     let mut seq = 0;
     for line in crate::process::BoundedLines(BufReader::new(stream)) {
+        if line.contains(crate::protocol::PHASE_EVENT_TYPE) && is_phase_marker(&line) {
+            continue;
+        }
         for event in normalize_runtime_line(provider, &line, false) {
             match event.event_type {
                 "text" => {
@@ -1555,6 +1558,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             return;
         }
         emit(&app, &run, "running", None, None, None);
+        emit_phase(&app, &run, "preparing");
         let (program, args, _) = match execution_for(&app, &run, &run.assignment) {
             Ok(execution) => execution,
             Err(error) => {
@@ -1930,6 +1934,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
         } else {
             None
         };
+        emit_phase(&app, &run, "spawning");
         let mut child = match {
             let mut command = crate::process::command(program);
             let codex_server = warm_overlay.is_some() && launch_provider == "codex";
@@ -2938,6 +2943,7 @@ fn drive_codex_warm(
         return;
     };
     let mut server = crate::codex_session::Server::attach(stdout, stdin);
+    emit_phase(&app, &run, "connecting");
     if let Err(error) = server.handshake() {
         finish(&app, &run, "failed", "", Some(error));
         // 先杀进程组：MCP 子进程收到 stdin EOF 不会退出，stdout 一直不关，先 shutdown 会卡死在 join
@@ -3065,6 +3071,7 @@ fn run_codex_turn(
     let outcome = match prepared {
         Ok(()) => {
             let deadline = timeout.map(|limit| Instant::now() + limit);
+            crate::protocol::send_phase(&event_tx, "awaiting");
             server.turn(prompt, &event_tx, deadline, || is_stopped(app, &run.id))
         }
         Err(error) => crate::codex_session::TurnEnd::Failed(error),
@@ -3321,6 +3328,7 @@ fn run_cursor_turn(
     let outcome = match prepared {
         Ok(()) => {
             let deadline = timeout.map(|limit| Instant::now() + limit);
+            crate::protocol::send_phase(&event_tx, "awaiting");
             session.turn(prompt, Some(&gate), &event_tx, deadline, || {
                 is_stopped(app, &run.id)
             })
@@ -3477,6 +3485,10 @@ fn run_warm_turn(
             .map_err(|error| tr!("发送任务到运行时失败：{error}", error = error))?;
         Ok(())
     }));
+    // 续接轮进程早已就绪，提示词一写进去就是在等模型。首轮等 Claude 的 system/init 再切。
+    if follow_up {
+        emit_phase(app, run, "awaiting");
+    }
     let timeout = run_timeout(app);
     let started = Instant::now();
     let mut timed_out = false;
@@ -3765,6 +3777,7 @@ fn read_stream<R: Read + Send + 'static>(
         let mut tool_flushed: HashMap<String, Instant> = HashMap::new();
         // 工具把上一句过程说明打断之后，下一句正文是新的回复，要换掉前面的过程文字。
         let mut text_after_tools = false;
+        let mut awaiting_sent = false;
         'lines: for line in crate::process::BoundedLines(BufReader::new(stream)) {
             // 每行都查一次数据库会和写事件抢全局锁；停止信号半秒内到达即可。
             if last_stop_check.elapsed() >= STOP_CHECK_INTERVAL {
@@ -3782,6 +3795,27 @@ fn read_stream<R: Read + Send + 'static>(
                 if value.get("type").and_then(Value::as_str) == Some("acp_modes") {
                     persist_acp_modes(&app, value);
                     continue;
+                }
+                if value.get("type").and_then(Value::as_str)
+                    == Some(crate::protocol::PHASE_EVENT_TYPE)
+                {
+                    if let Some(phase) = value
+                        .get("phase")
+                        .and_then(Value::as_str)
+                        .and_then(phase_key)
+                    {
+                        awaiting_sent |= phase == "awaiting";
+                        emit_phase_ids(&app, &run_id, &session_id, &agent_id, phase);
+                    }
+                    continue;
+                }
+                // Claude 的 system/init 到了说明 MCP 已经加载完，接下来就是等模型。
+                if !awaiting_sent
+                    && value.get("type").and_then(Value::as_str) == Some("system")
+                    && value.get("subtype").and_then(Value::as_str) == Some("init")
+                {
+                    awaiting_sent = true;
+                    emit_phase_ids(&app, &run_id, &session_id, &agent_id, "awaiting");
                 }
                 if let Some(id) = conversation::id_from_value(value)
                     .filter(|id| last_conversation_id.as_ref() != Some(id))
@@ -4976,7 +5010,45 @@ fn run_event(run_id: &str, session_id: &str, agent_id: &str, status: &'static st
         snapshot_absent: None,
         affected_file: None,
         workspace_id: None,
+        phase: None,
     }
+}
+
+fn is_phase_marker(line: &str) -> bool {
+    serde_json::from_str::<Value>(line).ok().is_some_and(|value| {
+        value.get("type").and_then(Value::as_str) == Some(crate::protocol::PHASE_EVENT_TYPE)
+    })
+}
+
+/// 只认这几个阶段，流里来的字符串映射成静态 key。
+fn phase_key(phase: &str) -> Option<&'static str> {
+    Some(match phase {
+        "preparing" => "preparing",
+        "spawning" => "spawning",
+        "connecting" => "connecting",
+        "resuming" => "resuming",
+        "creating" => "creating",
+        "awaiting" => "awaiting",
+        _ => return None,
+    })
+}
+
+/// 还没有输出时告诉前端走到哪一步了。只改状态行，不建消息。
+fn emit_phase(app: &AppHandle, run: &QueuedRun, phase: &'static str) {
+    emit_phase_ids(app, &run.id, &run.session_id, &run.agent_id, phase);
+}
+
+fn emit_phase_ids(
+    app: &AppHandle,
+    run_id: &str,
+    session_id: &str,
+    agent_id: &str,
+    phase: &'static str,
+) {
+    let mut outgoing = run_event(run_id, session_id, agent_id, "running");
+    outgoing.event_kind = Some("phase");
+    outgoing.phase = Some(phase);
+    let _ = app.emit("run-event", outgoing);
 }
 
 fn user_message_id_for_run(app: &AppHandle, run_id: &str, turn_id: Option<&str>) -> Option<String> {
@@ -7263,6 +7335,17 @@ mod tests {
         MAX_CONSECUTIVE_TOOL_ERRORS,
     };
     use serde_json::{json, Value};
+
+    #[test]
+    fn phase_markers_are_whitelisted_and_kept_out_of_the_answer() {
+        assert_eq!(super::phase_key("awaiting"), Some("awaiting"));
+        assert_eq!(super::phase_key("resuming"), Some("resuming"));
+        assert_eq!(super::phase_key("bogus"), None);
+        assert!(super::is_phase_marker(
+            r#"{"type":"multara_phase","phase":"connecting"}"#
+        ));
+        assert!(!super::is_phase_marker(r#"{"type":"text","text":"multara_phase"}"#));
+    }
 
     #[test]
     fn ping_timeout_notice_is_removed_from_a_finished_answer() {

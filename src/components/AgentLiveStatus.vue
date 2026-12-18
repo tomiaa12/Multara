@@ -102,6 +102,7 @@ const liveLabel = computed(() => {
     idleSeconds,
     retrying: retryItem ? latestRetrySignal([retryItem]) : null,
     stageOnly: props.stageOnly,
+    phase: state?.phase,
   })[0]?.label ?? "";
 });
 

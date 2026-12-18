@@ -619,6 +619,9 @@ pub struct RunEvent {
     pub affected_file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace_id: Option<String>,
+    /// 还没有输出前的运行阶段：preparing / spawning / connecting / resuming / creating / awaiting。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase: Option<&'static str>,
 }
 
 #[derive(Clone, Serialize)]

@@ -137,6 +137,7 @@ impl Server {
             }
             return Ok(());
         }
+        crate::protocol::send_phase(events, "creating");
         let params = self.resolved_thread_params(cwd, model, mode);
         let created = self.request("thread/start", params, HANDSHAKE_TIMEOUT)?;
         let thread_id = thread_id_from(&created).ok_or_else(|| "Codex 没有返回会话".to_string())?;

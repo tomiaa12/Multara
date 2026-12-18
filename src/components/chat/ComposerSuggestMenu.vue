@@ -26,6 +26,7 @@ import type { ComposerSuggestCategoryId } from "./composer-entities";
 import type { ChannelType } from "../../domain/types";
 import ChannelMark from "../channels/ChannelMark.vue";
 import {
+  cascadeShowsAll,
   matchesCascadeQuery,
   navigateCascade,
   nextCascadeVisibleCount,
@@ -151,10 +152,14 @@ const filteredGroups = computed(() => {
     ),
   }));
 });
+function visibleLimit(groupId: string, total: number) {
+  if (cascadeShowsAll(activeCategory.value?.id, groupId)) return total;
+  return visibleCounts[`${activeCategory.value?.id}:${groupId}`] ?? PAGE_SIZE;
+}
 const visibleGroups = computed(() =>
   filteredGroups.value.map((group) => ({
     ...group,
-    items: group.items.slice(0, visibleCounts[`${activeCategory.value?.id}:${group.id}`] ?? PAGE_SIZE),
+    items: group.items.slice(0, visibleLimit(group.id, group.items.length)),
   })),
 );
 const navigationEntries = computed((): Array<{ item?: ComposerSuggestItem; more?: ComposerSuggestGroup; drill?: string }> => {

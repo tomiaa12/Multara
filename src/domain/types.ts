@@ -552,9 +552,14 @@ export interface RunEvent {
   snapshotAbsent?: boolean | null;
   affectedFile?: string | null;
   workspaceId?: string | null;
+  /** 还没有输出前，运行走到了哪一步。eventKind 为 "phase" 的事件只带这个。 */
+  phase?: RunPhase | null;
   /** 前端收到该事件的时间，不来自后端。用来判断运行时是否长时间没有输出。 */
   lastEventAtMs?: number;
 }
+
+/** 运行在出第一条输出前的阶段，和后端 executor 的 phase_key 一一对应。 */
+export type RunPhase = "preparing" | "spawning" | "connecting" | "resuming" | "creating" | "awaiting";
 
 export interface GlobalResource {
   id: string;

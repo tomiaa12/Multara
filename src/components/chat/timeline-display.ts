@@ -1,4 +1,4 @@
-import type { RunStatus, TimelineItem } from "../../domain/types";
+import type { RunPhase, RunStatus, TimelineItem } from "../../domain/types";
 import { resolveLocale, translate, type MessageKey } from "../../i18n";
 
 export type ToolKind =
@@ -533,6 +533,8 @@ export interface LiveWorkOptions {
   retrying?: RetrySignal | null;
   /** 只保留阶段文案，不拼命令、文件名等具体内容。 */
   stageOnly?: boolean;
+  /** 后端报的启动阶段；只在还没有任何输出时决定文案。 */
+  phase?: RunPhase | null;
 }
 
 export function isRetryItem(item: TimelineItem | null | undefined): boolean {
@@ -578,7 +580,7 @@ function liveStageKeyForKind(kind: ToolKind): MessageKey {
 function liveStageKey(
   items: TimelineItem[],
   status?: "queued" | "running" | "sending" | null,
-  options?: { idleSeconds?: number; retrying?: boolean },
+  options?: { idleSeconds?: number; retrying?: boolean; phase?: RunPhase | null },
 ): MessageKey {
   // status=queued 表示运行时或智能体的全局名额已满；名额还在的 queued 应由调用方收成 sending
   if (status === "queued") return "chat.queued";
@@ -592,6 +594,10 @@ function liveStageKey(
   }
   const idle = options?.idleSeconds;
   if (idle != null && idle >= STALLED_AFTER_SECONDS) return "chat.noResponse";
+  const phase = options?.phase;
+  // 明确的阶段一直显示到出输出；只有「启动运行时」分不清无握手的 CLI 起没起来，沿用 15 秒规则。
+  if (phase && phase !== "spawning") return `chat.phase.${phase}`;
+  if (phase === "spawning" && (idle == null || idle < WAITING_AFTER_SECONDS)) return "chat.phase.spawning";
   // 有过事件但只剩 error/tool_result，或者已经等了一段时间：不再是「刚启动」，如实显示等待。
   if ((idle != null && idle >= WAITING_AFTER_SECONDS) || items.length > 0) return "chat.waiting";
   // 尚无 timeline：CLI / 会话还在拉起（对齐 Multica starting_up），不要直接「思考中」
@@ -746,7 +752,10 @@ export function liveWorkParts(
       : translate("chat.retryPending", options?.language);
     return [{ label: `${prefix}${detail}`, elapsed }];
   }
-  const stage = liveStageKey(items, options?.status, { idleSeconds: options?.idleSeconds });
+  const stage = liveStageKey(items, options?.status, {
+    idleSeconds: options?.idleSeconds,
+    phase: options?.phase,
+  });
   // 还有没返回的修改时优先列出，不因后面跟上读取或正文就把它们藏掉。
   const pendingEdits = pendingEditNames(items);
   if (pendingEdits.length && !options?.stageOnly) {

@@ -25,7 +25,6 @@ export function filterMentions(
   if (kind === "@") {
     return agents
       .filter((agent) => !text || agent.name.toLowerCase().includes(text))
-      .slice(0, 8)
       .map((agent) => ({
         id: agent.id,
         kind: "agent" as const,

@@ -70,6 +70,13 @@ export function nextCascadeVisibleCount(current: number | undefined, total: numb
   return Math.min((current ?? pageSize) + pageSize, total);
 }
 
+/** 正文 @ 的人一次列全。文件、任务、群仍按页展开。 */
+export function cascadeShowsAll(categoryId: string | undefined, groupId: string): boolean {
+  if (categoryId === "agent" && (groupId === "agents" || groupId === "squads")) return true;
+  if (categoryId === "integration" && !groupId.endsWith(":groups")) return true;
+  return false;
+}
+
 /** 目标超出可视区时，返回能把它露出来的 scrollTop。已经完全在里面则不变。 */
 export function scrollTopToReveal(
   scrollTop: number,

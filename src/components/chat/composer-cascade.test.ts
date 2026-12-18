@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  cascadeShowsAll,
   matchesCascadeQuery,
   navigateCascade,
   nextCascadeVisibleCount,
@@ -57,5 +58,15 @@ describe("composer cascade", () => {
   it("loads one bounded page at a time", () => {
     expect(nextCascadeVisibleCount(undefined, 13, 5)).toBe(10);
     expect(nextCascadeVisibleCount(10, 13, 5)).toBe(13);
+  });
+
+  it("lists every fetched person in the body @ menu", () => {
+    expect(cascadeShowsAll("agent", "agents")).toBe(true);
+    expect(cascadeShowsAll("agent", "squads")).toBe(true);
+    expect(cascadeShowsAll("integration", "bot")).toBe(true);
+    expect(cascadeShowsAll("integration", "bot:people")).toBe(true);
+    expect(cascadeShowsAll("integration", "bot:groups")).toBe(false);
+    expect(cascadeShowsAll("file", "workspace")).toBe(false);
+    expect(cascadeShowsAll("task", "tasks")).toBe(false);
   });
 });

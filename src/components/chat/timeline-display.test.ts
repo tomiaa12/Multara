@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from "vitest";
-import type { TimelineItem } from "../../domain/types";
+import type { RunPhase, TimelineItem } from "../../domain/types";
 import { subAgentFailureLine, subAgentStatus, subAgentSummary, subAgentTallyLabel } from "./subagent-display";
 import {
   editDiff,
@@ -59,6 +59,34 @@ describe("toolCallLabel", () => {
 });
 
 describe("liveWorkLabel", () => {
+  test("shows the backend phase until the first output arrives", () => {
+    const zh = (phase: RunPhase, idleSeconds = 2) =>
+      liveWorkLabel([], 2, { status: "running", language: "zh-CN", idleSeconds, phase });
+    expect(zh("preparing")).toBe("准备上下文 · 2 秒");
+    expect(zh("spawning")).toBe("启动运行时 · 2 秒");
+    expect(zh("connecting")).toBe("连接运行时 · 2 秒");
+    expect(zh("resuming")).toBe("恢复会话 · 2 秒");
+    expect(zh("creating")).toBe("新建会话 · 2 秒");
+    expect(zh("awaiting")).toBe("等待模型响应 · 2 秒");
+    expect(liveWorkLabel([], 2, { status: "running", language: "en", phase: "awaiting" })).toBe("Waiting for model · 2s");
+    // 无握手的 CLI 分不清起没起来：启动运行时沿用 15 秒规则
+    expect(zh("spawning", 20)).toBe("等待响应 · 2 秒");
+    // 明确的阶段 15 秒后不变，180 秒才算无响应
+    expect(zh("connecting", 20)).toBe("连接运行时 · 2 秒");
+    expect(zh("awaiting", 120)).toBe("等待模型响应 · 2 秒");
+    expect(zh("awaiting", 200)).toBe("长时间无响应 · 2 秒");
+    // 有了输出就不再看阶段
+    expect(liveWorkLabel([item("thinking")], 2, { status: "running", language: "zh-CN", phase: "awaiting" })).toBe("思考中… · 2 秒");
+    expect(liveWorkLabel([item("text")], 2, { status: "running", language: "zh-CN", phase: "creating" })).toBe("输入中 · 2 秒");
+    // 排队、重试优先
+    expect(liveWorkLabel([], 2, { status: "queued", language: "zh-CN", phase: "preparing" })).toBe("排队中 · 2 秒");
+    expect(liveWorkLabel(
+      [item("error", null, { kind: "retry", attempt: 2, maxRetries: 10 })],
+      2,
+      { status: "running", language: "zh-CN", phase: "awaiting" },
+    )).toBe("请求超时，正在重试（2/10） · 2 秒");
+  });
+
   test("stays on the latest open action and keeps the elapsed clock visible", () => {
     expect(liveWorkLabel([], 3, { status: "sending", language: "zh-CN" })).toBe("启动中 · 3 秒");
     expect(liveWorkLabel([], 3, { status: "running", language: "zh-CN" })).toBe("启动中 · 3 秒");

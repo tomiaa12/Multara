@@ -461,9 +461,20 @@ export const useAppStore = defineStore("app", () => {
       if (payload.affectedFile) {
         useDiffStore().notifyDiskChanged();
       }
-      dispatchAgentPreview(payload);
       const previous = runStates.value[payload.runId];
       const terminal = ["completed", "failed", "stopped"];
+      // 阶段事件只推进状态行：不建助手消息，不触发刷新，也不冲掉已有的 timelineItem。
+      if (payload.eventKind === "phase") {
+        if (previous && terminal.includes(previous.status)) return;
+        runStates.value[payload.runId] = {
+          ...(previous ?? payload),
+          status: payload.status,
+          phase: payload.phase ?? previous?.phase ?? null,
+          lastEventAtMs: Date.now(),
+        };
+        return;
+      }
+      dispatchAgentPreview(payload);
       if (
         previous &&
         terminal.includes(previous.status) &&
@@ -472,7 +483,11 @@ export const useAppStore = defineStore("app", () => {
       ) {
         return;
       }
-      runStates.value[payload.runId] = { ...payload, lastEventAtMs: Date.now() };
+      runStates.value[payload.runId] = {
+        ...payload,
+        phase: payload.phase ?? previous?.phase ?? null,
+        lastEventAtMs: Date.now(),
+      };
       // 停止/失败后保持排队，不自动发下一条；只有正常推进时才尝试 drain。
       if (
         pendingRunSessions.value.delete(payload.sessionId)

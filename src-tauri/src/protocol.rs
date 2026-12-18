@@ -157,6 +157,7 @@ fn drive_acp<W: Write, E: Write>(
     mcp_servers: &[Value],
     resume_session: Option<&str>,
 ) {
+    emit_phase(events, "connecting");
     if call(
         lines,
         stdin,
@@ -178,6 +179,7 @@ fn drive_acp<W: Write, E: Write>(
     let resume_session = resume_session.map(str::trim).filter(|id| !id.is_empty());
     let created = if let Some(session_id) = resume_session {
         // 续上的应答常常不带 sessionId，请求里的 id 就是这次会话。
+        emit_phase(events, "resuming");
         call(
             lines,
             stdin,
@@ -193,6 +195,7 @@ fn drive_acp<W: Write, E: Write>(
         None
     };
     let Some(created) = created.or_else(|| {
+        emit_phase(events, "creating");
         call(
             lines,
             stdin,
@@ -265,6 +268,7 @@ fn drive_acp<W: Write, E: Write>(
     {
         return;
     }
+    emit_phase(events, "awaiting");
     for line in lines.iter() {
         let Ok(value) = serde_json::from_str::<Value>(line.trim()) else {
             continue;
@@ -424,6 +428,18 @@ fn emit_dsh<E: Write>(value: &Value, events: &mut E) {
         ),
         _ => {}
     }
+}
+
+/// 运行阶段标记。executor 的 read_stream 拦下这一行转成 phase 事件，不进解析器。
+pub(crate) fn emit_phase<E: Write>(events: &mut E, phase: &str) {
+    emit(events, json!({"type": PHASE_EVENT_TYPE, "phase": phase}));
+}
+
+pub(crate) const PHASE_EVENT_TYPE: &str = "multara_phase";
+
+/// 同上，写进事件通道。和协议事件走同一条通道，前端看到的先后顺序不会乱。
+pub(crate) fn send_phase(events: &Sender<Vec<u8>>, phase: &str) {
+    emit_phase(&mut EventWriter(events), phase);
 }
 
 fn emit<E: Write>(events: &mut E, value: Value) {
@@ -1192,6 +1208,7 @@ impl AcpSession {
             }
             return Ok(());
         }
+        emit_phase(&mut EventWriter(events), "connecting");
         let initialized = self.request(
             "initialize",
             json!({
@@ -1228,6 +1245,7 @@ impl AcpSession {
         let mut handshake_error = None;
         let created = resume_id
             .and_then(|session_id| {
+                emit_phase(&mut EventWriter(events), "resuming");
                 match self.request(
                     "session/load",
                     json!({ "cwd": cwd, "mcpServers": mcp_servers, "sessionId": session_id }),
@@ -1245,6 +1263,7 @@ impl AcpSession {
                 }
             })
             .or_else(|| {
+                emit_phase(&mut EventWriter(events), "creating");
                 match self.request(
                     "session/new",
                     json!({ "cwd": cwd, "mcpServers": mcp_servers }),
@@ -1689,6 +1708,32 @@ mod tests {
         assert!(events.contains("新的回答"));
         assert!(!events.contains("上次的回答"));
         assert!(!events.contains("上次在想"));
+        assert_eq!(phases(&events), ["connecting", "resuming", "awaiting"]);
+    }
+
+    fn phases(events: &str) -> Vec<String> {
+        events
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .filter(|value| value["type"] == super::PHASE_EVENT_TYPE)
+            .filter_map(|value| value["phase"].as_str().map(str::to_string))
+            .collect()
+    }
+
+    #[test]
+    fn cold_acp_reports_phases_in_order() {
+        let events = run_acp(&[
+            r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}"#,
+            r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#,
+        ]);
+        assert_eq!(phases(&events), ["connecting", "creating", "awaiting"]);
+    }
+
+    #[test]
+    fn failed_handshake_stops_at_connecting() {
+        let events = run_acp(&[r#"{"jsonrpc":"2.0","id":1,"error":{"message":"unsupported"}}"#]);
+        assert_eq!(phases(&events), ["connecting"]);
     }
 
     #[test]
@@ -1772,6 +1817,8 @@ mod tests {
         assert!(events.contains(r#""session_id":"sess-keep""#));
         assert!(!events.contains("上次的回答"));
         assert!(!events.contains("src/old.ts"));
+        // 握手阶段由 open 发；awaiting 由 executor 在 turn 前发，不在这里
+        assert_eq!(phases(&events), ["connecting", "resuming"]);
     }
 
     #[test]
