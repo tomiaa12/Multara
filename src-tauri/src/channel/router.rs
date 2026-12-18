@@ -103,7 +103,7 @@ fn handle_message(app: &AppHandle, installation: &Installation, mut message: Inb
                         app,
                         installation,
                         &message,
-                        &tr!("你还没有绑定到 Multara。请在 Multara 的「集成」里查看配对码，然后直接发送这串数字。"),
+                        &tr!("你还未配对。请发送配对码完成授权。"),
                     );
                 }
                 return;
