@@ -812,22 +812,28 @@ window.addEventListener("message", ({source,data})=>{
     pending=null;
     return;
   }
-  if(S.data || data.type!=="run") return;
+  if(data.type!=="run") return;
+  const first=!S.data;
   labels=data.labels;
   document.documentElement.lang=data.locale;
-  const walker=document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  while(walker.nextNode()){
-    const node=walker.currentNode;
-    if(labels[node.data.trim()]) node.data=node.data.replace(node.data.trim(),tr(node.data.trim()));
-  }
-  for(const [id,label] of Object.entries({undo:"Undo",redo:"Redo","map-zoom-in":"Zoom in","map-zoom-out":"Zoom out"})){
-    $("#"+id).title=tr(label); $("#"+id).setAttribute("aria-label",tr(label));
+  if(first){
+    const walker=document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while(walker.nextNode()){
+      const node=walker.currentNode;
+      if(labels[node.data.trim()]) node.data=node.data.replace(node.data.trim(),tr(node.data.trim()));
+    }
+    for(const [id,label] of Object.entries({undo:"Undo",redo:"Redo","map-zoom-in":"Zoom in","map-zoom-out":"Zoom out"})){
+      $("#"+id).title=tr(label); $("#"+id).setAttribute("aria-label",tr(label));
+    }
   }
   S.data=data.run;
   $("#app-name").textContent=tr("App map")+" · "+appName();
   $("#run-name").textContent=S.data.run;
-  for(const id of ["back","details"]) $("#"+id).onclick=()=>parent.postMessage({type:id},"*");
-  wire();render();$("#loading").hidden=true;
+  if(first){
+    for(const id of ["back","details"]) $("#"+id).onclick=()=>parent.postMessage({type:id},"*");
+    wire();
+  }
+  render();$("#loading").hidden=true;
   parent.postMessage({type:"rendered",screens:document.querySelectorAll(".map-node").length,
     issues:document.querySelectorAll(".map-node .bad").length},"*");
 });

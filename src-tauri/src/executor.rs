@@ -2213,6 +2213,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             run.model.clone(),
             run.runtime_id.clone(),
         )));
+        let transport_cut = (launch_provider == "cursor").then(|| Arc::new(AtomicBool::new(false)));
         let stdout_reader = stdout.map(|stream| {
             read_stream(
                 app.clone(),
@@ -2229,6 +2230,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 usage.clone(),
                 stdin_slot.clone(),
                 None,
+                transport_cut.clone(),
             )
         });
         let stderr_reader = stderr.map(|stream| {
@@ -2346,7 +2348,17 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 Some(tr!("当前智能体不支持规划模式")),
             );
         } else if status.success() {
-            finish(&app, &run, "completed", &text, None);
+            if cursor_transport_failed(transport_cut.as_deref(), &text) {
+                finish(
+                    &app,
+                    &run,
+                    "failed",
+                    &text,
+                    Some(tr!("和 Cursor 的连接中断了")),
+                );
+            } else {
+                finish(&app, &run, "completed", &text, None);
+            }
         } else {
             let detail = stderr_text.trim();
             let error = if detail.is_empty() {
@@ -3052,6 +3064,7 @@ fn run_codex_turn(
         usage,
         Arc::new(Mutex::new(None)),
         None,
+        None,
     );
     let stderr_reader = read_error_stream(
         app.clone(),
@@ -3251,6 +3264,7 @@ fn run_cursor_turn(
         run.model.clone(),
         run.runtime_id.clone(),
     )));
+    let transport_cut = Arc::new(AtomicBool::new(false));
     let (event_tx, event_rx) = mpsc::channel();
     let stdout_reader = read_stream(
         app.clone(),
@@ -3271,6 +3285,7 @@ fn run_cursor_turn(
         usage,
         Arc::new(Mutex::new(None)),
         None,
+        Some(transport_cut.clone()),
     );
     let stderr_reader = read_error_stream(
         app.clone(),
@@ -3358,8 +3373,25 @@ fn run_cursor_turn(
             if process_alive.load(Ordering::SeqCst)
                 && !warm_pool_state().shutdown.load(Ordering::SeqCst) =>
         {
-            finish(app, run, "completed", &text, None);
-            WarmTurnEnd::Park
+            // Cursor 把 HTTP/2 断开写成助手正文，session/prompt 仍回 end_turn。
+            // 进程里的连接已经死了，不能再停在池里给下一句用。
+            if transport_cut.load(Ordering::SeqCst) {
+                if text.trim().is_empty() {
+                    finish(
+                        app,
+                        run,
+                        "failed",
+                        &text,
+                        Some(tr!("和 Cursor 的连接中断了")),
+                    );
+                } else {
+                    finish(app, run, "completed", &text, None);
+                }
+                WarmTurnEnd::Release
+            } else {
+                finish(app, run, "completed", &text, None);
+                WarmTurnEnd::Park
+            }
         }
         crate::protocol::AcpTurnEnd::Stopped => {
             finish(app, run, "stopped", &text, None);
@@ -3461,6 +3493,7 @@ fn run_warm_turn(
         usage,
         stdin_slot.clone(),
         Some(done_tx),
+        None,
     );
     let stderr_reader = read_error_stream(
         app.clone(),
@@ -3730,6 +3763,7 @@ fn read_stream<R: Read + Send + 'static>(
     usage: Arc<Mutex<UsageAccumulator>>,
     stdin_slot: StdinSlot,
     warm_done: Option<mpsc::Sender<bool>>,
+    transport_cut: Option<Arc<AtomicBool>>,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut previous: Option<TimelineItem> = None;
@@ -3854,25 +3888,27 @@ fn read_stream<R: Read + Send + 'static>(
                 if is_garbage_tool_use(&event) {
                     continue;
                 }
-                // Cursor 在回合结束后把 HTTP/2 心跳超时写成助手正文。回答已经出来了，这段不进回复。
+                // Cursor 把 HTTP/2 断开写成助手正文。这段不进回复；连接已经死了，这一轮不能再当成功热进程留下。
                 if event.event_type == "text" {
                     let notice = event
                         .content
                         .as_deref()
-                        .map(scrub_ping_timeout_text)
-                        .unwrap_or(PingTimeoutText::Keep);
+                        .map(scrub_cursor_transport_text)
+                        .unwrap_or(CursorTransportText::Keep);
                     match notice {
-                        PingTimeoutText::Drop => {
-                            let has_answer = output
-                                .lock()
-                                .map(|full| !full.trim().is_empty())
-                                .unwrap_or(false);
-                            if has_answer {
-                                continue;
+                        CursorTransportText::Drop => {
+                            if let Some(flag) = &transport_cut {
+                                flag.store(true, Ordering::SeqCst);
                             }
+                            continue;
                         }
-                        PingTimeoutText::Replace(text) => event.content = Some(text),
-                        PingTimeoutText::Keep => {}
+                        CursorTransportText::Replace(text) => {
+                            if let Some(flag) = &transport_cut {
+                                flag.store(true, Ordering::SeqCst);
+                            }
+                            event.content = Some(text);
+                        }
+                        CursorTransportText::Keep => {}
                     }
                 }
                 mark_text_after_tools(&mut event, &mut text_after_tools);
@@ -6450,34 +6486,43 @@ fn tool_result_output_text(result: &Value) -> String {
     truncate_and_redact(&json_preview(&fitted), TOOL_OUTPUT_CHARS)
 }
 
-/// Cursor ACP 捕获传输错误后，用 `\n\nError: ${String(error)}` 再发一块助手正文。
-/// `RetriableError: [unavailable] PING timed out` 是 HTTP/2 心跳超时，出现在回答已经写完之后。
-const PING_TIMEOUT_NOTICE: &str = "Error: RetriableError: [unavailable] PING timed out";
-
-enum PingTimeoutText {
+/// Cursor ACP 捕获传输错误后，用 `\n\nError: ${String(error)}` 再发一块助手正文，
+/// 同时 `session/prompt` 仍回 `end_turn`。心跳超时和连接重置都走这条路。
+enum CursorTransportText {
     Keep,
     Drop,
     Replace(String),
 }
 
-fn scrub_ping_timeout_text(text: &str) -> PingTimeoutText {
-    let end = text.trim_end();
-    let Some(at) = end.rfind(PING_TIMEOUT_NOTICE) else {
-        return PingTimeoutText::Keep;
+fn cursor_transport_notice_line(line: &str) -> bool {
+    let Some(rest) = line.trim().strip_prefix("Error:") else {
+        return false;
     };
-    if at + PING_TIMEOUT_NOTICE.len() != end.len() {
-        return PingTimeoutText::Keep;
+    let rest = rest.trim();
+    rest.starts_with("RetriableError:")
+        || rest.starts_with("[aborted]")
+        || rest.starts_with("[unavailable]")
+}
+
+fn scrub_cursor_transport_text(text: &str) -> CursorTransportText {
+    let end = text.trim_end();
+    if end.is_empty() {
+        return CursorTransportText::Keep;
     }
-    let before = &end[..at];
-    if !before.is_empty() && !before.ends_with('\n') {
-        return PingTimeoutText::Keep;
+    let line_start = end.rfind('\n').map(|at| at + 1).unwrap_or(0);
+    if !cursor_transport_notice_line(&end[line_start..]) {
+        return CursorTransportText::Keep;
     }
-    let kept = before.trim_end_matches(['\n', '\r']);
+    let kept = end[..line_start].trim_end_matches(['\n', '\r']);
     if kept.trim().is_empty() {
-        PingTimeoutText::Drop
+        CursorTransportText::Drop
     } else {
-        PingTimeoutText::Replace(kept.to_string())
+        CursorTransportText::Replace(kept.to_string())
     }
+}
+
+fn cursor_transport_failed(flag: Option<&AtomicBool>, text: &str) -> bool {
+    flag.is_some_and(|cut| cut.load(Ordering::SeqCst)) && text.trim().is_empty()
 }
 
 fn is_codex_cli_noise(line: &str) -> bool {
@@ -7327,10 +7372,10 @@ mod tests {
     use super::{
         claude_control_response, is_stream_turn_result, keep_warm_stdin, mark_text_after_tools,
         merge_timeline_item, normalize_runtime_line, push_tail, remember_claude_block,
-        replace_assignment, runtime_stdin_payload, sanitize_value, scrub_ping_timeout_text,
+        replace_assignment, runtime_stdin_payload, sanitize_value, scrub_cursor_transport_text,
         should_merge_timeline, stamp_claude_tool_delta, stream_result_is_error, timeline_item,
-        tool_result_output_text, tool_use_event, truncate_and_redact, NormalizedEvent,
-        PendingStream, PingTimeoutText, ToolErrorActor, ToolErrorTracker,
+        tool_result_output_text, tool_use_event, truncate_and_redact, CursorTransportText,
+        NormalizedEvent, PendingStream, ToolErrorActor, ToolErrorTracker,
         MAX_CONSECUTIVE_TOOL_ERRORS,
     };
     use serde_json::{json, Value};
@@ -7349,21 +7394,34 @@ mod tests {
     }
 
     #[test]
-    fn ping_timeout_notice_is_removed_from_a_finished_answer() {
-        let notice = "\n\nError: RetriableError: [unavailable] PING timed out";
+    fn cursor_transport_notice_is_removed_from_a_finished_answer() {
+        let ping = "\n\nError: RetriableError: [unavailable] PING timed out";
+        let reset = "Error: RetriableError: [aborted] read ECONNRESET";
         assert!(matches!(
-            scrub_ping_timeout_text(notice),
-            PingTimeoutText::Drop
+            scrub_cursor_transport_text(ping),
+            CursorTransportText::Drop
         ));
-        match scrub_ping_timeout_text(&format!("设置页会走一遍。{notice}")) {
-            PingTimeoutText::Replace(text) => assert_eq!(text, "设置页会走一遍。"),
+        assert!(matches!(
+            scrub_cursor_transport_text(reset),
+            CursorTransportText::Drop
+        ));
+        match scrub_cursor_transport_text(&format!("设置页会走一遍。{ping}")) {
+            CursorTransportText::Replace(text) => assert_eq!(text, "设置页会走一遍。"),
             _ => panic!("expected the answer to remain"),
         }
         assert!(matches!(
-            scrub_ping_timeout_text(
+            scrub_cursor_transport_text(
                 "正文里提到 Error: RetriableError: [unavailable] PING timed out 之后还有话"
             ),
-            PingTimeoutText::Keep
+            CursorTransportText::Keep
+        ));
+        assert!(super::cursor_transport_failed(
+            Some(&std::sync::atomic::AtomicBool::new(true)),
+            ""
+        ));
+        assert!(!super::cursor_transport_failed(
+            Some(&std::sync::atomic::AtomicBool::new(true)),
+            "设置页会走一遍。"
         ));
     }
 

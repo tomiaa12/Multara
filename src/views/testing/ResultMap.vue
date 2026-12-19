@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref, computed } from "vue";
+import { onMounted, onBeforeUnmount, ref, computed, watch } from "vue";
 import { locale } from "../../i18n";
 import { invoke } from "../../services/dev-backend";
 import { data, save, linkedScreens, type Finding, type Run } from "./runner";
@@ -16,12 +16,12 @@ const batch = computed(() => [
       props.run.batchId &&
       r.batchId === props.run.batchId &&
       r.id !== props.run.id &&
-      r.status === "完成" &&
-      r.steps.length &&
+      (r.steps.length || !r.end) &&
       r.plan.target === props.run.plan.target,
   ),
 ]);
 let disposed = false;
+let loading = 0;
 function send(message: object) {
   frame.value?.contentWindow?.postMessage(message, "*");
 }
@@ -46,6 +46,18 @@ onBeforeUnmount(() => {
   disposed = true;
   window.removeEventListener("message", receive);
 });
+watch(
+  () =>
+    batch.value
+      .map(
+        (item) =>
+          `${item.id}:${item.status}:${item.steps.map((step) => step.id).join(",")}:${item.issues.length}:${item.findings?.length || 0}`,
+      )
+      .join("|"),
+  () => {
+    if (frame.value) void load();
+  },
+);
 function sizeOf(raw: string) {
   if (!raw.startsWith("iVBOR") || raw.length < 32) return;
   const bytes = Uint8Array.from(atob(raw.slice(0, 32)), (c) => c.charCodeAt(0));
@@ -53,6 +65,7 @@ function sizeOf(raw: string) {
   return [view.getUint32(16), view.getUint32(20)];
 }
 async function load() {
+  const ticket = ++loading;
   try {
     const groups: Record<
       string,
@@ -66,7 +79,6 @@ async function load() {
       let findings = run.findings;
       if (
         !findings &&
-        run.issues.length &&
         run.steps.some((s) => s.action.endsWith(".png"))
       ) {
         const file = await invoke<{ issues?: Finding[] }>("test_findings", {
@@ -78,7 +90,7 @@ async function load() {
       const captures = new Map<string, string>();
       const steps = [];
       for (const [i, s] of run.steps.entries()) {
-        if (disposed) return;
+        if (disposed || ticket !== loading) return;
         const raw = (await data(s.id)) || "";
         const size = sizeOf(raw) || [s.width || 390, s.height || 844];
         const nn = String(i + 1);
@@ -113,16 +125,26 @@ async function load() {
           checkpoints: edits.checks?.[key]?.[i] || [],
         });
       }
-      const issues = run.issues.map((issue) => {
-        const match = findings?.find((f) => f?.title === issue.text);
-        const indices = match ? linkedScreens(match, run.steps) : [];
-        return {
-          title: issue.text,
-          severity: match?.severity || issue.severity || "minor",
-          screens: (indices.length ? indices : [issue.step]).map((i) =>
-            String(i + 1),
-          ),
-        };
+      const issues = (findings || []).flatMap((finding) => {
+        const title = String(finding.title || "").trim();
+        if (!title) return [];
+        const indices = linkedScreens(finding, run.steps);
+        const named = (
+          finding.screens?.length
+            ? finding.screens
+            : finding.screen != null
+              ? [finding.screen]
+              : []
+        ).map(String);
+        return [
+          {
+            title,
+            severity: finding.severity || "minor",
+            screens: indices.length
+              ? indices.map((i) => String(i + 1))
+              : named,
+          },
+        ];
       });
       personas.push({
         key,
@@ -143,13 +165,16 @@ async function load() {
     const r = props.run;
     const run = {
       appName: r.plan.name || r.plan.target,
-      run: new Date(r.time).toLocaleString(locale.value),
+      run: [new Date(r.time).toLocaleString(locale.value), tt(r.status)]
+        .filter(Boolean)
+        .join(" · "),
       groups,
       personas,
     };
+    if (disposed || ticket !== loading) return;
     send({ type: "run", run, locale: locale.value, labels: labels() });
   } catch (e) {
-    error.value = String(e);
+    if (ticket === loading) error.value = String(e);
   }
 }
 </script>

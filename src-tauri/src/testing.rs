@@ -1434,20 +1434,57 @@ pub fn web_cli(args: &[String]) -> Result<String, String> {
         let image = value.get("image").and_then(Value::as_str).unwrap_or("");
         let bytes = STANDARD.decode(image).map_err(err)?;
         std::fs::write(file, bytes).map_err(err)?;
-        let tree = value["tree"].as_str().unwrap_or_default();
-        return Ok(format!("saved {file}\n{tree}"));
+        return Ok(web_page(&value, Some(file)));
     }
     if verb == "snapshot" {
-        return Ok(value
-            .get("tree")
+        return Ok(web_page(&value, None));
+    }
+    Ok(format!("done: {verb}\n{}", web_page(&value, None)))
+}
+
+fn web_page(value: &Value, file: Option<&str>) -> String {
+    let mut out = String::new();
+    if let Some(file) = file {
+        let w = value.get("width").and_then(Value::as_u64).unwrap_or(0);
+        let h = value.get("height").and_then(Value::as_u64).unwrap_or(0);
+        out.push_str(&format!(
+            "screenshot: {file} ({w}x{h} CSS px; positions on the image = positions to tap)\n"
+        ));
+    }
+    if let Some(url) = value.get("url").and_then(Value::as_str) {
+        let title: String = value
+            .get("title")
             .and_then(Value::as_str)
             .unwrap_or("")
-            .to_string());
+            .chars()
+            .take(70)
+            .collect();
+        out.push_str(&format!("page: {url} \"{title}\"\n"));
+        let scroll = value.get("scroll").and_then(Value::as_i64).unwrap_or(0);
+        let max = value.get("max").and_then(Value::as_i64).unwrap_or(0);
+        if max > 0 {
+            out.push_str(&format!(
+                "scrolled {scroll} of {max} px ({}%)\n",
+                100 * scroll / max
+            ));
+        } else {
+            out.push_str("the page itself does not scroll (a box on it may)\n");
+        }
     }
-    Ok(format!(
-        "done: {verb}\n{}",
-        value["tree"].as_str().unwrap_or_default()
-    ))
+    out.push_str(value.get("tree").and_then(Value::as_str).unwrap_or(""));
+    if let Some(logs) = value.get("logs").and_then(Value::as_array) {
+        if !logs.is_empty() {
+            out.push_str("\nSINCE THE LAST SCREENSHOT:\n");
+            for log in logs {
+                if let Some(text) = log.as_str() {
+                    out.push_str("  ");
+                    out.push_str(text);
+                    out.push('\n');
+                }
+            }
+        }
+    }
+    out
 }
 
 #[tauri::command]
@@ -1484,7 +1521,11 @@ pub async fn test_drive(
     .map_err(err)??;
     let report = std::fs::read_to_string(dir.join("report.md")).unwrap_or_default();
     let findings = std::fs::read_to_string(dir.join("findings.json")).unwrap_or_default();
-    let mut files = std::fs::read_dir(&dir)
+    Ok(json!({"report": report, "findings": findings, "shots": read_shots(&dir)?, "text": text}))
+}
+
+fn read_shots(dir: &std::path::Path) -> Result<Vec<Value>, String> {
+    let mut files = std::fs::read_dir(dir)
         .map_err(err)?
         .flatten()
         .map(|entry| entry.path())
@@ -1504,5 +1545,10 @@ pub async fn test_drive(
             .unwrap_or("shot.png");
         shots.push(json!({"name": name, "image": STANDARD.encode(bytes)}));
     }
-    Ok(json!({"report": report, "findings": findings, "shots": shots, "text": text}))
+    Ok(shots)
+}
+
+#[tauri::command]
+pub fn test_shots(app: tauri::AppHandle, owner: String) -> Result<Value, String> {
+    Ok(json!(read_shots(&output_dir(&app, &owner)?)?))
 }

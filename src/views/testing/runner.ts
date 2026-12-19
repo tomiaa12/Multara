@@ -34,7 +34,7 @@ export const fresh = () => ({
   blocks: "",
   theme: "",
   font: "",
-  budget: 8,
+  budget: 30,
   model: "",
   agentId: "miku",
 });
@@ -285,6 +285,7 @@ export function drivePrompt(plan: Plan, run: Run) {
         tt("网页已打开，仅使用以下命令操作"),
         "multara web snapshot " + session,
         "multara web screen " + session + " 01.png",
+        tt("After every action, run screen and read the page address plus SINCE THE LAST SCREENSHOT."),
         'multara web click ' + session + ' "@eN"',
         'multara web fill ' + session + ' "@eN=text"',
         "multara web tap " + session + " X Y",
@@ -311,7 +312,7 @@ export function drivePrompt(plan: Plan, run: Run) {
   return [
     instructions(),
     tools.join("\n"),
-    qaBrief(),
+    qaBrief(plan.mode),
     JSON.stringify({
       goal: plan.goal || defaultGoal(),
       persona: run.persona,
@@ -362,6 +363,42 @@ function adviceIssues(
   return [{ text, step, state: "待复核" }];
 }
 
+let shotQueue = Promise.resolve();
+function pullShots(
+  r: Run,
+  extra?: { name: string; image: string }[],
+) {
+  const next = shotQueue.then(() => takeShots(r, extra));
+  shotQueue = next.catch(() => {});
+  return next;
+}
+async function takeShots(
+  r: Run,
+  extra?: { name: string; image: string }[],
+) {
+  const shots =
+    extra ??
+    (await invoke<{ name: string; image: string }[]>("test_shots", {
+      owner: r.id,
+    }).catch(() => [])) ??
+    [];
+  const seen = new Set(r.steps.map((step) => step.action));
+  let added = false;
+  for (const shot of shots) {
+    if (!shot?.name || seen.has(shot.name)) continue;
+    const sid = uid();
+    await data(sid, shot.image);
+    r.steps.push({
+      id: sid,
+      action: shot.name,
+      tree: "",
+      logs: [],
+    });
+    seen.add(shot.name);
+    added = true;
+  }
+  if (added) await save();
+}
 async function checkpoint(r: Run) {
   if (r.status === "暂停中") r.status = "暂停";
   while (
@@ -484,8 +521,6 @@ async function execute(r: Run) {
         width: result.width,
         height: result.height,
       });
-      for (const text of result.logs)
-        r.issues.push({ text, step: i, state: "待复核" });
       await save();
       if (manual) {
         r.steps[i].note = "人工操作";
@@ -546,54 +581,56 @@ async function execute(r: Run) {
               }
             })
           : null;
-        const driven = await invoke<{
+        let polling = true;
+        const poll = (async () => {
+          while (polling && !r.end) {
+            await pullShots(r);
+            if (!polling || r.end) break;
+            await new Promise((resolve) => setTimeout(resolve, 800));
+          }
+        })();
+        let driven: {
           report?: string;
           findings?: string;
           text?: string;
           shots?: { name: string; image: string }[];
-        }>("test_drive", {
-          progress,
-          agentId: p.agentId || "miku",
-          prompt,
-          owner: r.id,
-          timeoutSecs: p.timeout,
-        });
+        } = {};
+        try {
+          driven = await invoke("test_drive", {
+            progress,
+            agentId: p.agentId || "miku",
+            prompt,
+            owner: r.id,
+            timeoutSecs: p.timeout,
+          });
+        } finally {
+          polling = false;
+          await poll;
+        }
         const reply = driven?.text?.trim() || driven?.report?.trim() || "";
         if (reply) r.turns?.push({ role: "assistant", content: reply });
         if (frame) delete frame.note;
         r.report = driven?.report || "";
         const raw = driven?.findings?.trim() || "";
-        let result: { outcome?: string; reason?: string; evidence?: string[] } = {};
+        let wroteFindings = false;
         if (raw.startsWith("{")) {
           try {
             const parsed = JSON.parse(raw);
-            result = parsed;
+            wroteFindings = true;
             if (Array.isArray(parsed.issues)) r.findings = parsed.issues;
             const found = adviceIssues(parsed, r.steps.length - 1);
             if (found.length) r.issues.push(...found);
           } catch {
-            result = { outcome: "blocked" };
+            wroteFindings = false;
           }
         }
-        for (const shot of driven?.shots || []) {
-          const sid = uid();
-          await data(sid, shot.image);
-          r.steps.push({
-            id: sid,
-            action: shot.name,
-            tree: "",
-            logs: [],
-          });
-        }
-        const verified = result.outcome === "passed" && Array.isArray(result.evidence)
-          && linkedScreens({ screens: result.evidence }, r.steps).length > 0;
-        if (result.outcome === "failed" || (!verified && (p.goal?.trim() || result.outcome))) {
-          terminal = result.outcome === "failed" ? "失败" : "受阻";
-          r.verdict = terminal === "失败" ? "检查未通过" : "受阻";
-          r.error = typeof result.reason === "string" && result.reason.trim() && result.outcome !== "passed"
-            ? result.reason : tt("缺少目标验证结果或截图");
-        } else if (verified) {
-          r.verdict = "检查通过";
+        await pullShots(r, driven?.shots?.length ? driven.shots : undefined);
+        if (r.report.trim() || wroteFindings) {
+          r.verdict = r.issues.length ? "检查未通过" : "检查通过";
+        } else {
+          terminal = "失败";
+          r.verdict = "检查未通过";
+          r.error = tt("缺少目标验证结果或截图");
         }
         for (const issue of r.issues) {
           const finding = r.findings?.find(f => f?.title === issue.text);

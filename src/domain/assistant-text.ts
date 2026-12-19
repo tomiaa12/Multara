@@ -1,8 +1,9 @@
-/** Cursor 在回合结束后追加的 HTTP/2 心跳超时，不是回答的一部分。 */
-const PING_TIMEOUT_NOTICE = /(?:^|\n)[ \t]*Error:\s*RetriableError:\s*\[unavailable\]\s*PING timed out\s*$/;
+/** Cursor 在回合结束后追加的传输错误，不是回答的一部分。 */
+const CURSOR_TRANSPORT_NOTICE =
+  /(?:^|\n)[ \t]*Error:\s*(?:RetriableError:|\[[^\]]+\])[^\n]*\s*$/;
 
 export function stripPingTimeoutNotice(text: string): string {
-  const match = PING_TIMEOUT_NOTICE.exec(text);
+  const match = CURSOR_TRANSPORT_NOTICE.exec(text);
   if (!match) return text;
   const stripped = text.slice(0, match.index).replace(/[ \t\n\r]+$/, "");
   return stripped.trim() ? stripped : text;

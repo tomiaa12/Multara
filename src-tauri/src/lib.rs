@@ -495,6 +495,7 @@ pub fn run() {
             testing::test_advice,
             testing::test_drive,
             testing::test_findings,
+            testing::test_shots,
             testing::test_lease,
             testing::test_busy,
             testing::test_environment,

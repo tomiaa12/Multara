@@ -3,8 +3,32 @@ const input = require("node:readline").createInterface({
   input: process.stdin,
 });
 let browser, page, origin;
-const logs = [];
+const events = new Map();
 const refs = new Map();
+function note(text) {
+  const key = String(text).replace(/\d+/g, "#");
+  if (events.has(key)) events.get(key).n++;
+  else if (events.size < 40) events.set(key, { text: String(text).slice(0, 300), n: 0 });
+}
+function eventsOut() {
+  const out = [...events.values()].map(({ text, n }) => text + (n ? ` (and ${n} more like it)` : ""));
+  events.clear();
+  return out;
+}
+function watch(target) {
+  target.on("pageerror", (e) => note("page error: " + e.message));
+  target.on("console", (m) => {
+    if (m.type() === "error") note("console error: " + m.text());
+  });
+  target.on("response", (r) => {
+    if (r.status() >= 400) note("HTTP " + r.status() + " " + r.url());
+  });
+  target.on("requestfailed", (req) => {
+    const fail = req.failure()?.errorText || "";
+    if (/cancel|abort/i.test(fail)) return;
+    note("request failed (" + fail + "): " + req.url());
+  });
+}
 const editable = 'textarea,input:not([type=hidden],[type=checkbox],[type=radio],[type=submit],[type=button],[type=file]),[contenteditable=true]';
 async function snapshot() {
   await Promise.all([...refs.values()].map(h => h.dispose().catch(() => {})));
@@ -89,21 +113,24 @@ async function act({
       const host = new URL(req.url()).hostname;
       if (
         blocks?.some((domain) => host === domain || host.endsWith("." + domain))
-      )
+      ) {
+        if (req.isNavigationRequest())
+          note("link to a blocked host, not loaded: " + req.url());
         return route.abort();
+      }
       return req.isNavigationRequest() && new URL(req.url()).origin !== origin
         ? route.abort()
         : route.continue();
     });
-    page.on("pageerror", (e) => logs.push(e.message));
-    page.on("console", (m) => {
-      if (m.type() === "error") logs.push(m.text());
-    });
-    const response = await page.goto(value, {
-      waitUntil: "domcontentloaded",
-      timeout: 30000,
-    });
-    if (response && !response.ok()) logs.push("HTTP " + response.status());
+    watch(page);
+    try {
+      await page.goto(value, {
+        waitUntil: "domcontentloaded",
+        timeout: 30000,
+      });
+    } catch (e) {
+      note("the start page did not load: " + String(e.message || e).split("\n")[0].slice(0, 200));
+    }
     if (offline) await page.context().setOffline(true);
   } else if (op === "click") {
     const locator = await resolveControl(value,false);
@@ -142,6 +169,13 @@ async function act({
   else if (op === "scroll") await page.mouse.wheel(0, value==="up"?-600:600);
   else if (op !== "snapshot") throw Error("Unknown action");
   await page.waitForTimeout(350);
+  const scroll = await page.evaluate(() => {
+    const el = document.scrollingElement || document.documentElement;
+    return {
+      scroll: Math.round(el.scrollTop),
+      max: Math.max(0, Math.round(el.scrollHeight - el.clientHeight)),
+    };
+  }).catch(() => ({ scroll: 0, max: 0 }));
   return {
     point,
     video: await page.video()?.path(),
@@ -149,7 +183,11 @@ async function act({
     width: page.viewportSize().width,
     height: page.viewportSize().height,
     image: (await page.screenshot({scale:"css"})).toString("base64"),
-    logs: logs.splice(0, 50),
+    url: page.url(),
+    title: await page.title().catch(() => ""),
+    scroll: scroll.scroll,
+    max: scroll.max,
+    logs: eventsOut(),
   };
 }
 (async () => {

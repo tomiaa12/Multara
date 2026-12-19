@@ -12,8 +12,11 @@ vi.mock("../../services/dev-backend", () => ({
     if (cmd === "test_lease") return true;
     if (cmd === "test_drive") {
       adviceAgents.push(args.agentId!);
-      return { report: "done", findings: outcomes.shift() || "", shots: [] };
+      const findings = outcomes.shift();
+      if (findings === "__empty__") return { report: "", findings: "", shots: [] };
+      return { report: "done", findings: findings || "", shots: [] };
     }
+    if (cmd === "test_shots") return [];
     if (cmd === "test_advice") {
       adviceAgents.push(args.agentId!);
       return JSON.stringify({ report: "done", next: "" });
@@ -63,15 +66,29 @@ it("passes the selected agent to QA analysis and defaults to miku",async()=>{
   expect(adviceAgents).toEqual(["reviewer","miku"]);
 });
 
-it("keeps blocked and unverified goals out of completed runs and product issues", async () => {
-  for (const result of [{ outcome: "blocked", reason: "locator" }, { outcome: "passed", evidence: ["03"] }, {}]) {
+it("finishes a tester run when the agent writes findings, even if a step was blocked", async () => {
+  for (const result of [
+    { score: 4, issues: [{ title: "Login stayed blocked", severity: "major", screens: ["01"] }] },
+    { score: 7, issues: [] },
+    { outcome: "blocked", reason: "locator", issues: [] },
+  ]) {
     outcomes.push(JSON.stringify(result));
     const count = release.length;
     enqueue({ ...fresh(), goal: "login", target: "example.app", platform: "android", devices: ["a"] });
     await vi.waitFor(() => expect(release.length).toBe(count + 1));
     release[count]();
-    await vi.waitFor(() => expect(state.runs[0].status).toBe("受阻"));
-    expect(state.runs[0].issues).toHaveLength(0);
-    expect(state.runs[0].error).toBeTruthy();
+    await vi.waitFor(() => expect(state.runs[0].status).toBe("完成"));
+    expect(state.runs[0].error).toBeFalsy();
   }
+  expect(state.runs.find((run) => run.issues.some((issue) => issue.text === "Login stayed blocked"))).toBeTruthy();
+});
+
+it("fails a tester run that wrote neither a report nor findings", async () => {
+  outcomes.push("__empty__");
+  const count = release.length;
+  enqueue({ ...fresh(), goal: "login", target: "example.app", platform: "android", devices: ["a"] });
+  await vi.waitFor(() => expect(release.length).toBe(count + 1));
+  release[count]();
+  await vi.waitFor(() => expect(state.runs[0].status).toBe("失败"));
+  expect(state.runs[0].error).toBeTruthy();
 });

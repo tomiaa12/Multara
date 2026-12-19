@@ -70,8 +70,15 @@ describe("liveAssistantText", () => {
     expect(applyAssistantChunk("设置页会走一遍。", notice, {})).toBe("设置页会走一遍。");
   });
 
-  test("keeps a ping timeout when it is the whole reply", () => {
-    const notice = "\n\nError: RetriableError: [unavailable] PING timed out";
-    expect(stripPingTimeoutNotice(notice)).toBe(notice);
+  test("drops a connection reset that arrived after the answer", () => {
+    const notice = "\n\nError: RetriableError: [aborted] read ECONNRESET";
+    expect(stripPingTimeoutNotice(`设置页会走一遍。${notice}`)).toBe("设置页会走一遍。");
+  });
+
+  test("keeps a transport error when it is the whole reply", () => {
+    const ping = "\n\nError: RetriableError: [unavailable] PING timed out";
+    const reset = "Error: RetriableError: [aborted] read ECONNRESET";
+    expect(stripPingTimeoutNotice(ping)).toBe(ping);
+    expect(stripPingTimeoutNotice(reset)).toBe(reset);
   });
 });

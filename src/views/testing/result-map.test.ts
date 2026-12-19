@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { locale, LOCALES } from "../../i18n";
 import { drivePrompt, fresh, linkedScreens, type Run } from "./runner";
+import { qaBrief } from "./briefs";
 import { defaultGoal, labels } from "./words";
 
 it("matches findings to numbered captures, excluding the initial browser frame", () => {
@@ -33,7 +34,14 @@ it("localizes the map, test goal and outgoing instructions without translating c
         const mobile = drivePrompt({ ...fresh(), platform }, { device: platform + ":local" } as Run);
         expect(mobile).toContain('multara device gesture "' + platform + ':local" tap X Y');
         expect(mobile).toContain('"@eN" "text" --settle');
-        expect(mobile).toContain("passed|blocked|failed");
+        expect(mobile).toContain('"score": 7');
+        expect(mobile).toContain("Mission: test the app as a real new user");
+        expect(mobile).toContain("A blocked step is a finding, not the end of the test.");
+        expect(mobile).toContain("Never use a real e-mail");
+        expect(mobile).not.toContain("passed|blocked|failed");
+        expect(mobile).not.toContain("Never accept terms");
+        expect(mobile).not.toContain("不代为同意协议");
+        expect(prompt).toContain("SINCE THE LAST SCREENSHOT");
       }
       expect(labels()["App map"]).toBeTruthy();
     }
@@ -41,4 +49,15 @@ it("localizes the map, test goal and outgoing instructions without translating c
   } finally {
     locale.value = before;
   }
+});
+
+it("sends the tester brief documents, including a named extra brief", () => {
+  expect(qaBrief()).toContain("# Mission: test the app as a real new user");
+  expect(qaBrief("briefs/map.md")).toContain("Brief: map every screen of the app");
+  expect(qaBrief("reproduce.md")).toContain("Brief: reproduce one reported bug");
+  const prompt = drivePrompt({ ...fresh(), mode: "briefs/improve.md" }, {
+    device: "web",
+    id: "local",
+  } as Run);
+  expect(prompt).toContain("Brief: improvement report from one walkthrough");
 });

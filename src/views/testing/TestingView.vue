@@ -309,7 +309,7 @@ const matches = (p: Plan) =>
 const runs = computed(() => s.runs.filter((r) => matches(r.plan)));
 const run = computed(() => s.runs.find((r) => r.id === selected.value));
 const showDetails = ref(false);
-const hasMap = computed(() => run.value?.status === "完成" && run.value.steps.length);
+const hasMap = computed(() => !!run.value);
 const chatAgent = computed(() =>
   (app.data?.agents ?? []).find(
     (agent) => agent.id === (run.value?.plan.agentId || "miku"),
