@@ -558,7 +558,9 @@ async function installEnv() {
     }
     message.value = outcome;
     noteInstall({ kind: "phase", phase: "check" });
-    if (installMeter.value) installMeter.value = { ...installMeter.value, phase: "check" };
+    // 安装过程中进度事件会改写 meter；赋值 null 之后的控制流分析看不到这次写入。
+    const meter = installMeter.value as InstallMeter | null;
+    if (meter) installMeter.value = { ...meter, phase: "check" };
     await checkEnv();
   } catch (e) {
     const text = String(e);
