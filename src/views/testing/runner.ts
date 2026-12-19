@@ -309,12 +309,14 @@ export function drivePrompt(plan: Plan, run: Run) {
         "multara device gesture " + session + " back",
         "multara device type " + session + ' "text"',
       ];
+  const goal = plan.goal || defaultGoal();
   return [
     instructions(),
+    tt("Test content") + ":\n" + goal,
     tools.join("\n"),
     qaBrief(plan.mode),
     JSON.stringify({
-      goal: plan.goal || defaultGoal(),
+      goal,
       persona: run.persona,
       target: plan.target,
     }),

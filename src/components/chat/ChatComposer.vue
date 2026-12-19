@@ -99,7 +99,7 @@ const props = withDefaults(defineProps<{
   enterToSubmit?: boolean;
   /** 历史提问：输入法确认用的那下回车也发送。 */
   submitOnComposeConfirm?: boolean;
-  /** 气泡、工作台、任务评论才展示飞书联系人。收件箱和任务描述不传。 */
+  /** @ 一级菜单展示集成。默认真；只读描述等不需要时可关。 */
   allowFeishu?: boolean;
 }>(), {
   modeSessionId: "",
@@ -119,7 +119,7 @@ const props = withDefaults(defineProps<{
   dictation: false,
   enterToSubmit: true,
   submitOnComposeConfirm: false,
-  allowFeishu: false,
+  allowFeishu: true,
 });
 
 const emit = defineEmits<{

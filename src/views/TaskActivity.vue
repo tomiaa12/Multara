@@ -881,7 +881,7 @@ watch(
       ref="composer"
       dictation
       allow-file-picker
-      :allow-feishu="!thread && !historyViewOnly"
+      allow-feishu
       recent-place="task"
       :project-id="projectId"
       :placeholder="t('tasks.activityReply')"

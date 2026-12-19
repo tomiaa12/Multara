@@ -2255,7 +2255,7 @@ defineExpose({
         :draft-key="composerStateKey()"
         dictation
         allow-file-picker
-        :allow-feishu="!embedded && !preview"
+        allow-feishu
         :recent-place="resolvedPlaceholderPlace"
         :project-id="projectId"
         :placeholder="composerPlaceholder"

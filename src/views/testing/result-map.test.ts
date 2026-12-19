@@ -35,7 +35,7 @@ it("localizes the map, test goal and outgoing instructions without translating c
         expect(mobile).toContain('multara device gesture "' + platform + ':local" tap X Y');
         expect(mobile).toContain('"@eN" "text" --settle');
         expect(mobile).toContain('"score": 7');
-        expect(mobile).toContain("Mission: test the app as a real new user");
+        expect(mobile).toContain("Mission: run the test written when this test was created");
         expect(mobile).toContain("A blocked step is a finding, not the end of the test.");
         expect(mobile).toContain("Never use a real e-mail");
         expect(mobile).not.toContain("passed|blocked|failed");
@@ -52,7 +52,8 @@ it("localizes the map, test goal and outgoing instructions without translating c
 });
 
 it("sends the tester brief documents, including a named extra brief", () => {
-  expect(qaBrief()).toContain("# Mission: test the app as a real new user");
+  expect(qaBrief()).toContain("# Mission: run the test written when this test was created");
+  expect(qaBrief()).toContain("Follow\nthat content");
   expect(qaBrief("briefs/map.md")).toContain("Brief: map every screen of the app");
   expect(qaBrief("reproduce.md")).toContain("Brief: reproduce one reported bug");
   const prompt = drivePrompt({ ...fresh(), mode: "briefs/improve.md" }, {
@@ -60,4 +61,23 @@ it("sends the tester brief documents, including a named extra brief", () => {
     id: "local",
   } as Run);
   expect(prompt).toContain("Brief: improvement report from one walkthrough");
+});
+
+it("puts the create-dialog test content ahead of the exploration brief", () => {
+  const before = locale.value;
+  locale.value = "zh-CN";
+  try {
+    const goal = "打开页面\n登录 输入 100 + 8 位数字的手机号\n验证码默认是 123456\n登录即可";
+    const prompt = drivePrompt({ ...fresh(), goal }, {
+      device: "web",
+      id: "local",
+    } as Run);
+    expect(prompt).toContain("按 AGENT_BRIEF.md 测试");
+    expect(prompt).toContain("要测的内容以创建测试时填写的为准");
+    expect(prompt).toContain("测试内容:\n" + goal);
+    expect(prompt.indexOf(goal)).toBeLessThan(prompt.indexOf("# Mission:"));
+    expect(prompt).toContain("Do not keep exploring after the written test is done.");
+  } finally {
+    locale.value = before;
+  }
 });
