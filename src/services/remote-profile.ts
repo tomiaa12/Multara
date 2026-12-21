@@ -6,42 +6,52 @@ const KEY = "multara.remote-profile";
 
 export type LocalProfile = { name: string; avatar: string };
 
+function normalizeProfile(profile: Partial<LocalProfile> | null | undefined): LocalProfile {
+  return { name: String(profile?.name ?? "").trim(), avatar: String(profile?.avatar ?? "") };
+}
+
+function cacheLocalProfile(profile: LocalProfile) {
+  const next = normalizeProfile(profile);
+  writeStorage(KEY, JSON.stringify(next));
+  return next;
+}
+
+function profilesEqual(left: LocalProfile, right: LocalProfile) {
+  return left.name === right.name && left.avatar === right.avatar;
+}
+
 export function loadLocalProfile(): LocalProfile {
   const raw = readStorage(KEY);
   if (!raw) return { name: "", avatar: "" };
   try {
-    const parsed = JSON.parse(raw) as Partial<LocalProfile>;
-    return { name: String(parsed.name ?? "").trim(), avatar: String(parsed.avatar ?? "") };
+    return normalizeProfile(JSON.parse(raw) as Partial<LocalProfile>);
   } catch {
     return { name: "", avatar: "" };
   }
 }
 
-export function saveLocalProfile(profile: LocalProfile) {
-  const next = { name: profile.name.trim(), avatar: profile.avatar };
-  writeStorage(KEY, JSON.stringify(next));
-  void invoke("remote_publish_profile", next).catch(() => undefined);
-}
-
-export function publishLocalProfile() {
-  const profile = loadLocalProfile();
-  return invoke("remote_publish_profile", profile).catch(() => undefined);
+export async function saveLocalProfile(profile: LocalProfile) {
+  const next = cacheLocalProfile(profile);
+  await invoke("remote_publish_profile", next).catch(() => undefined);
 }
 
 /**
- * 开发页和生产包的 localStorage 各存一份。数据库里的已发布头像是两边共用的。
- * 这一侧还没有图片时，用已发布的那张，避免空档案把数据库盖掉。
+ * 开发页（localhost）和生产包的 localStorage 各存一份。
+ * 数据库 `remote.host_face` 才是两边共用的本机头像和名称。
+ * 库里已有档案时以库为准，并回写这一侧缓存；库是空的才把本侧缓存迁进去。
  */
 export async function adoptPublishedProfile(): Promise<LocalProfile> {
   const local = loadLocalProfile();
-  if (local.avatar) return local;
   const published = await invoke<{ name?: string; avatar?: string } | null>("remote_local_face").catch(() => null);
-  const name = String(published?.name ?? "").trim();
-  const avatar = String(published?.avatar ?? "");
-  if (!name && !avatar) return local;
-  const next = { name: name || local.name, avatar: avatar || local.avatar };
-  saveLocalProfile(next);
-  return next;
+  const shared = normalizeProfile(published);
+  if (shared.name || shared.avatar) {
+    if (!profilesEqual(local, shared)) cacheLocalProfile(shared);
+    return shared;
+  }
+  if (local.name || local.avatar) {
+    void invoke("remote_publish_profile", local).catch(() => undefined);
+  }
+  return local;
 }
 
 export type HostFace = { name: string; avatar: string; revision: string };
@@ -90,7 +100,7 @@ export async function refreshHostFace(hostId: string): Promise<HostFace | null> 
 
 /** 把本机头像和名称交给已连接的主机，只更新设备行，不触碰角色。 */
 export async function pushLocalProfile(hostId: string) {
-  const profile = loadLocalProfile();
+  const profile = await adoptPublishedProfile();
   if (!profile.name) return;
   await remoteInvoke(hostId, "remote.set_profile", { name: profile.name, avatar: profile.avatar });
 }

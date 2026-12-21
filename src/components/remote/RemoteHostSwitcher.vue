@@ -9,7 +9,6 @@ import {
   adoptPublishedProfile,
   cachedHostFace,
   loadLocalProfile,
-  publishLocalProfile,
   pushLocalProfile,
   refreshHostFace,
   saveLocalProfile,
@@ -51,10 +50,7 @@ async function syncLocalFace() {
 }
 
 onMounted(() => {
-  void syncLocalFace().then(() => {
-    const local = loadLocalProfile();
-    if (local.name || local.avatar) void publishLocalProfile();
-  });
+  void syncLocalFace();
   void refreshFaces();
   faceTimer = window.setInterval(() => {
     if (document.hidden) return;
@@ -110,7 +106,7 @@ async function refreshFaces() {
 }
 
 function open(event: MouseEvent) {
-  profile.value = loadLocalProfile();
+  void syncLocalFace();
   for (const host of remote.hosts) {
     const cached = cachedHostFace(host.id);
     if (cached) faces.value = { ...faces.value, [host.id]: cached };
@@ -125,7 +121,7 @@ function closeMenu() {
 }
 
 function editSelf() {
-  draft.value = { ...loadLocalProfile() };
+  draft.value = { ...profile.value };
   editing.value = true;
 }
 
@@ -133,7 +129,7 @@ async function saveSelf() {
   const name = draft.value.name.trim();
   if (!name) return;
   const next = { name, avatar: draft.value.avatar };
-  saveLocalProfile(next);
+  await saveLocalProfile(next);
   profile.value = next;
   editing.value = false;
   await Promise.all(
