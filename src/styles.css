@@ -5271,6 +5271,9 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-error) 18%, var(--color-surface-raised));
 }
+.scm-repository-body > .scm-hook {
+  margin: var(--spacing-1) var(--spacing-1-5) 0;
+}
 .scm-hook-copy {
   display: grid;
   gap: var(--spacing-0-5);
@@ -5502,6 +5505,7 @@ body.is-resizing-panes[data-pane-cursor="row-resize"] * {
   text-align: center;
 }
 .scm-repository-body > .scm-commit-box,
+.scm-repository-body > .scm-hook,
 .scm-repository-body > .scm-folder-card,
 .scm-repository-body > .scm-direct-warn,
 .scm-repository-body > .tree-empty {
@@ -12706,6 +12710,12 @@ body.is-dragging-task .task-board {
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
+}
+.inbox-files-pane > .workspace-explorer,
+.inbox-files-pane > .workspace-explorer.explorer-pane {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
 }
 /* 收起时只留两行标题；展开后和文件树分高度，标题不会被挤出栏外 */
 .inbox-files-pane > .inbox-files-history.ui-pane-view {

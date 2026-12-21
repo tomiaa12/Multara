@@ -18,6 +18,7 @@ import SourceControlPanel from "../../components/SourceControlPanel.vue";
 import ScmHistoryListView from "../../components/scm/ScmHistoryListView.vue";
 import UiPaneView from "../../components/ui/UiPaneView.vue";
 import CommitMultiDiffEditor, { type CommitDiffFile } from "../../components/scm/CommitMultiDiffEditor.vue";
+import { stubCommitDiffFile } from "../../components/scm/commit-multi-diff-load";
 import GitDiffEditor from "../../components/scm/GitDiffEditor.vue";
 import FileTypeIcon from "../../components/FileTypeIcon.vue";
 import Codicon from "../../components/ui/Codicon.vue";
@@ -34,6 +35,8 @@ import SearchView from "../../components/workbench/SearchView.vue";
 import TerminalPanel from "../../components/workbench/TerminalPanel.vue";
 import { terminalSelectionContext } from "../../components/workbench/terminal-selection";
 import WorkspaceFileTree from "../../components/workbench/WorkspaceFileTree.vue";
+import WorkspaceExplorer from "../../components/workbench/WorkspaceExplorer.vue";
+import type { ExplorerItem } from "../../components/workbench/explorer/use-explorer";
 import { fileNameOf, joinWorkPath, workspaceMode, workspaceModeHint, workspaceModeLabel, workspaceSubtitle } from "../../components/workbench/workspace-mode";
 import { fileUrlFromPath } from "./inbox-browser-links";
 import { railGitWorkspaces } from "../../components/scm/merge-targets";
@@ -95,6 +98,7 @@ type EditorTab = {
   emptyFiles?: boolean;
   diff: { id: string; original: string; modified: string; binary: boolean; language: string } | null;
   commitFiles: CommitDiffFile[] | null;
+  commitTargets?: ScmOpenTarget[] | null;
   commitId: string;
 };
 
@@ -139,6 +143,7 @@ const gitPreview = ref<{
   readOnly: boolean;
   diff: GitSideDiff | null;
   commitFiles: CommitDiffFile[] | null;
+  commitTargets?: ScmOpenTarget[] | null;
   commitId: string;
 } | null>(null);
 const filesWidth = ref(readInboxFilesWidth());
@@ -524,6 +529,245 @@ function activateEditor(tab: EditorTab) {
   activeEditorKey.value = tab.key;
   activeSurfaceKey.value = "";
   writeLayout();
+}
+
+const explorerPane = ref<{
+  revealOpenedFile: () => Promise<void>;
+  revealEntry: (workspaceId: string, path: string, isDirectory: boolean) => Promise<void>;
+  handleDragOver: (event: DragEvent) => void;
+  handleDrop: (event: DragEvent) => Promise<void>;
+  handleNativeOsDrop: (event: Event) => void;
+  onExplorerKeydown: (event: KeyboardEvent) => void;
+} | null>(null);
+const searchView = ref<{ findIn: (workspaceId: string, include: string) => void; focusSearch: () => void } | null>(null);
+const tabMenu = ref<{ x: number; y: number; tab: EditorTab } | null>(null);
+
+const explorerActiveFile = computed(() => {
+  const tab = activeEditor.value;
+  if (!tab || tab.emptyFiles || !tab.workspaceId || !tab.path || tab.diff || tab.commitFiles) return null;
+  return { workspaceId: tab.workspaceId, path: tab.path };
+});
+
+const explorerOpenFiles = computed(() =>
+  editorTabs.value
+    .filter((tab) => !tab.emptyFiles && tab.workspaceId && tab.path && !tab.diff && !tab.commitFiles)
+    .map((tab) => ({ workspaceId: tab.workspaceId, path: tab.path })),
+);
+
+function onExplorerError(message: string) {
+  fileEditor.error.value = message;
+}
+
+function bindSearchView(el: unknown) {
+  searchView.value = (el as { findIn: (workspaceId: string, include: string) => void; focusSearch: () => void } | null) ?? null;
+}
+
+function explorerDirtyCount(workspaceId: string, path: string) {
+  return editorTabs.value.filter((tab) =>
+    tab.workspaceId === workspaceId
+    && (tab.path === path || tab.path.startsWith(`${path}/`))
+    && tabDirty(tab),
+  ).length;
+}
+
+function closeEditorsUnder(workspaceId: string, path: string) {
+  const next = editorTabs.value.filter((tab) => {
+    if (tab.workspaceId !== workspaceId) return true;
+    if (!path) return false;
+    return tab.path !== path && !tab.path.startsWith(`${path}/`);
+  });
+  editorTabs.value = next;
+  if (!next.some((tab) => tab.key === activeEditorKey.value)) {
+    activeEditorKey.value = next.at(-1)?.key ?? "";
+  }
+  writeLayout();
+}
+
+function attachExplorerPath(item: { workspaceId: string; path: string; isDirectory?: boolean }) {
+  const context = store.addComposerContext({
+    workspaceId: item.workspaceId,
+    path: item.path,
+    startLine: 0,
+    endLine: 0,
+    text: "",
+    isDirectory: item.isDirectory,
+  });
+  emit("addToChat", context);
+}
+
+async function findInExplorerFolder(workspaceId: string, folder: string) {
+  openSurface("search", "singleton");
+  await nextTick();
+  searchView.value?.findIn(workspaceId, folder ? `./${folder}` : "");
+}
+
+async function openExplorerTerminal(workspace: Workspace, relative: string) {
+  allowTerminalFocus();
+  terminalOpen.value = true;
+  writeLayout();
+  const cwd = joinWorkPath(workspace.workPath || workspace.sourcePath, relative);
+  await openTerminalSession({
+    workspaceId: workspace.id,
+    cwd,
+    title: relative ? `${workspace.name} · ${fileNameOf(relative)}` : workspace.name,
+    projectId: workspace.projectId,
+  });
+}
+
+async function detachExplorerWorkspace(workspace: Workspace) {
+  try {
+    await store.detachWorkspace(workspace.id);
+    closeEditorsUnder(workspace.id, "");
+  } catch (cause) {
+    fileEditor.error.value = cause instanceof Error ? cause.message : String(cause);
+  }
+}
+
+async function compareExplorerFiles(left: ExplorerItem, right: ExplorerItem) {
+  try {
+    const [original, modified] = await Promise.all([
+      backend.readWorkspaceFile(left.workspaceId, left.path),
+      backend.readWorkspaceFile(right.workspaceId, right.path),
+    ]);
+    const id = `compare:${left.key}\n${right.key}`;
+    placeGitTab({
+      key: `git:${id}`,
+      workspaceId: right.workspaceId,
+      path: right.path,
+      name: `${left.name} ↔ ${right.name}`,
+      pinned: true,
+      content: modified.content,
+      original: modified.content,
+      language: modified.language,
+      readOnly: true,
+      diff: {
+        id,
+        original: original.content,
+        modified: modified.content,
+        binary: false,
+        language: modified.language,
+      },
+      commitFiles: null,
+      commitId: "",
+    });
+  } catch (cause) {
+    fileEditor.error.value = cause instanceof Error ? cause.message : String(cause);
+  }
+}
+
+async function compareExplorerSaved(item: ExplorerItem) {
+  const tab = editorTabs.value.find((entry) => entry.workspaceId === item.workspaceId && entry.path === item.path);
+  try {
+    const saved = await backend.readWorkspaceFile(item.workspaceId, item.path);
+    const current = tab?.content ?? saved.content;
+    const id = `saved:${item.key}`;
+    placeGitTab({
+      key: `git:${id}`,
+      workspaceId: item.workspaceId,
+      path: item.path,
+      name: `${item.name} ↔ ${item.name}`,
+      pinned: true,
+      content: current,
+      original: current,
+      language: saved.language,
+      readOnly: true,
+      diff: {
+        id,
+        original: saved.content,
+        modified: current,
+        binary: false,
+        language: saved.language,
+      },
+      commitFiles: null,
+      commitId: "",
+    });
+  } catch (cause) {
+    fileEditor.error.value = cause instanceof Error ? cause.message : String(cause);
+  }
+}
+
+function openExplorerTimeline(workspaceId: string, path: string) {
+  void openFile(workspaceId, path, true);
+  filesWanted.value = true;
+  void nextTick(() => fileHistoryView.value?.setExpanded(true));
+}
+
+function insertExplorerPathInTerminal(workspaceId: string, path: string) {
+  const tab = sessions.value.find((item) => item.id === activeTerminalId.value);
+  if (!tab) {
+    store.reportComposerNotice(t("workbench.openTerminalFirst"), "", props.sessionId);
+    return;
+  }
+  const workspace = props.workspaces.find((item) => item.id === workspaceId);
+  const full = workspace ? joinWorkPath(workspace.workPath || workspace.sourcePath, path) : path;
+  const quoted = /\s/.test(full) ? `"${full}"` : full;
+  void backend.terminalWrite(tab.id, quoted);
+}
+
+function openTabMenu(tab: EditorTab, event: MouseEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+  tabMenu.value = { x: event.clientX, y: event.clientY, tab };
+}
+
+const tabMenuItems = computed<ContextMenuItem[]>(() => {
+  const tab = tabMenu.value?.tab;
+  if (!tab) return [];
+  const index = editorTabs.value.indexOf(tab);
+  return [
+    { id: "close", label: t("common.close") },
+    { id: "close-others", label: t("workbench.closeOthers"), disabled: editorTabs.value.length < 2 },
+    { id: "close-right", label: t("workbench.closeRight"), disabled: index < 0 || index >= editorTabs.value.length - 1 },
+    { id: "close-saved", label: t("workbench.closeSaved"), disabled: editorTabs.value.every((item) => tabDirty(item)) },
+    { id: "close-all", label: t("workbench.closeAll"), disabled: editorTabs.value.length === 0 },
+    { type: "sep" },
+    { id: "save", label: t("common.save"), disabled: !tabDirty(tab) },
+    { id: "pin", label: t("workbench.pin"), disabled: tab.pinned || Boolean(tab.emptyFiles) },
+    { id: "reveal", label: t("workbench.revealInExplorer"), disabled: Boolean(tab.emptyFiles) || !tab.workspaceId },
+    { type: "sep" },
+    { id: "copy-path", label: t("workbench.copyPath"), disabled: Boolean(tab.emptyFiles) },
+    { id: "copy-relative", label: t("workbench.copyRel"), disabled: Boolean(tab.emptyFiles) },
+  ];
+});
+
+async function onTabMenuSelect(id: string) {
+  const tab = tabMenu.value?.tab;
+  tabMenu.value = null;
+  if (!tab) return;
+  if (id === "close") void closeEditor(tab);
+  if (id === "close-others") {
+    for (const item of [...editorTabs.value]) {
+      if (item.key !== tab.key) await closeEditor(item);
+    }
+    activateEditor(tab);
+  }
+  if (id === "close-right") {
+    const index = editorTabs.value.findIndex((item) => item.key === tab.key);
+    for (const item of editorTabs.value.slice(index + 1)) await closeEditor(item);
+  }
+  if (id === "close-saved") {
+    for (const item of [...editorTabs.value]) {
+      if (!tabDirty(item)) await closeEditor(item);
+    }
+  }
+  if (id === "close-all") {
+    for (const item of [...editorTabs.value]) await closeEditor(item);
+  }
+  if (id === "save") {
+    const file = tab.emptyFiles ? filePreview.value : tab;
+    if (file) void fileEditor.save(file);
+  }
+  if (id === "pin") tab.pinned = true;
+  if (id === "reveal") {
+    filesWanted.value = true;
+    void nextTick(() => explorerPane.value?.revealEntry(tab.workspaceId, tab.path, false));
+  }
+  if (id === "copy-path") {
+    const workspace = props.workspaces.find((item) => item.id === tab.workspaceId);
+    const full = workspace ? joinWorkPath(workspace.workPath || workspace.sourcePath, tab.path) : tab.path;
+    void navigator.clipboard.writeText(full);
+  }
+  if (id === "copy-relative") void navigator.clipboard.writeText(tab.path);
 }
 
 function selectSurface(key: string) {
@@ -1121,7 +1365,10 @@ function placeGitTab(tab: EditorTab) {
   const existing = editorTabs.value.find((item) => item.key === tab.key);
   if (existing) {
     existing.diff = tab.diff;
-    existing.commitFiles = tab.commitFiles;
+    existing.commitFiles = existing.commitFiles?.length && existing.commitId === tab.commitId
+      ? existing.commitFiles
+      : tab.commitFiles;
+    existing.commitTargets = tab.commitTargets;
     existing.commitId = tab.commitId;
     existing.content = tab.content;
     existing.original = tab.original;
@@ -1234,20 +1481,42 @@ async function showGitCommit(target: ScmOpenTarget) {
   }
 }
 
+async function loadInboxCommitDiffFile(
+  file: CommitDiffFile,
+  targets: ScmOpenTarget[] | null | undefined,
+): Promise<CommitDiffFile> {
+  const target = targets?.find((item) => item.path === file.path);
+  if (!target) throw new Error(file.path);
+  const loaded = await loadScmDiff(target, diffReaders(target.workspaceId));
+  return {
+    ...file,
+    original: loaded.original,
+    modified: loaded.modified,
+    language: loaded.language,
+    binary: loaded.binary,
+    loaded: true,
+  };
+}
+
+function patchInboxCommitFiles(
+  host: { commitFiles: CommitDiffFile[] | null },
+  files: CommitDiffFile[],
+) {
+  host.commitFiles = files;
+}
+
+function patchInboxCommitFile(
+  host: { commitFiles: CommitDiffFile[] | null },
+  file: CommitDiffFile,
+) {
+  if (!host.commitFiles) return;
+  host.commitFiles = host.commitFiles.map((item) => (item.path === file.path ? file : item));
+}
+
 async function openChanges(payload: ScmOpenChangesPayload) {
   if (!payload.targets.length) return;
   try {
-    const files = await Promise.all(payload.targets.map(async (target) => {
-      const loaded = await loadScmDiff(target, diffReaders(target.workspaceId));
-      return {
-        path: target.path,
-        status: target.status || "M",
-        original: loaded.original,
-        modified: loaded.modified,
-        language: loaded.language,
-        binary: loaded.binary,
-      } satisfies CommitDiffFile;
-    }));
+    const files = payload.targets.map((target) => stubCommitDiffFile(target));
     const commitId = `${payload.workspaceId}:commit-multi:${payload.commit}`;
     placeGitTab({
       key: `git:${commitId}`,
@@ -1261,6 +1530,7 @@ async function openChanges(payload: ScmOpenChangesPayload) {
       readOnly: true,
       diff: null,
       commitFiles: files,
+      commitTargets: payload.targets,
       commitId,
     });
   } catch {
@@ -1711,7 +1981,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section v-motion="{ enter: 'fade' }" v-if="stageOpen" class="inbox-stage" @keydown.capture="fileEditor.keydown">
+  <section
+    v-motion="{ enter: 'fade' }"
+    v-if="stageOpen"
+    class="inbox-stage"
+    data-workspace-drop="workbench"
+    @keydown.capture="fileEditor.keydown"
+    @dragover.capture="explorerPane?.handleDragOver($event)"
+    @drop.capture="explorerPane?.handleDrop($event)"
+  >
     <div
       class="inbox-tool-resize"
       role="separator"
@@ -1735,6 +2013,7 @@ onBeforeUnmount(() => {
             @select="activateEditor(tab)"
             @pin="tab.pinned = true"
             @close="closeEditor(tab)"
+            @contextmenu="openTabMenu(tab, $event)"
           >
             <Codicon v-if="tab.emptyFiles" name="files" :size="16" />
             <FileTypeIcon v-else :name="tab.name" />
@@ -1832,6 +2111,7 @@ onBeforeUnmount(() => {
           />
           <SearchView
             v-else-if="tab.kind === 'search'"
+            :ref="bindSearchView"
             :workspaces="workspaces"
             :preview="false"
             :active="activeSurfaceKey === tab.key"
@@ -1863,6 +2143,9 @@ onBeforeUnmount(() => {
                 :diff-id="gitPreview.commitId"
                 :files="gitPreview.commitFiles"
                 :theme="theme"
+                :load-file="(file) => loadInboxCommitDiffFile(file, gitPreview?.commitTargets)"
+                @update-file="(file) => gitPreview && patchInboxCommitFile(gitPreview, file)"
+                @update-files="(files) => gitPreview && patchInboxCommitFiles(gitPreview, files)"
               />
               <GitDiffEditor
                 v-else-if="gitPreview.diff"
@@ -1916,7 +2199,7 @@ onBeforeUnmount(() => {
             </aside>
           </div>
         </div>
-        <div v-if="activeEditor && !activeSurface" class="editor-area">
+        <div v-if="activeEditor && !activeSurface" class="editor-area" data-workspace-drop="editor">
           <div v-if="activeEditor.emptyFiles && filePreview" class="editor-main">
             <MarkdownSourceSwitch
               v-if="shownMarkdown"
@@ -1977,6 +2260,9 @@ onBeforeUnmount(() => {
               :diff-id="activeEditor.commitId"
               :files="activeEditor.commitFiles"
               :theme="theme"
+              :load-file="(file) => loadInboxCommitDiffFile(file, activeEditor?.commitTargets)"
+              @update-file="(file) => activeEditor && patchInboxCommitFile(activeEditor, file)"
+              @update-files="(files) => activeEditor && patchInboxCommitFiles(activeEditor, files)"
             />
             <GitDiffEditor
               v-else-if="activeEditor.diff"
@@ -2024,7 +2310,32 @@ onBeforeUnmount(() => {
             :aria-label="t('inbox.tool.resize')"
             @pointerdown="beginFilesResize"
           />
-          <div class="file-tree vs-scroll inbox-files-tree">
+          <WorkspaceExplorer
+            v-if="kind !== 'workflow' && kind !== 'chat'"
+            ref="explorerPane"
+            class="inbox-files-tree"
+            :workspaces="workspaces"
+            :project-id="railProjectId"
+            :active-file="explorerActiveFile"
+            :open-editor-files="explorerOpenFiles"
+            :dirty-count="explorerDirtyCount"
+            @error="onExplorerError"
+            @open-file="(workspaceId, path, pin) => openFile(workspaceId, path, pin)"
+            @rename-editors="(workspaceId, from, to) => onFileTreeRenamed({ workspaceId, from, to })"
+            @close-editors="closeEditorsUnder"
+            @attach="attachExplorerPath"
+            @find-in-folder="findInExplorerFolder"
+            @open-terminal="openExplorerTerminal"
+            @detach-workspace="detachExplorerWorkspace"
+            @open-git-change="openChangeInGit"
+            @compare-files="compareExplorerFiles"
+            @compare-with-saved="compareExplorerSaved"
+            @open-timeline="openExplorerTimeline"
+            @git-changed="refreshGitViews"
+            @insert-terminal-path="insertExplorerPathInTerminal"
+            @notice="(message) => store.reportComposerNotice(message, '', sessionId)"
+          />
+          <div v-else class="file-tree vs-scroll inbox-files-tree">
             <section v-if="kind === 'workflow'" class="tree-workspace">
               <WorkspaceFileTree
                 v-if="runId"
@@ -2051,49 +2362,6 @@ onBeforeUnmount(() => {
                 <UiTooltip :content="path"><span class="tree-name">{{ path.split('/').pop() || path }}</span></UiTooltip>
               </button>
             </section>
-            <template v-else>
-            <p v-if="!workspaces.length" class="tree-empty">{{ t("inbox.tool.noWorkspace") }}</p>
-            <section
-              v-for="item in workspaces"
-              :key="item.id"
-              class="tree-workspace"
-            >
-              <button
-                type="button"
-                class="tree-workspace-head"
-                :class="`is-${workspaceMode(item)}`"
-                @click="toggleWorkspaceSection(item.id)"
-              >
-                <Codicon
-                  name="chevron-down"
-                  class="tree-chevron"
-                  :class="{ 'is-open': workspaceExpanded(item.id) }"
-                  :size="10"
-                />
-                <FileTypeIcon
-                  :name="item.kind === 'git' ? '.gitignore' : item.name"
-                  :directory="item.kind !== 'git'"
-                  :open="workspaceExpanded(item.id)"
-                />
-                <UiTooltip :content="workspaceModeHint(item)">
-                  <div class="tree-workspace-copy">
-                    <strong>{{ item.name }}</strong>
-                    <small>{{ workspaceSubtitle(item) }}</small>
-                  </div>
-                </UiTooltip>
-                <span class="workspace-mode-pill" :class="`pill-${workspaceMode(item)}`">{{ workspaceModeLabel(item) }}</span>
-              </button>
-              <WorkspaceFileTree
-                v-if="workspaceExpanded(item.id)"
-                embedded
-                state-key="inbox"
-                :workspace="item"
-                @open="openFile(item.id, $event)"
-                @pin="openFile(item.id, $event, true)"
-                @renamed="onFileTreeRenamed"
-              />
-            </section>
-            </template>
           </div>
           <UiPaneView v-if="fileHistoryWorkspaceId" class="inbox-files-history">
             <ScmHistoryListView
@@ -2131,6 +2399,14 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="editorError" class="form-error" role="alert">{{ editorError }}</p>
     </div>
+    <ContextMenu
+      v-if="tabMenu"
+      :x="tabMenu.x"
+      :y="tabMenu.y"
+      :items="tabMenuItems"
+      @select="onTabMenuSelect"
+      @close="tabMenu = null"
+    />
   </section>
   <!-- keep-alive 停用时关掉 Teleport，避免残留悬浮栏抢点击、改到后台实例 -->
   <Teleport defer :to="floatHostSelector || '.inbox-detail.chat-surface'" :disabled="!railActive">

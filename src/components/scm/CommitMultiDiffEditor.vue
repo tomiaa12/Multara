@@ -2,21 +2,22 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import Codicon from "../ui/Codicon.vue";
 import FileTypeIcon from "../FileTypeIcon.vue";
+import { t } from "../../i18n";
 import { fileNameOf } from "../workbench/workspace-mode";
 import { gitStatusClass } from "../workbench/tree-git-status";
 import {
   CommitMultiDiffPool,
   type MultiDiffPoolFile,
 } from "./commit-multi-diff-pool";
+import {
+  commitDiffFileReady,
+  finalizeCommitDiffFile,
+  MULTI_DIFF_LOAD_CONCURRENCY,
+  trimCommitDiffFiles,
+  type CommitDiffFile,
+} from "./commit-multi-diff-load";
 
-export type CommitDiffFile = {
-  path: string;
-  status: string;
-  original: string;
-  modified: string;
-  language: string;
-  binary: boolean;
-};
+export type { CommitDiffFile };
 
 const props = defineProps<{
   diffId: string;
@@ -26,11 +27,18 @@ const props = defineProps<{
   wordWrap?: boolean;
   expandEpoch?: number;
   focusPath?: string;
+  loadFile?: (file: CommitDiffFile) => Promise<CommitDiffFile>;
+}>();
+
+const emit = defineEmits<{
+  "update-file": [file: CommitDiffFile];
+  "update-files": [files: CommitDiffFile[]];
 }>();
 
 /** header 高度 + 未测量前默认内容高度 */
 const HEADER_HEIGHT = 28;
 const DEFAULT_CONTENT_HEIGHT = 500;
+const PLACEHOLDER_HEIGHT = 72;
 const ITEM_GAP = 8;
 const OVERSCAN_PX = 240;
 
@@ -41,18 +49,27 @@ const viewportHeight = ref(0);
 const collapsed = reactive(new Set<string>());
 /** path → 已测内容高度（release 时保留，对齐 lastTemplateData） */
 const contentHeights = reactive<Record<string, number>>({});
+const loadingPaths = reactive(new Set<string>());
 
 let pool: CommitMultiDiffPool | null = null;
 const bodyEls = new Map<string, HTMLElement>();
 let resizeObserver: ResizeObserver | null = null;
+let loadTicket = 0;
+let pumping = false;
+const queuedLoads = new Set<string>();
+const requestedLoads = new Set<string>();
 
 const layout = computed(() => {
   let top = 0;
   return props.files.map((file) => {
     const folded = collapsed.has(file.path);
-    const content = folded ? 0 : contentHeights[file.path] ?? DEFAULT_CONTENT_HEIGHT;
+    const pending = !commitDiffFileReady(file) || loadingPaths.has(file.path);
+    const fallback = pending || file.tooLarge || file.binary || file.loadError
+      ? PLACEHOLDER_HEIGHT
+      : DEFAULT_CONTENT_HEIGHT;
+    const content = folded ? 0 : contentHeights[file.path] ?? fallback;
     const height = HEADER_HEIGHT + content;
-    const item = { file, top, height, content, folded };
+    const item = { file, top, height, content, folded, pending };
     top += height + ITEM_GAP;
     return item;
   });
@@ -79,7 +96,30 @@ watch(
       if (!props.files.some((file) => file.path === path)) delete contentHeights[path];
     }
     pool?.releaseAll();
-    void nextTick(syncBindings);
+    requestedLoads.clear();
+    void nextTick(() => {
+      syncBindings();
+      void pumpLoads();
+    });
+  },
+);
+
+watch(
+  () => props.files.map((file) => `${file.path}:${file.loaded}:${file.original.length}:${file.modified.length}`).join("\0"),
+  () => {
+    for (const file of props.files) {
+      if (file.loaded !== false) {
+        requestedLoads.delete(file.path);
+        continue;
+      }
+      if (!loadingPaths.has(file.path) && !queuedLoads.has(file.path)) {
+        requestedLoads.delete(file.path);
+      }
+    }
+    void nextTick(() => {
+      syncBindings();
+      void pumpLoads();
+    });
   },
 );
 
@@ -88,7 +128,13 @@ watch(
   (theme) => pool?.setTheme(theme),
 );
 
-watch(visibleLayout, () => void nextTick(syncBindings), { flush: "post" });
+watch(visibleLayout, () => {
+  void nextTick(() => {
+    syncBindings();
+    void pumpLoads();
+    trimOffscreen();
+  });
+}, { flush: "post" });
 
 function letter(status: string) {
   return status === "?" ? "U" : status || "M";
@@ -101,7 +147,10 @@ function toggle(path: string) {
     pool?.release(path);
     bodyEls.delete(path);
   }
-  void nextTick(syncBindings);
+  void nextTick(() => {
+    syncBindings();
+    void pumpLoads();
+  });
 }
 
 function stickyOffset(item: { top: number; height: number; folded: boolean }) {
@@ -133,22 +182,88 @@ function setBodyEl(path: string, el: Element | null) {
   void nextTick(syncBindings);
 }
 
+function canBind(file: CommitDiffFile) {
+  return commitDiffFileReady(file) && !file.tooLarge && !file.loadError && !file.binary;
+}
+
 function syncBindings() {
   if (!pool) return;
   const want = new Set(
-    visibleLayout.value.filter((item) => !item.folded).map((item) => item.file.path),
+    visibleLayout.value
+      .filter((item) => !item.folded && canBind(item.file))
+      .map((item) => item.file.path),
   );
   for (const path of [...bodyEls.keys()]) {
-    if (!want.has(path)) {
-      pool.release(path);
-      bodyEls.delete(path);
-    }
+    if (want.has(path)) continue;
+    pool.release(path);
+    const stillVisible = visibleLayout.value.some((item) => item.file.path === path && !item.folded);
+    if (!stillVisible) bodyEls.delete(path);
   }
   for (const item of visibleLayout.value) {
-    if (item.folded) continue;
+    if (item.folded || !canBind(item.file)) continue;
     const body = bodyEls.get(item.file.path);
     if (!body) continue;
     pool.bind(body, poolFile(item.file));
+  }
+}
+
+function visiblePaths() {
+  return visibleLayout.value.filter((item) => !item.folded).map((item) => item.file.path);
+}
+
+function trimOffscreen() {
+  if (!props.loadFile) return;
+  const next = trimCommitDiffFiles(props.files, visiblePaths());
+  if (next !== props.files && next.some((file, index) => file !== props.files[index])) {
+    emit("update-files", next);
+  }
+}
+
+async function pumpLoads() {
+  if (!props.loadFile || pumping) return;
+  pumping = true;
+  const ticket = loadTicket;
+  try {
+    const need = visibleLayout.value
+      .filter((item) => (
+        !item.folded
+        && item.file.loaded === false
+        && !loadingPaths.has(item.file.path)
+        && !requestedLoads.has(item.file.path)
+      ))
+      .map((item) => item.file);
+    for (const file of need) queuedLoads.add(file.path);
+    const workers = Array.from({ length: MULTI_DIFF_LOAD_CONCURRENCY }, () => runLoadWorker(ticket));
+    await Promise.all(workers);
+  } finally {
+    pumping = false;
+  }
+}
+
+async function runLoadWorker(ticket: number) {
+  while (queuedLoads.size) {
+    if (ticket !== loadTicket || !props.loadFile) return;
+    const path = queuedLoads.values().next().value as string | undefined;
+    if (!path) return;
+    queuedLoads.delete(path);
+    const current = props.files.find((file) => file.path === path);
+    if (!current || current.loaded !== false) continue;
+    requestedLoads.add(path);
+    loadingPaths.add(path);
+    try {
+      const loaded = await props.loadFile(current);
+      if (ticket !== loadTicket) return;
+      emit("update-file", finalizeCommitDiffFile(current, loaded));
+    } catch (cause) {
+      if (ticket !== loadTicket) return;
+      emit("update-file", {
+        ...current,
+        loaded: true,
+        loadError: cause instanceof Error ? cause.message : String(cause),
+      });
+    } finally {
+      loadingPaths.delete(path);
+    }
   }
 }
 
@@ -175,7 +290,10 @@ watch(
   () => props.expandEpoch ?? 0,
   () => {
     collapsed.clear();
-    void nextTick(syncBindings);
+    void nextTick(() => {
+      syncBindings();
+      void pumpLoads();
+    });
   },
 );
 
@@ -199,13 +317,22 @@ onMounted(() => {
   measureViewport();
   resizeObserver = new ResizeObserver(() => {
     measureViewport();
-    void nextTick(syncBindings);
+    void nextTick(() => {
+      syncBindings();
+      void pumpLoads();
+    });
   });
   if (rootEl.value) resizeObserver.observe(rootEl.value);
-  void nextTick(syncBindings);
+  void nextTick(() => {
+    syncBindings();
+    void pumpLoads();
+  });
 });
 
 onBeforeUnmount(() => {
+  loadTicket += 1;
+  queuedLoads.clear();
+  requestedLoads.clear();
   resizeObserver?.disconnect();
   resizeObserver = null;
   pool?.dispose();
@@ -251,7 +378,14 @@ onBeforeUnmount(() => {
           :ref="(el) => setBodyEl(item.file.path, el as Element | null)"
           class="commit-multi-diff-body"
           :style="{ height: `${item.content}px` }"
-        />
+        >
+          <p v-if="item.file.loadError" class="git-diff-binary">{{ item.file.loadError }}</p>
+          <p v-else-if="item.file.tooLarge" class="git-diff-binary">{{ t("scm.multiDiff.tooLarge") }}</p>
+          <p v-else-if="item.file.binary" class="git-diff-binary">{{ t("scm.multiDiff.binary") }}</p>
+          <p v-else-if="item.file.loaded === false || loadingPaths.has(item.file.path)" class="git-diff-binary">
+            {{ t("scm.graph.loadingFiles") }}
+          </p>
+        </div>
       </section>
     </div>
   </div>

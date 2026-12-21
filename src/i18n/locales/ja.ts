@@ -2439,6 +2439,8 @@ const catalog: MessageCatalog = {
   "scm.graph.loadMore": "さらに読み込む",
   "scm.graph.openFile": "ファイルを開く",
   "scm.graph.openChanges": "変更を開く",
+  "scm.multiDiff.binary": "バイナリファイルのため、内容を比較できません。",
+  "scm.multiDiff.tooLarge": "ファイルが大きすぎるため、差分を開きません。",
   "scm.graph.detachCheckout": "チェックアウト（デタッチ）",
   "scm.graph.createBranch": "ブランチを作成…",
   "scm.graph.createTag": "タグを作成…",

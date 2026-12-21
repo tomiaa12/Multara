@@ -9,7 +9,9 @@ import FileTypeIcon from "../FileTypeIcon.vue";
 import ContextMenu, { type ContextMenuItem } from "../ui/ContextMenu.vue";
 import UiButton from "../ui/UiButton.vue";
 import ScmCommitBox from "./ScmCommitBox.vue";
+import ScmHookBanner from "./ScmHookBanner.vue";
 import ScmResourceList from "./ScmResourceList.vue";
+import type { GitHookFailure } from "../workbench/git-hook-error";
 import { useRemoteStore } from "../../stores/remote";
 import {
   SCM_GROUP_ORDER,
@@ -51,6 +53,9 @@ const props = defineProps<{
   mergeSession?: MergeSession | null;
   /** 来源工作区已有未结束的冲突合并，不能再开一次 */
   sourceMergeActive?: boolean;
+  /** 这个仓库最近一次被本地钩子拦住的结果，画在提交按钮下面 */
+  hookFailure?: GitHookFailure | null;
+  hookBusy?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -81,6 +86,8 @@ const emit = defineEmits<{
   discard: [files: Array<{ path: string; worktreeStatus: string }>];
   attach: [file: { workspaceId: string; path: string; isDirectory?: boolean }];
   error: [message: string];
+  repairHook: [];
+  skipHooks: [];
 }>();
 
 const remote = useRemoteStore();
@@ -594,6 +601,13 @@ function onPrimary() {
             @menu="openAt($event, 'commit')"
             @generate="emit('generate')"
             @settings="emit('openSettings', 'commit')"
+          />
+          <ScmHookBanner
+            v-if="hookFailure"
+            :failure="hookFailure"
+            :busy="hookBusy"
+            @repair="emit('repairHook')"
+            @skip="emit('skipHooks')"
           />
           <ScmResourceList
             :workspace-id="workspace.id"

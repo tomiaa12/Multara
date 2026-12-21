@@ -2439,6 +2439,8 @@ const catalog: MessageCatalog = {
   "scm.graph.loadMore": "載入更多",
   "scm.graph.openFile": "開啟檔案",
   "scm.graph.openChanges": "開啟變更",
+  "scm.multiDiff.binary": "二進位檔案，無法比較內容。",
+  "scm.multiDiff.tooLarge": "檔案過大，未開啟對照。",
   "scm.graph.detachCheckout": "檢出（分離）",
   "scm.graph.createBranch": "建立分支…",
   "scm.graph.createTag": "建立標記…",

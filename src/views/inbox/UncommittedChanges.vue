@@ -3,12 +3,13 @@ import { computed, onMounted, ref, watch } from "vue";
 import { t } from "../../i18n";
 import * as backend from "../../services/backend";
 import CommitMultiDiffEditor, { type CommitDiffFile } from "../../components/scm/CommitMultiDiffEditor.vue";
+import { stubCommitDiffFile } from "../../components/scm/commit-multi-diff-load";
 import Codicon from "../../components/ui/Codicon.vue";
 import ContextMenu, { type ContextMenuItem } from "../../components/ui/ContextMenu.vue";
 import FileTypeIcon from "../../components/FileTypeIcon.vue";
 import UiButton from "../../components/ui/UiButton.vue";
-import { isMediaPath, loadScmDiff } from "../../components/workbench/scm-diff";
-import { scmGroups, scmResourceLetter, type ScmGroupId } from "../../components/workbench/scm-groups";
+import { loadScmDiff } from "../../components/workbench/scm-diff";
+import { scmGroups, scmResourceLetter, type ScmGroupId, type ScmOpenTarget } from "../../components/workbench/scm-groups";
 import { fileNameOf } from "../../components/workbench/workspace-mode";
 
 const SIDE_KEY = "multara.inbox.uncommitted.sideBySide";
@@ -32,6 +33,7 @@ const emit = defineEmits<{
 }>();
 
 const files = ref<CommitDiffFile[]>([]);
+const targets = ref<ScmOpenTarget[]>([]);
 const loading = ref(false);
 const sideBySide = ref(localStorage.getItem(SIDE_KEY) !== "0");
 const wordWrap = ref(localStorage.getItem(WRAP_KEY) !== "0");
@@ -109,31 +111,12 @@ const rows = computed<FileRow[]>(() => {
 /** 无更改时不拆文件列表栏，避免主区与侧栏各显示一遍空状态。 */
 const showFilesPane = computed(() => filesOpen.value && files.value.length > 0);
 
-const DIFF_LOAD_CONCURRENCY = 4;
 let loadTicket = 0;
-
-async function mapPool<T, R>(
-  items: T[],
-  concurrency: number,
-  mapper: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  async function worker() {
-    while (next < items.length) {
-      const index = next;
-      next += 1;
-      results[index] = await mapper(items[index]);
-    }
-  }
-  const workers = Math.min(Math.max(1, concurrency), Math.max(1, items.length));
-  await Promise.all(Array.from({ length: workers }, () => worker()));
-  return results;
-}
 
 async function load() {
   if (!props.projectId) {
     files.value = [];
+    targets.value = [];
     return;
   }
   const ticket = ++loadTicket;
@@ -141,7 +124,7 @@ async function load() {
   try {
     const repos = await backend.listProjectGitStatus(props.projectId);
     if (ticket !== loadTicket) return;
-    const targets: Array<{ workspaceId: string; path: string; group: ScmGroupId; status: string }> = [];
+    const next: ScmOpenTarget[] = [];
     const seen = new Set<string>();
     for (const repo of repos ?? []) {
       const groups = scmGroups(repo.changes ?? []);
@@ -150,7 +133,7 @@ async function load() {
           const key = `${repo.workspaceId}\n${file.path}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          targets.push({
+          next.push({
             workspaceId: repo.workspaceId,
             path: file.path,
             group,
@@ -159,66 +142,55 @@ async function load() {
         }
       }
     }
-    // 先亮出路径列表，再限流拉 diff，避免 Promise.all 打爆后端卡死界面。
-    files.value = targets.map((target) => ({
-      path: target.path,
-      status: target.status,
-      original: "",
-      modified: "",
-      language: "plaintext",
-      binary: isMediaPath(target.path),
-    }));
-    const loaded = await mapPool(targets, DIFF_LOAD_CONCURRENCY, async (target) => {
-      if (isMediaPath(target.path)) {
-        return {
-          path: target.path,
-          status: target.status,
-          original: "",
-          modified: "",
-          language: "plaintext",
-          binary: true,
-        } satisfies CommitDiffFile;
-      }
-      const diff = await loadScmDiff(target, {
-        readWorktree: async (path) => {
-          try {
-            const file = await backend.readWorkspaceFile(target.workspaceId, path);
-            return {
-              content: file.content,
-              language: file.language,
-              media: file.media,
-            };
-          } catch (cause) {
-            if (cause instanceof backend.FileMissingError) return null;
-            throw cause;
-          }
-        },
-        readIndex: async (path) => {
-          const file = await backend.gitIndexFile(target.workspaceId, path);
-          return { content: file.content, binary: file.binary };
-        },
-        readRevision: async (revision, path) => {
-          const file = await backend.gitRevisionFile(target.workspaceId, revision, path);
-          return { content: file.content, binary: file.binary };
-        },
-      });
-      return {
-        path: target.path,
-        status: target.status,
-        original: diff.original,
-        modified: diff.modified,
-        language: diff.language,
-        binary: diff.binary,
-      } satisfies CommitDiffFile;
-    });
-    if (ticket !== loadTicket) return;
-    files.value = loaded;
+    targets.value = next;
+    files.value = next.map((target) => stubCommitDiffFile(target));
   } catch {
     if (ticket !== loadTicket) return;
     files.value = [];
+    targets.value = [];
   } finally {
     if (ticket === loadTicket) loading.value = false;
   }
+}
+
+async function loadUncommittedFile(file: CommitDiffFile): Promise<CommitDiffFile> {
+  const target = targets.value.find((item) => item.path === file.path);
+  if (!target) throw new Error(file.path);
+  const diff = await loadScmDiff(target, {
+    readWorktree: async (path) => {
+      try {
+        const next = await backend.readWorkspaceFile(target.workspaceId, path);
+        return {
+          content: next.content,
+          language: next.language,
+          media: next.media,
+        };
+      } catch (cause) {
+        if (cause instanceof backend.FileMissingError) return null;
+        throw cause;
+      }
+    },
+    readIndex: async (path) => {
+      const next = await backend.gitIndexFile(target.workspaceId, path);
+      return { content: next.content, binary: next.binary };
+    },
+    readRevision: async (revision, path) => {
+      const next = await backend.gitRevisionFile(target.workspaceId, revision, path);
+      return { content: next.content, binary: next.binary };
+    },
+  });
+  return {
+    ...file,
+    original: diff.original,
+    modified: diff.modified,
+    language: diff.language,
+    binary: diff.binary,
+    loaded: true,
+  };
+}
+
+function patchUncommittedFile(file: CommitDiffFile) {
+  files.value = files.value.map((item) => (item.path === file.path ? file : item));
 }
 
 function pickFile(row: FileRow) {
@@ -298,6 +270,9 @@ defineExpose({ refresh: load });
           :word-wrap="wordWrap"
           :expand-epoch="expandEpoch"
           :focus-path="focusPath"
+          :load-file="loadUncommittedFile"
+          @update-file="patchUncommittedFile"
+          @update-files="files = $event"
         />
       </div>
       <aside

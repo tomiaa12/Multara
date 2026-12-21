@@ -115,14 +115,6 @@ const error = ref("");
 const notice = ref("");
 const hookFailure = ref<GitHookFailure | null>(null);
 const hookPlan = ref<{ workspaceId: string; kind: HookPlanKind } | null>(null);
-const hookLines = computed(() =>
-  (hookFailure.value?.message ?? "")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean),
-);
-const hookTitle = computed(() => hookLines.value[0] ?? "");
-const hookDetails = computed(() => hookLines.value.slice(1));
 const messages = reactive<Record<string, string>>({});
 /** 每个工作区上一次由 git 填入的提交说明，用来判断用户有没有改过。 */
 const preparedCommitMessages = new Map<string, string>();
@@ -312,6 +304,7 @@ async function run(
       hookFailure.value = parsed;
       hookPlan.value = plan;
       error.value = parsed.message;
+      setExpanded(plan.workspaceId, true);
     } else {
       error.value = cause instanceof Error ? cause.message : String(cause);
     }
@@ -670,17 +663,7 @@ defineExpose({ refresh, revealCommit });
           <Codicon name="refresh" />
         </UiButton>
       </template>
-    <div v-if="hookFailure" class="scm-hook">
-      <div class="scm-hook-copy">
-        <p class="scm-hook-title">{{ hookTitle }}</p>
-        <p v-for="(line, index) in hookDetails" :key="index" class="scm-hook-line">{{ line }}</p>
-      </div>
-      <div class="scm-hook-options">
-        <UiButton v-if="hookFailure.repairable" size="small" variant="primary" type="button" :disabled="anyBusy" @click="repairHookRuntime">{{ t("scm.repairRuntime") }}</UiButton>
-        <UiButton v-if="hookFailure.skippable" size="small" type="button" :disabled="anyBusy" @click="skipHooksOnce">{{ t("scm.skipHooks") }}</UiButton>
-      </div>
-    </div>
-    <UiNotice v-else-if="error" class="scm-error" tone="error" sticky :message="error" @close="error = ''" />
+    <UiNotice v-if="error && !hookFailure" class="scm-error" tone="error" sticky :message="error" @close="error = ''" />
     <UiNotice v-else-if="notice" class="scm-notice" :message="notice" @close="notice = ''" />
     <p v-if="!loading && !items.length" class="tree-empty">{{ t("scm.addFirst") }}</p>
 
@@ -698,6 +681,8 @@ defineExpose({ refresh, revealCommit });
       :selected="item.workspace.id === selectedWorkspaceId"
       :merge-session="store.mergeSessionFor(item.workspace.id)"
       :source-merge-active="sourceMergeActive(item.workspace.id)"
+      :hook-failure="hookPlan?.workspaceId === item.workspace.id ? hookFailure : null"
+      :hook-busy="anyBusy"
       @select="selectedWorkspaceId = item.workspace.id"
       @merge-into="mergeDialogWorkspaceId = item.workspace.id"
       @finish-merge="finishMerge(item.workspace)"
@@ -726,6 +711,8 @@ defineExpose({ refresh, revealCommit });
       @discard="discard(item.workspace.id, $event)"
       @attach="emit('attachFile', $event)"
       @error="error = $event"
+      @repair-hook="repairHookRuntime"
+      @skip-hooks="skipHooksOnce"
     />
     </UiPane>
 

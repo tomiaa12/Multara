@@ -53,11 +53,13 @@ import { applyKeepHunk, applyReversePatch } from "../utils/diff-engine";
 import ChatPanel from "./ChatPanel.vue";
 import AddWorkspaceModal from "./dashboard/AddWorkspaceModal.vue";
 import ExplorerTreeList from "./workbench/ExplorerTreeList.vue";
+import WorkspaceExplorer from "./workbench/WorkspaceExplorer.vue";
 import FileTypeIcon from "./FileTypeIcon.vue";
 import EditorTabButton from "./workbench/EditorTabButton.vue";
 import { keepUnloadedCanvasTab, requirementSessionIds, visibleCanvasInstances } from "./workbench/canvas-tabs";
 import SourceControlPanel from "./SourceControlPanel.vue";
 import CommitMultiDiffEditor, { type CommitDiffFile } from "./scm/CommitMultiDiffEditor.vue";
+import { stubCommitDiffFile } from "./scm/commit-multi-diff-load";
 import GitDiffEditor from "./scm/GitDiffEditor.vue";
 import ContextMenu, { type ContextMenuItem } from "./ui/ContextMenu.vue";
 import { explorerKey, explorerShortcutLabels, type ExplorerKeyResult } from "./workbench/explorer-keys";
@@ -284,6 +286,34 @@ const chatPanel = ref<{
   clearComposer: () => void;
   focus: () => void;
 } | null>(null);
+const explorerPane = ref<{
+  revealOpenedFile: () => Promise<void>;
+  revealEntry: (workspaceId: string, path: string, isDirectory: boolean) => Promise<void>;
+  refresh: () => void;
+  load: (options?: { silent?: boolean; preserve?: boolean }) => Promise<void>;
+  startCreateInSelection: (isFolder: boolean) => void;
+  focusSelectedTreeRow: () => void;
+  selectedTree: { workspaceId: string; path: string; isDirectory: boolean } | null;
+  onExplorerKeydown: (event: KeyboardEvent, workspaceId?: string, entry?: FileEntry) => void;
+  handleDragOver: (event: DragEvent) => void;
+  handleDrop: (event: DragEvent) => Promise<void>;
+  handleNativeOsDrop: (event: Event) => void;
+  dropWorkspaceUi: (workspaceId: string) => void;
+} | null>(null);
+
+function explorerDirtyCount(workspaceId: string, path: string) {
+  return editorsUnder(workspaceId, path).filter((tab) => isEditorTabDirty(tab)).length;
+}
+
+function onExplorerRenameEditors(workspaceId: string, from: string, to: string) {
+  renameEditorsUnder(workspaceId, from, to);
+  renameLocalHistoryPath(workspaceId, from, to);
+}
+
+function revealOpenedFile() {
+  return explorerPane.value?.revealOpenedFile() ?? Promise.resolve();
+}
+
 const workspaceRoots = ref<Record<string, FileEntry[]>>({});
 const directoryChildren = ref<Record<string, FileEntry[]>>({});
 const expandedDirectories = ref(new Set<string>());
@@ -312,6 +342,7 @@ type EditorTab = {
     tabName?: string;
     /** MultiDiff：一次打开整个提交 */
     commitFiles?: CommitDiffFile[];
+    commitTargets?: ScmOpenTarget[];
     /** 这份 diff 从哪一组打开，用来决定槽上的暂存 / 还原 */
     source?: { group: ScmOpenTarget["group"]; status?: string };
   };
@@ -1755,7 +1786,7 @@ async function refreshWorkspaceAfterDiskChange() {
   try {
     refreshNavigationIndex();
     await Promise.all([
-      loadWorkspaceRoots({ silent: true, preserve: true }),
+      explorerPane.value?.load({ silent: true, preserve: true }) ?? Promise.resolve(),
       refreshGitViews(),
     ]);
     await refreshActiveFile();
@@ -1853,51 +1884,6 @@ async function refreshTreeLevel(workspaceId: string, dirPath: string) {
     key,
     listTreeLevel(workspaceId, dirPath),
   );
-}
-
-let revealTreeToken = 0;
-
-async function revealOpenedFile() {
-  const token = ++revealTreeToken;
-  const file = openedFileTarget();
-  if (!file) {
-    clearTreeSelection();
-    return;
-  }
-  const ancestorsLoaded = await loadTreeAncestors(file.workspaceId, file.path);
-  if (token !== revealTreeToken) return;
-  const parent = parentPathOf(file.path);
-  const listed = () =>
-    treeLevelEntries(file.workspaceId, parent).some((entry) => entry.path === file.path);
-  let onDisk = listed();
-  const missing = diffStore.missingFiles.has(`${file.workspaceId}\n${file.path}`);
-  if (ancestorsLoaded && !onDisk && !missing) {
-    try {
-      await refreshTreeLevel(file.workspaceId, parent);
-      onDisk = listed();
-    } catch {
-      onDisk = false;
-    }
-  }
-  if (token !== revealTreeToken) return;
-  if (!ancestorsLoaded || (!onDisk && !missing)) {
-    clearTreeSelection();
-    return;
-  }
-  const settings = explorer.settings.value;
-  if (!settings.autoReveal) return;
-  if (isExcluded(file.path, fileNameOf(file.path), settings.autoRevealExclude, () => false)) return;
-  expandTreeAncestors(file.workspaceId, file.path);
-  selectTreeEntry(file.workspaceId, file.path, false);
-  await nextTick();
-  if (token !== revealTreeToken) return;
-  if (settings.autoReveal === "focusNoScroll") {
-    focusSelectedTreeRow();
-    return;
-  }
-  fileTreeEl.value
-    ?.querySelector(".tree-entry.selected")
-    ?.scrollIntoView({ block: "nearest" });
 }
 
 async function loadTreeDirectory(workspaceId: string, path: string) {
@@ -2116,6 +2102,7 @@ function dropWorkspaceUi(workspaceId: string) {
   for (const tab of terminalTabs.value.filter((item) => item.workspaceId === workspaceId)) {
     void killTerminal(tab.id);
   }
+  explorerPane.value?.dropWorkspaceUi(workspaceId);
   if (selectedTree.value?.workspaceId === workspaceId) clearTreeSelection();
   expandedWorkspaces.value = new Set(
     [...expandedWorkspaces.value].filter((id) => id !== workspaceId),
@@ -3857,7 +3844,7 @@ function onOpenEditorsMenuSelect(id: string) {
 
 function revealEditorInTree(tab: EditorTab) {
   leftTab.value = "files";
-  void explorer.revealEntry(tab.workspaceId, tab.path, false);
+  void explorerPane.value?.revealEntry(tab.workspaceId, tab.path, false);
 }
 
 async function compareTabWithSaved(tab: EditorTab) {
@@ -3921,7 +3908,7 @@ function revealActiveExplorerFile() {
   const file = openedFileTarget();
   if (!file) return;
   leftTab.value = "files";
-  void explorer.revealEntry(file.workspaceId, file.path, false);
+  void explorerPane.value?.revealEntry(file.workspaceId, file.path, false);
 }
 
 function treeNameParts(entry: ExplorerRow) {
@@ -3984,14 +3971,14 @@ function handleWorkbenchShortcuts(event: KeyboardEvent) {
     if (typing?.closest(".chat-composer, .composer-field, .tree-inline-input, .explorer-find-input")) return;
     event.preventDefault();
     event.stopPropagation();
-    startCreateInSelection(event.shiftKey);
+    explorerPane.value?.startCreateInSelection(event.shiftKey);
     return;
   }
   if (ctrl && event.shiftKey && !event.altKey && event.code === "KeyE") {
     event.preventDefault();
     event.stopPropagation();
     leftTab.value = "files";
-    void nextTick(focusSelectedTreeRow);
+    void nextTick(() => explorerPane.value?.focusSelectedTreeRow());
     return;
   }
   if (ctrl && !event.altKey && !event.shiftKey && event.code === "KeyP") {
@@ -4018,7 +4005,7 @@ function handleWorkbenchShortcuts(event: KeyboardEvent) {
   if (!ctrl && event.altKey && event.shiftKey && event.code === "KeyF") {
     event.preventDefault();
     event.stopPropagation();
-    const selected = selectedTree.value;
+    const selected = explorerPane.value?.selectedTree;
     if (selected) {
       const folder = selected.isDirectory ? selected.path : parentPathOf(selected.path);
       void findInFolder(selected.workspaceId, folder);
@@ -4031,7 +4018,7 @@ function handleWorkbenchShortcuts(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null;
   if (target?.closest(".chat-composer, .composer-field, input, textarea, [contenteditable='true']")) return;
   if (target?.closest(".file-tree, .explorer-folders")) {
-    onExplorerKeydown(event);
+    explorerPane.value?.onExplorerKeydown(event);
   }
 }
 
@@ -4214,7 +4201,7 @@ async function openTerminalPath(payload: { path: string; isDirectory: boolean; l
   if (!match) return;
   if (payload.isDirectory) {
     leftTab.value = "files";
-    void explorer.revealEntry(match.workspaceId, match.path, true);
+    void explorerPane.value?.revealEntry(match.workspaceId, match.path, true);
     return;
   }
   await openEditorFile(match.workspaceId, match.path, {
@@ -5095,51 +5082,78 @@ async function onBlameAction(action: BlameWorkbenchAction) {
   }
 }
 
+function scmCommitDiffReaders(workspaceId: string) {
+  return {
+    readWorktree: async (path: string) => {
+      if (props.preview) {
+        const file = previewFileContent(path, workspaceId);
+        return { content: file.content, language: file.language, media: file.media };
+      }
+      try {
+        const file = await backend.readWorkspaceFile(workspaceId, path);
+        return { content: file.content, language: file.language, media: file.media };
+      } catch (cause) {
+        if (cause instanceof backend.FileMissingError) return null;
+        throw cause;
+      }
+    },
+    readIndex: async (path: string) => {
+      if (props.preview) return { content: "", binary: false };
+      const file = await backend.gitIndexFile(workspaceId, path);
+      return { content: file.content, binary: file.binary };
+    },
+    readRevision: async (revision: string, path: string) => {
+      if (props.preview) return { content: "", binary: false };
+      const file = await backend.gitRevisionFile(workspaceId, revision, path);
+      return { content: file.content, binary: file.binary };
+    },
+  };
+}
+
+function activeCommitDiffTab() {
+  return editorTabs.value.find((item) => tabKey(item) === activeEditorKey.value) ?? null;
+}
+
+async function loadActiveCommitDiffFile(file: CommitDiffFile): Promise<CommitDiffFile> {
+  const tab = activeCommitDiffTab();
+  const target = tab?.gitDiff?.commitTargets?.find((item) => item.path === file.path);
+  if (!target) throw new Error(file.path);
+  const loaded = await loadScmDiff(target, scmCommitDiffReaders(target.workspaceId));
+  return {
+    ...file,
+    original: loaded.original,
+    modified: loaded.modified,
+    language: loaded.language,
+    binary: loaded.binary,
+    loaded: true,
+  };
+}
+
+function patchActiveCommitDiffFile(file: CommitDiffFile) {
+  const tab = activeCommitDiffTab();
+  if (!tab?.gitDiff?.commitFiles) return;
+  tab.gitDiff = {
+    ...tab.gitDiff,
+    commitFiles: tab.gitDiff.commitFiles.map((item) => (item.path === file.path ? file : item)),
+  };
+}
+
+function patchActiveCommitDiffFiles(files: CommitDiffFile[]) {
+  const tab = activeCommitDiffTab();
+  if (!tab?.gitDiff) return;
+  tab.gitDiff = { ...tab.gitDiff, commitFiles: files };
+}
+
 /**
  * 打开更改：单个 MultiDiff tab，标题 `hash - subject`。
  * 斜体预览 tab（pinned=false）：单击打开；再开其它文件会顶替；双击 / 钉住 / 编辑后固定。
+ * 先列出文件，对照正文等滚到可见处再读。
  */
 async function openSourceControlChanges(payload: ScmOpenChangesPayload) {
   if (!payload.targets.length) return;
   error.value = "";
   try {
-    const files = await Promise.all(
-      payload.targets.map(async (target) => {
-        const loaded = await loadScmDiff(target, {
-          readWorktree: async (path) => {
-            if (props.preview) {
-              const file = previewFileContent(path, target.workspaceId);
-              return { content: file.content, language: file.language, media: file.media };
-            }
-            try {
-              const file = await backend.readWorkspaceFile(target.workspaceId, path);
-              return { content: file.content, language: file.language, media: file.media };
-            } catch (cause) {
-              if (cause instanceof backend.FileMissingError) return null;
-              throw cause;
-            }
-          },
-          readIndex: async (path) => {
-            if (props.preview) return { content: "", binary: false };
-            const file = await backend.gitIndexFile(target.workspaceId, path);
-            return { content: file.content, binary: file.binary };
-          },
-          readRevision: async (revision, path) => {
-            if (props.preview) return { content: "", binary: false };
-            const file = await backend.gitRevisionFile(target.workspaceId, revision, path);
-            return { content: file.content, binary: file.binary };
-          },
-        });
-        return {
-          path: target.path,
-          status: target.status || "M",
-          original: loaded.original,
-          modified: loaded.modified,
-          language: loaded.language,
-          binary: loaded.binary,
-        } satisfies CommitDiffFile;
-      }),
-    );
+    const files = payload.targets.map((target) => stubCommitDiffFile(target));
     const id = `${payload.workspaceId}:commit-multi:${payload.commit}`;
     const first = files[0];
     const existing = editorTabs.value.find((tab) => tab.gitDiff?.id === id);
@@ -5151,6 +5165,20 @@ async function openSourceControlChanges(payload: ScmOpenChangesPayload) {
       size: first?.modified.length ?? 0,
       readOnly: true,
     };
+    if (existing?.gitDiff) {
+      existing.gitDiff = {
+        ...existing.gitDiff,
+        label: payload.title,
+        tabName: payload.title,
+        commitTargets: payload.targets,
+        commitFiles: existing.gitDiff.commitFiles?.length ? existing.gitDiff.commitFiles : files,
+      };
+      existing.file = file;
+      existing.original = file.content;
+      existing.detectedLanguage = file.language;
+      activateEditorTab(existing);
+      return;
+    }
     const gitDiff = {
       id,
       original: first?.original ?? "",
@@ -5160,15 +5188,8 @@ async function openSourceControlChanges(payload: ScmOpenChangesPayload) {
       short: "",
       tabName: payload.title,
       commitFiles: files,
+      commitTargets: payload.targets,
     };
-    if (existing?.gitDiff) {
-      existing.gitDiff = gitDiff;
-      existing.file = file;
-      existing.original = file.content;
-      existing.detectedLanguage = file.language;
-      activateEditorTab(existing);
-      return;
-    }
     const tab: EditorTab = {
       workspaceId: payload.workspaceId,
       path: file.path,
@@ -5714,6 +5735,10 @@ function workbenchDropZone(event: DragEvent) {
 }
 
 function onWorkbenchDragOver(event: DragEvent) {
+  if (explorerPane.value) {
+    explorerPane.value.handleDragOver(event);
+    return;
+  }
   const zone = workbenchDropZone(event);
   if (zone === "composer") return;
   const types = event.dataTransfer ? Array.from(event.dataTransfer.types) : [];
@@ -5751,6 +5776,10 @@ async function importOsDroppedItems(items: DroppedItem[], zone: string | null, c
 }
 
 async function attachDroppedFiles(event: DragEvent) {
+  if (explorerPane.value) {
+    await explorerPane.value.handleDrop(event);
+    return;
+  }
   const fromTree = readWorkspaceFileDragData(event.dataTransfer);
   const items = collectDroppedItems(event.dataTransfer);
   if (!fromTree && !items.length) return;
@@ -5769,6 +5798,10 @@ async function attachDroppedFiles(event: DragEvent) {
 }
 
 function onNativeOsDrop(event: Event) {
+  if (explorerPane.value) {
+    explorerPane.value.handleNativeOsDrop(event);
+    return;
+  }
   const detail = (event as CustomEvent<OsDropDetail>).detail;
   const paths = detail?.paths ?? [];
   if (!paths.length) return;
@@ -6415,7 +6448,6 @@ onMounted(() => {
       passive: false,
     });
     bindSidebarTabs();
-    bindTreeStickyHead();
   });
   void backend.terminalProfiles().then((list) => {
     terminalProfiles.value = list;
@@ -6542,9 +6574,7 @@ watch(leftTab, async (next, previous) => {
   scrollActiveSidebarTabIntoView();
   updateSidebarTabOverflow();
   if (next === "files") {
-    fileTreeEl.value
-      ?.querySelector(".tree-entry.selected")
-      ?.scrollIntoView({ block: "center" });
+    void explorerPane.value?.revealOpenedFile();
   }
   if (revertSidebarTab) {
     revertSidebarTab = false;
@@ -6618,7 +6648,6 @@ watch(
     if (ids !== previous) {
       expandedWorkspaces.value = new Set(workspaces.value.map((item) => item.id));
       if (!props.preview) scheduleCodeIndex();
-      void loadWorkspaceRoots();
       void refreshGitStatuses();
       for (const workspace of workspaces.value) {
         void loadWorkspaceEditorSettings(workspace.id);
@@ -6859,14 +6888,35 @@ defineExpose({
         :apply-replace="applySearchReplace"
         @open="(workspaceId, path, line) => openFileAt(workspaceId, path, line, line)"
       />
-      <template v-if="leftTab === 'files'">
-      <div v-if="loading && !hasExplorerTree()" class="tree-empty">
-        {{ t("workbench.loadingTree") }}
-      </div>
-      <div v-else-if="!workspaces.length" class="tree-empty">
-        {{ t("workbench.noWorkspaces") }}
-      </div>
-      <UiPaneView v-else class="explorer-pane">
+      <WorkspaceExplorer
+        v-show="leftTab === 'files'"
+        ref="explorerPane"
+        :workspaces="workspaces"
+        :preview="preview"
+        :project-id="projectId"
+        :active-file="openedFileTarget()"
+        :open-editor-files="searchOpenEditorPaths"
+        :missing-files="diffStore.missingFiles"
+        :dirty-count="explorerDirtyCount"
+        @error="error = $event"
+        @open-file="(workspaceId, path, pin) => openEditorFile(workspaceId, path, { pin })"
+        @rename-editors="onExplorerRenameEditors"
+        @close-editors="closeEditorsUnder"
+        @attach="attachWorkspacePath"
+        @find-in-folder="findInFolder"
+        @open-terminal="openIntegratedTerminal"
+        @detach-workspace="confirmDetachWorkspace"
+        @open-git-change="openSourceControlChange"
+        @compare-files="compareTreeFiles"
+        @compare-with-saved="compareWithSaved"
+        @open-timeline="openTreeTimeline"
+        @git-changed="refreshGitViews"
+        @reconcile-editors="reconcileOpenEditors"
+        @insert-terminal-path="insertPathInTerminal"
+        @notice="(message) => store.reportComposerNotice(message, '', store.activeSessionId)"
+        @view-menu="openExplorerViewMenu"
+      >
+        <template #before>
         <UiPane
           v-if="showOpenEditors"
           :title="t('workbench.openEditors')"
@@ -6930,276 +6980,8 @@ defineExpose({
             </UiTooltip>
           </template>
         </UiPane>
-        <UiPane :title="t('workbench.folders')" fill actions-visible storage-key="multara.explorer.folders" :min-body="120" @contextmenu="openExplorerViewMenu">
-          <template #actions>
-          <UiButton
-            variant="ghost"
-            size="icon"
-            :disabled="remote.locked('fileWrite')"
-            :tip="remote.lockTip('fileWrite') || t('workbench.newFile')"
-            @click="startCreateInSelection(false)"
-          >
-            <Codicon name="new-file" />
-          </UiButton>
-          <UiButton
-            variant="ghost"
-            size="icon"
-            :disabled="remote.locked('fileWrite')"
-            :tip="remote.lockTip('fileWrite') || t('workbench.newFolder')"
-            @click="startCreateInSelection(true)"
-          >
-            <Codicon name="new-folder" />
-          </UiButton>
-          <UiButton
-            variant="ghost"
-            size="icon"
-            :tip="t('workbench.refresh')"
-            @click="refreshExplorer"
-          >
-            <Codicon name="refresh" />
-          </UiButton>
-          <UiButton
-            variant="ghost"
-            size="icon"
-            :tip="t('workbench.collapseAll')"
-            @click="collapseExplorer"
-          >
-            <Codicon name="collapse-all" />
-          </UiButton>
-          <!-- <UiButton
-            variant="ghost"
-            size="icon"
-            :tip="t('workbench.revealActiveFile')"
-            :disabled="!openedFileTarget()"
-            @click="revealActiveExplorerFile"
-          >
-            <Codicon name="target" />
-          </UiButton> -->
-          <UiButton
-            variant="ghost"
-            size="icon"
-            :tip="t('workbench.findWithShortcut', { keys: explorerKeys.find })"
-            @click="explorerFindOpen = true"
-          >
-            <Codicon name="search" />
-          </UiButton>
-          <UiButton
-            variant="ghost"
-            size="icon"
-            :tip="t('workbench.view')"
-            @click="openExplorerViewMenu"
-          >
-            <Codicon name="more" />
-          </UiButton>
-          </template>
-        <div class="explorer-folders" @contextmenu="onTreeBlankContextMenu">
-        <div v-motion="'fade'" v-if="explorerFindOpen" class="explorer-find">
-          <input
-            v-model="explorerFindQuery"
-            class="explorer-find-input"
-            type="search"
-            :placeholder="t('workbench.findPlaceholder')"
-            spellcheck="false"
-            @keydown.escape.stop.prevent="explorer.closeFind()"
-          />
-          <UiTooltip
-            :content="explorerFindMode === 'filter' ? t('workbench.filterMode') : t('workbench.highlightMode')"
-          >
-            <button
-              type="button"
-              class="explorer-find-mode"
-              @click="explorerFindMode = explorerFindMode === 'filter' ? 'highlight' : 'filter'"
-            >
-              <Codicon :name="explorerFindMode === 'filter' ? 'filter' : 'search'" />
-            </button>
-          </UiTooltip>
-          <UiTooltip :content="t('common.close')">
-            <button type="button" class="explorer-find-mode" @click="explorer.closeFind()">
-              <Codicon name="close" />
-            </button>
-          </UiTooltip>
-        </div>
-        <div
-          ref="fileTreeEl"
-          class="file-tree vs-scroll"
-          data-workspace-drop="explorer"
-          @click="onTreeBlankClick"
-          @contextmenu="onTreeBlankContextMenu"
-          @dragstart.prevent
-        >
-          <section
-            v-for="workspace in workspaces"
-            :key="workspace.id"
-            class="tree-workspace"
-          >
-            <div
-              class="tree-workspace-head"
-              :class="[
-                `is-${workspaceMode(workspace)}`,
-                {
-                  selected: isWorkspaceTreeSelected(workspace.id),
-                  focused: explorer.isFocused(explorerItemKey(workspace.id, '')),
-                  'is-cut': explorerCutKeys.has(explorerItemKey(workspace.id, '')),
-                  'is-drop': explorerDragOver?.key === explorerItemKey(workspace.id, '') && explorerDragOver.valid,
-                  'is-drop-invalid': explorerDragOver?.key === explorerItemKey(workspace.id, '') && !explorerDragOver.valid,
-                },
-              ]"
-              role="button"
-              tabindex="0"
-              :data-tree-key="explorerItemKey(workspace.id, '')"
-              @pointerdown="onWorkspacePointerDown(workspace, $event)"
-              @click="onWorkspaceHeadClick(workspace.id, $event)"
-              @keydown="onExplorerKeydown($event, workspace.id)"
-              @contextmenu="openTreeMenu(workspace.id, null, $event)"
-            >
-              <Codicon
-                name="chevron-down"
-                class="tree-chevron"
-                :class="{ 'is-open': expandedWorkspaces.has(workspace.id) }"
-                :size="10"
-              />
-              <FileTypeIcon
-                :name="workspace.kind === 'git' ? '.gitignore' : workspace.name"
-                :directory="workspace.kind !== 'git'"
-                :open="expandedWorkspaces.has(workspace.id)"
-              />
-              <UiTooltip :content="workspaceModeHint(workspace)">
-                <div class="tree-workspace-copy">
-                  <strong>{{ workspace.name }}</strong>
-                  <small>{{
-                    workspaceSubtitle(
-                      workspace,
-                      gitRepositoryByWorkspace.get(workspace.id)?.branch,
-                    )
-                  }}</small>
-                </div>
-              </UiTooltip>
-              <span
-                class="workspace-mode-pill"
-                :class="`pill-${workspaceMode(workspace)}`"
-              >
-                {{ workspaceModeLabel(workspace) }}
-              </span>
-            </div>
-            <template v-if="expandedWorkspaces.has(workspace.id)">
-              <ExplorerTreeList :nodes="explorerNodes(workspace.id)">
-                <template #row="{ entry, sticky }">
-                <div
-                  class="tree-entry"
-                  role="button"
-                  tabindex="0"
-                  :draggable="false"
-                  :class="[
-                    treeGitClass(workspace.id, entry),
-                    {
-                      'is-sticky': sticky,
-                      selected: isTreeSelected(workspace.id, entry.path) || compactRowActive(workspace.id, entry),
-                      focused: explorer.isFocused(treeKey(workspace.id, entry.path)) || compactRowActive(workspace.id, entry),
-                      loading: loadingDirectories.has(treeKey(workspace.id, entry.path)),
-                      dragging: draggingTreeKey === treeKey(workspace.id, entry.path),
-                      'is-cut': explorerCutKeys.has(treeKey(workspace.id, entry.path)),
-                      'is-ignored': explorer.isIgnored(workspace.id, entry.path),
-                      'is-excluded': entry.excluded,
-                      'is-nested': entry.nestedChild,
-                      'is-drop': explorerDragOver?.key === treeKey(workspace.id, entry.path) && explorerDragOver.valid,
-                      'is-drop-invalid': explorerDragOver?.key === treeKey(workspace.id, entry.path) && !explorerDragOver.valid,
-                    },
-                  ]"
-                  :data-tree-path="entry.path"
-                  :data-tree-key="treeKey(workspace.id, entry.path)"
-                  :style="{
-                    paddingLeft: `${treeRowPad(entry.depth)}px`,
-                    '--tree-depth': entry.depth,
-                  }"
-                  @click="entry.creating ? undefined : onTreeClick(workspace.id, entry, $event)"
-                  @dblclick="onTreeOpenPinned(workspace.id, entry)"
-                  @keydown="onTreeKeydown(workspace.id, entry, $event)"
-                  @pointerdown="onTreePointerDown(workspace.id, entry, $event)"
-                  @contextmenu="openTreeMenu(workspace.id, entry, $event)"
-                >
-                  <span
-                    v-for="level in entry.depth"
-                    :key="`guide:${level}`"
-                    class="tree-indent-guide"
-                    :class="{ innermost: level === entry.depth }"
-                    :style="{ left: `${treeGuideLeft(level)}px` }"
-                  />
-                  <Codicon
-                    v-if="entry.expandable"
-                    name="chevron-down"
-                    class="tree-chevron"
-                    :class="{ 'is-open': entry.expanded }"
-                    :size="10"
-                  />
-                  <span v-else class="tree-chevron" />
-                  <FileTypeIcon
-                    :name="entry.creating ? (treeEdit?.name || 'untitled') : (entry.compact ? entry.compact.names.at(-1)! : entry.name)"
-                    :directory="entry.creating ? treeEdit?.mode === 'folder' : entry.isDirectory"
-                    :open="entry.expanded"
-                  />
-                  <input
-                    v-if="treeEdit && (entry.creating || treeEdit.path === entry.path)"
-                    :ref="setTreeEditInput"
-                    v-model="treeEdit.name"
-                    class="tree-inline-input"
-                    spellcheck="false"
-                    @click.stop
-                    @pointerdown.stop
-                    @keydown.stop="onTreeEditKeydown"
-                    @blur="onTreeEditBlur"
-                  />
-                  <UiTooltip v-else-if="entry.compact" :content="explorerHoverTitle(entry)">
-                    <span class="tree-name tree-compact">
-                      <template v-for="(name, index) in entry.compact.names" :key="entry.compact.paths[index]">
-                        <span v-if="index" class="tree-compact-sep">/</span>
-                        <span
-                          class="tree-compact-seg"
-                          :class="{
-                            'is-current': explorer.isFocused(treeKey(workspace.id, entry.compact!.paths[index])) || isTreeSelected(workspace.id, entry.compact!.paths[index]),
-                            'is-drop': explorerDragOver?.key === treeKey(workspace.id, entry.compact!.paths[index]) && explorerDragOver.valid,
-                            'is-drop-invalid': explorerDragOver?.key === treeKey(workspace.id, entry.compact!.paths[index]) && !explorerDragOver.valid,
-                          }"
-                          :data-tree-key="treeKey(workspace.id, entry.compact!.paths[index])"
-                          @click="onCompactClick(workspace.id, entry.compact!.paths[index], $event)">{{ name }}</span>
-                      </template>
-                    </span>
-                  </UiTooltip>
-                  <UiTooltip v-else :content="explorerHoverTitle(entry)">
-                    <span class="tree-name">
-                      <span
-                        v-for="(part, index) in treeNameParts(entry)"
-                        :key="index"
-                        :class="{ 'is-match': part.hit }"
-                      >{{ part.text }}</span>
-                    </span>
-                  </UiTooltip>
-                  <span
-                    v-if="(entry.creating || treeEdit?.path === entry.path) && treeEditNotice"
-                    class="tree-edit-error"
-                    :class="`is-${treeEditNotice.severity}`"
-                  >{{ treeEditNotice.message }}</span>
-                  <UiTooltip
-                    v-if="entry.symlinkTarget"
-                    :content="`${entry.symlinkTarget} · ${t('workbench.symlinkSuffix')}`"
-                  >
-                    <span class="tree-symlink">
-                      <ArrowUpRight :size="12" />
-                    </span>
-                  </UiTooltip>
-                  <UiTooltip
-                    v-if="treeGitStatus(workspace.id, entry)"
-                    :content="treeGitBadgeTitle(workspace.id, entry)"
-                  >
-                    <GitStatusBadge :letter="treeGitStatus(workspace.id, entry)" :bubble="entry.isDirectory" />
-                  </UiTooltip>
-                </div>
-                </template>
-              </ExplorerTreeList>
-            </template>
-          </section>
-        </div>
-        </div>
-        </UiPane>
+        </template>
+        <template #after>
         <UiPane
           v-if="showOutlineView"
           :title="t('workbench.outline')"
@@ -7270,18 +7052,10 @@ defineExpose({
             @restore="restoreLocalHistoryEntry"
           />
         </UiPane>
-      </UiPaneView>
-      </template>
+        </template>
+      </WorkspaceExplorer>
       </div>
     </aside>
-    <ContextMenu
-      v-if="treeMenu"
-      :x="treeMenu.x"
-      :y="treeMenu.y"
-      :items="treeMenuItems"
-      @select="onTreeMenuSelect"
-      @close="treeMenu = null"
-    />
     <ContextMenu
       v-if="explorerViewMenu"
       :x="explorerViewMenu.x"
@@ -7305,11 +7079,6 @@ defineExpose({
       :items="openEditorsMenuItems"
       @select="onOpenEditorsMenuSelect"
       @close="openEditorsMenu = null"
-    />
-    <ExplorerDialog
-      v-if="explorerDialog"
-      :request="explorerDialog"
-      @resolve="explorer.resolveDialog"
     />
     <div
       v-if="showResizeHandles && !isDrawer"
@@ -7595,6 +7364,9 @@ defineExpose({
           :diff-id="activeGitDiff.id"
           :files="activeGitDiff.commitFiles"
           :theme="editorTheme"
+          :load-file="loadActiveCommitDiffFile"
+          @update-file="patchActiveCommitDiffFile"
+          @update-files="patchActiveCommitDiffFiles"
         />
         <GitDiffEditor
           v-else-if="activeGitDiff"
@@ -7787,16 +7559,6 @@ defineExpose({
           >
             {{ choice.label }}
           </button>
-        </div>
-      </div>
-    </UiModal>
-    <UiModal v-if="osFolderDropPrompt" @click.self="closeOsFolderDropPrompt">
-      <div class="modal explorer-os-folder-drop" role="dialog" aria-modal="true" :aria-label="osFolderDropMessage">
-        <h2>{{ osFolderDropMessage }}</h2>
-        <div class="modal-actions">
-          <UiButton @click="closeOsFolderDropPrompt">{{ t("common.cancel") }}</UiButton>
-          <UiButton @click="resolveOsFolderDrop('copy')">{{ osFolderDropCopyLabel }}</UiButton>
-          <UiButton variant="primary" @click="resolveOsFolderDrop('add')">{{ osFolderDropAddLabel }}</UiButton>
         </div>
       </div>
     </UiModal>

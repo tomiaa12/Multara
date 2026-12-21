@@ -2439,6 +2439,8 @@ const catalog: MessageCatalog = {
   "scm.graph.loadMore": "더 불러오기",
   "scm.graph.openFile": "파일 열기",
   "scm.graph.openChanges": "변경 열기",
+  "scm.multiDiff.binary": "바이너리 파일이라 내용을 비교할 수 없습니다.",
+  "scm.multiDiff.tooLarge": "파일이 너무 커서 비교를 열지 않았습니다.",
   "scm.graph.detachCheckout": "체크아웃(분리)",
   "scm.graph.createBranch": "브랜치 만들기…",
   "scm.graph.createTag": "태그 만들기…",

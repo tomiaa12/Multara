@@ -2439,6 +2439,8 @@ Who is this for? Any constraints?
   "scm.graph.loadMore": "Load more",
   "scm.graph.openFile": "Open file",
   "scm.graph.openChanges": "Open changes",
+  "scm.multiDiff.binary": "Binary file, cannot compare contents.",
+  "scm.multiDiff.tooLarge": "File is too large to open in the diff.",
   "scm.graph.detachCheckout": "Checkout (detached)",
   "scm.graph.createBranch": "Create branch…",
   "scm.graph.createTag": "Create tag…",
