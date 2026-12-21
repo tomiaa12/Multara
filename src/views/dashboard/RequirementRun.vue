@@ -5,20 +5,21 @@ import { createDragFrame } from "../../ui/drag-frame";
 import { LIST_DETAIL_MODE, type ListDetailMode, useListDetail } from "../../ui/list-detail";
 import { useViewport } from "../../ui/viewport";
 import ChatPanel from "../../components/ChatPanel.vue";
-import RequirementProjectRow from "../../components/dashboard/RequirementProjectRow.vue";
+import RequirementRunMenu from "../../components/dashboard/RequirementRunMenu.vue";
 import ContextMenu, { type ContextMenuItem } from "../../components/ui/ContextMenu.vue";
 import SegmentedTabs from "../../components/ui/SegmentedTabs.vue";
 import type { EditorSelectionContext } from "../../domain/types";
+import { isWorkflowNodeSession } from "../../domain/workflow";
 import { t } from "../../i18n";
 import { useAppStore } from "../../stores/app";
 import InboxToolRail from "../inbox/InboxToolRail.vue";
 import {
   matchesHomeFilter,
   orderHomeProjects,
-  projectSwitchWorkers,
   type HomeProject,
 } from "./project-home";
 import { RUN_RAIL_MAX, RUN_RAIL_MIN, readRunRail, writeRunRail } from "./requirement-home-mode";
+import { applyStoredOrder, runMenuOrder } from "./requirement-run-menu";
 
 const props = defineProps<{
   rows: HomeProject[];
@@ -58,7 +59,6 @@ const { mode: paneMode, back: backToList } = useListDetail(selectedId, { allowSp
 const railResizable = computed(() => paneMode.value === LIST_DETAIL_MODE.split && !viewport.touch.value && !viewport.isNarrow.value);
 const chatPanel = ref<{ focus: () => void; insertChip: (context: EditorSelectionContext) => void } | null>(null);
 const pickedWorkspaceId = ref("");
-const menu = ref<{ x: number; y: number; row: HomeProject } | null>(null);
 const statusMenuAt = ref<{ x: number; y: number } | null>(null);
 const railWidth = ref(readRunRail());
 const headEl = ref<HTMLElement | null>(null);
@@ -73,11 +73,16 @@ const modeTabs = computed(() => [
 ]);
 
 const visible = computed(() =>
-  orderHomeProjects(
-    props.rows.filter((row) => matchesHomeFilter(row, filter.value, query.value)),
-    filter.value,
+  applyStoredOrder(
+    orderHomeProjects(
+      props.rows.filter((row) => matchesHomeFilter(row, filter.value, query.value)),
+      filter.value,
+    ),
+    runMenuOrder.value,
   ),
 );
+
+const menu = ref<{ x: number; y: number; row: HomeProject } | null>(null);
 
 const selected = computed(() => props.rows.find((row) => row.id === selectedId.value) ?? null);
 
@@ -86,7 +91,7 @@ const sessionId = computed(() => {
   if (!projectId) return "";
   const taskIds = new Set((store.data?.tasks ?? []).map((task) => task.sessionId));
   const sessions = (store.data?.sessions ?? []).filter(
-    (item) => item.projectId === projectId && !taskIds.has(item.id),
+    (item) => item.projectId === projectId && !taskIds.has(item.id) && !isWorkflowNodeSession(item.id),
   );
   if (sessions.some((item) => item.id === store.activeSessionId)) return store.activeSessionId;
   const remembered = store.lastActiveSessionId(projectId);
@@ -141,12 +146,48 @@ watch(selectedId, () => {
   pickedWorkspaceId.value = "";
 });
 
-/** 用户点列表才聚焦输入框；visible 自动补选首项不抢焦点 */
-async function selectRow(id: string) {
-  selectedId.value = id;
+function projectChatSessionIds(projectId: string) {
+  const taskIds = new Set((store.data?.tasks ?? []).map((task) => task.sessionId));
+  return (store.data?.sessions ?? [])
+    .filter((session) =>
+      session.projectId === projectId
+      && !taskIds.has(session.id)
+      && !isWorkflowNodeSession(session.id),
+    )
+    .map((session) => session.id);
+}
+
+function openedTabs(projectId: string) {
+  store.seedOpenSessionTabs(projectId, projectChatSessionIds(projectId));
+  const opened = store.openedSessionIds(projectId);
+  const known = new Set(projectChatSessionIds(projectId));
+  return opened.filter((id) => known.has(id));
+}
+
+async function focusChat() {
   await nextTick();
   // 触屏上聚焦会立刻弹出软键盘挡住内容
   if (!viewport.touch.value) chatPanel.value?.focus();
+}
+
+/** 用户点需求：切到该需求上次的对话 tab。展开收起只走一级箭头。 */
+async function selectProject(id: string) {
+  const switching = selectedId.value !== id;
+  selectedId.value = id;
+  if (switching) {
+    const tabs = openedTabs(id);
+    const remembered = store.lastActiveSessionId(id);
+    const next = (remembered && tabs.includes(remembered) ? remembered : tabs[0]) ?? "";
+    if (next) await store.selectSession(next);
+  }
+  await focusChat();
+}
+
+async function selectSession(projectId: string, sessionId: string) {
+  selectedId.value = projectId;
+  store.addOpenSessionTab(projectId, sessionId);
+  await store.selectSession(sessionId);
+  await focusChat();
 }
 
 const statusMenuItems = computed<ContextMenuItem[]>(() => [
@@ -287,24 +328,15 @@ onBeforeUnmount(() => {
         </label>
       </div>
     </header>
-    <ul v-if="visible.length" class="inbox-list vs-scroll req-run-list" :aria-label="t('dashboard.run.listLabel')">
-      <li v-for="row in visible" :key="row.id">
-        <button
-          type="button"
-          :class="{ selected: row.id === selectedId, unread: row.unreadCount > 0 }"
-          @click="selectRow(row.id)"
-          @contextmenu="onRowContext(row, $event)"
-        >
-          <RequirementProjectRow
-            :name="row.name"
-            :session-ids="row.sessionIds"
-            :workers="projectSwitchWorkers(row).workers"
-            :idle-label="projectSwitchWorkers(row).idleLabel"
-            :unread-count="row.unreadCount"
-          />
-        </button>
-      </li>
-    </ul>
+    <RequirementRunMenu
+      v-if="visible.length"
+      :rows="visible"
+      :selected-id="selectedId"
+      :active-session-id="sessionId"
+      @select-project="selectProject"
+      @select-session="selectSession"
+      @context="onRowContext"
+    />
     <div v-else class="ds-empty inbox-rail-empty">
       <h3>{{ t("dashboard.noMatch") }}</h3>
       <p>{{ t("dashboard.noMatchHint") }}</p>

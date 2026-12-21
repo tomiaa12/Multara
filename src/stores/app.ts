@@ -1469,6 +1469,19 @@ export const useAppStore = defineStore("app", () => {
     persistOpenSessionTabs();
   }
 
+  function reorderOpenSessionTabs(projectId: string | null | undefined, ids: string[]) {
+    seedOpenSessionTabs(projectId);
+    const current = openedSessionIds(projectId);
+    const allowed = new Set(current);
+    const next = ids.filter((id) => allowed.has(id));
+    for (const id of current) {
+      if (!next.includes(id)) next.push(id);
+    }
+    if (next.join("|") === current.join("|")) return;
+    openSessionTabs.value = { ...openSessionTabs.value, [tabScope(projectId)]: next };
+    persistOpenSessionTabs();
+  }
+
   /**
    * 嵌入式查看一个不在会话列表里的会话（如运行视图里的 `wf-node:` 节点会话）：
    * 会话行不在 store 里时先刷新一次，再加载消息。不会把它设为 activeSessionId。
@@ -2468,6 +2481,7 @@ export const useAppStore = defineStore("app", () => {
     seedOpenSessionTabs,
     addOpenSessionTab,
     closeOpenSessionTabs,
+    reorderOpenSessionTabs,
     createChatSession,
     ensureProjectSession,
     updateSessionTitle,

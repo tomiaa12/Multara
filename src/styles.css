@@ -16142,6 +16142,161 @@ label.settings-row:hover {
   max-width: 100%;
   min-width: 0;
 }
+.req-run-menu {
+  display: grid;
+  align-content: start;
+  gap: var(--spacing-1);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: var(--spacing-2);
+  overflow: auto;
+  list-style: none;
+}
+.req-run-menu-group {
+  min-width: 0;
+}
+.req-run-menu-group.is-dragging,
+.req-run-menu-tabs > li.is-dragging {
+  opacity: 0.55;
+}
+.req-run-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  touch-action: none;
+  user-select: none;
+}
+.req-run-menu-item:hover {
+  background: var(--color-surface-hover);
+}
+.req-run-menu-item.selected,
+.req-run-menu-item.selected:hover {
+  border-color: var(--color-primary-border);
+  background: var(--color-primary-subtle);
+}
+.req-run-menu-toggle,
+.req-run-menu-project,
+.req-run-menu-tab,
+.req-run-menu-more,
+.req-run-menu-item button,
+.req-run-menu-tabs > li button,
+.req-run-menu-toggle:hover,
+.req-run-menu-project:hover,
+.req-run-menu-tab:hover,
+.req-run-menu-more:hover,
+.req-run-menu-item button:hover,
+.req-run-menu-tabs > li button:hover {
+  border-color: transparent;
+  background: transparent;
+  background-color: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.req-run-menu-toggle,
+.req-run-menu-project,
+.req-run-menu-tab,
+.req-run-menu-more {
+  border: 0;
+}
+.req-run-menu-toggle {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 28px;
+  padding: 0;
+  color: var(--color-text-secondary);
+}
+.req-run-menu-item.expanded .req-run-menu-toggle svg {
+  transform: rotate(90deg);
+}
+.req-run-menu-project {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--spacing-2) var(--spacing-2) var(--spacing-2) 0;
+  text-align: start;
+}
+.req-run-menu-tabs {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 2px 0 4px 18px;
+  list-style: none;
+}
+.req-run-menu-tabs > li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--radius-md);
+  touch-action: none;
+  user-select: none;
+}
+.req-run-menu-tabs > li:hover {
+  background: var(--color-surface-hover);
+}
+.req-run-menu-tabs > li.selected,
+.req-run-menu-tabs > li.selected:hover {
+  background: var(--color-primary-subtle);
+}
+.req-run-menu-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-1-5);
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  padding: 6px var(--spacing-2);
+  border-radius: var(--radius-md);
+  text-align: start;
+}
+.req-run-menu-tab.selected,
+.req-run-menu-tab.selected:hover {
+  color: var(--color-text);
+}
+.req-run-menu-tab-icon {
+  flex: 0 0 auto;
+  color: var(--color-text-secondary);
+}
+.req-run-menu-tab-icon.process-spinner {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+}
+.req-run-menu-tab-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+}
+.req-run-menu-more {
+  margin: 2px 0 2px 16px;
+  padding: 4px var(--spacing-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  text-align: start;
+}
+.req-run-menu-more:hover {
+  color: var(--color-text);
+}
+.req-run-menu-empty {
+  padding: 4px 8px 4px 18px;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+}
+.req-run-menu .ds-avatar-stack-more,
+.req-run-menu .ds-avatar-stack-more:hover {
+  background: var(--color-bg-tertiary);
+  background-color: var(--color-bg-tertiary);
+}
 .req-run .inbox-list button > .req-project-row {
   width: 100%;
   max-width: 100%;
