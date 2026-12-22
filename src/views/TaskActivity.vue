@@ -40,6 +40,7 @@ import {
   speakerForMessage,
   subtaskEmbedForMessage,
 } from "../components/chat/message-speaker";
+import { messageIsRunning } from "../components/chat/message-run-state";
 import AssignmentStack from "../components/chat/AssignmentStack.vue";
 import { collectLiveRuns } from "../components/agent-live-status";
 import {
@@ -284,9 +285,7 @@ function hideSpeaker(message: ChatMessage) {
 }
 
 function messageRunning(message: ChatMessage) {
-  if (!message.runId || store.runStates[message.runId]?.status !== "running") return false;
-  if (message.content.trim() && message.id !== `run:${message.runId}`) return false;
-  return true;
+  return messageIsRunning(message, message.runId ? store.runStates[message.runId]?.status : undefined);
 }
 
 function onChange(nodes: ComposerNode[]) {

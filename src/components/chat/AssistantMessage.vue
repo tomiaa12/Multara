@@ -31,6 +31,7 @@ import { genUiSendingIds, genUiSubmissions, sendGenUiAction } from "./ui-outboun
 import { toolResultUis } from "./genui/tool-ui";
 import McpAppFrame from "./McpAppFrame.vue";
 import { t } from "../../i18n";
+import { messageRunOpen } from "./message-run-state";
 import { decideWorkflowGate } from "../../services/backend";
 import { runQuickAction, type QuickActionLike } from "./workflow-gate-action";
 
@@ -65,6 +66,9 @@ const emit = defineEmits<{
   "pick-action": [prompt: string];
 }>();
 const store = useAppStore();
+const runOpen = computed(() =>
+  messageRunOpen(props.message.runId ? store.runStates[props.message.runId]?.status : undefined),
+);
 
 // 工作流审批：带 action 的快捷操作直接决定 gate，不发聊天消息
 const decidedGate = ref(false);
@@ -452,7 +456,7 @@ const outboundRecipient = computed(() => {
         {{ message.content || t("chat.runNoText") }}
       </div>
       <MessageFooter
-        v-if="!running && (bodyText.trim() || message.failureReason)"
+        v-if="!running && !runOpen && (bodyText.trim() || message.failureReason)"
         :content="footerText"
         :created-at="message.createdAt"
         :elapsed-ms="message.timeline.length ? null : message.elapsedMs"
@@ -460,7 +464,7 @@ const outboundRecipient = computed(() => {
         :message-id="message.id"
         :allow-fork="allowFork"
       />
-      <div v-if="message.quickActions.length && !running" class="quick-actions">
+      <div v-if="message.quickActions.length && !running && !runOpen" class="quick-actions">
         <UiButton
           v-for="action in message.quickActions"
           :key="action.label"

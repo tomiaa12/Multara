@@ -27,6 +27,7 @@ import { useDiffStore } from "./diff";
 import { mergeById, patchById } from "./merge-by-id";
 import { executeReask } from "./reask";
 import { applyAssistantChunk } from "../domain/assistant-text";
+import { mergePersistedMessages } from "../components/chat/message-run-state";
 import { hasAwaitingQuestion } from "../components/chat/question-state";
 import { isGenUiEnabled } from "../components/chat/genui/block";
 import { previewFromTimelineItem } from "../components/chat/agent-preview";
@@ -666,7 +667,7 @@ export const useAppStore = defineStore("app", () => {
       const status = runStates.value[message.runId]?.status;
       return status === "queued" || status === "running";
     });
-    messages.value[sessionId] = [...persisted, ...live];
+    messages.value[sessionId] = mergePersistedMessages(persisted, live);
   }
 
   /** 批准 / 继续完善 / 拒绝计划；后端按 planId + revision + action 幂等 */

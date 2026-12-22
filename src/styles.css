@@ -4990,6 +4990,119 @@ svg.process-spinner {
   cursor: pointer;
 }
 
+.workbench.is-embedded {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.workbench.is-embedded > .editor-area {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.workbench.is-embedded .editor-area > .editor-tabbar {
+  display: flex;
+}
+.workbench.is-embedded .editor-tabbar > .ds-tooltip-trigger > .ui-button[aria-pressed="true"],
+.workbench.is-embedded .editor-tabbar > .ui-button[aria-pressed="true"] {
+  color: var(--color-text);
+  background: var(--color-surface-hover);
+}
+.workbench.is-embedded .editor-host-body {
+  grid-row: 2 / 4;
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.workbench.is-embedded .editor-host-side {
+  position: absolute;
+  top: 35px;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-left: 0;
+  background: var(--color-bg);
+  transition: width var(--motion-duration-normal) var(--motion-ease);
+}
+.workbench.is-embedded .editor-host-side:has(.editor-host-side-pane.is-open) {
+  width: var(--editor-host-side-width, 280px);
+  border-left: 1px solid var(--color-border);
+}
+.workbench.is-embedded .editor-area:has(> .editor-host-side .editor-host-side-pane.is-open:not(.is-fill)) > .editor-host-body,
+.workbench.is-embedded .editor-area:has(> .editor-host-side .editor-host-side-pane.is-open:not(.is-fill)) > .editor-main,
+.workbench.is-embedded .editor-area:has(> .editor-host-side .editor-host-side-pane.is-open:not(.is-fill)) > .editor-welcome,
+.workbench.is-embedded .editor-area:has(> .editor-host-side .editor-host-side-pane.is-open:not(.is-fill)) > .editor-breadcrumbs,
+.workbench.is-embedded .editor-area:has(> .editor-host-side .editor-host-side-pane.is-open:not(.is-fill)) > .editor-browser,
+.workbench.is-embedded .editor-area:has(> .editor-host-side .editor-host-side-pane.is-open:not(.is-fill)) > .device-panel,
+.workbench.is-embedded .editor-area:has(> .editor-host-side .editor-host-side-pane.is-open:not(.is-fill)) > .editor-canvas {
+  margin-right: var(--editor-host-side-width, 280px);
+  width: calc(100% - var(--editor-host-side-width, 280px));
+  transition:
+    margin-right var(--motion-duration-normal) var(--motion-ease),
+    width var(--motion-duration-normal) var(--motion-ease);
+}
+.workbench.is-embedded .editor-host-side:has(.editor-host-side-pane.is-fill) {
+  width: 100%;
+  border-left: 0;
+  transition: none;
+}
+body.is-resizing-panels .workbench.is-embedded .editor-host-side,
+body.is-resizing-panels .workbench.is-embedded .editor-area > .editor-host-body,
+body.is-resizing-panels .workbench.is-embedded .editor-area > .editor-main,
+body.is-resizing-panels .workbench.is-embedded .editor-area > .editor-welcome,
+body.is-resizing-panels .workbench.is-embedded .editor-area > .editor-breadcrumbs,
+body.is-resizing-panels .workbench.is-embedded .editor-area > .editor-browser,
+body.is-resizing-panels .workbench.is-embedded .editor-area > .device-panel,
+body.is-resizing-panels .workbench.is-embedded .editor-area > .editor-canvas {
+  transition: none;
+}
+.workbench.is-embedded .editor-host-body > .inbox-surface-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.workbench.is-embedded .editor-host-body > .inbox-surface-pane > .inbox-requirements,
+.workbench.is-embedded .editor-host-body > .inbox-surface-pane > .inbox-browser,
+.workbench.is-embedded .editor-host-body > .inbox-surface-pane > .uncommitted-changes,
+.workbench.is-embedded .editor-host-body > .inbox-surface-pane > .source-control-panel,
+.workbench.is-embedded .editor-host-body > .inbox-surface-pane > .search-view,
+.workbench.is-embedded .editor-host-body > .inbox-surface-pane > .task-issue-side,
+.workbench.is-embedded .editor-host-body > .inbox-surface-pane > .device-panel,
+.workbench.is-embedded .editor-host-body > .inbox-surface-pane > .device-catalog,
+.workbench.is-embedded .editor-host-body > .inbox-surface-pane > .inbox-canvas {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+}
+.workbench.is-embedded .editor-host-side > .inbox-files-pane,
+.workbench.is-embedded .editor-host-side > .source-control-panel {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+.workbench.is-embedded .editor-host-side-pane.is-fill {
+  width: 100%;
+}
+.workbench.is-embedded .editor-host-side .inbox-files-resize {
+  left: 0;
+  right: auto;
+}
 .workbench {
   display: grid;
   grid-template-columns: minmax(160px, 20%) minmax(300px, 1fr) minmax(
@@ -9109,6 +9222,9 @@ body.is-dragging-workspace-file * {
 .editor-area:not(:has(.editor-tab)) > .editor-tabbar:not(:has(.diff-file-nav)) {
   display: none;
 }
+.workbench.is-embedded .editor-area:not(:has(.editor-tab)) > .editor-tabbar:not(:has(.diff-file-nav)) {
+  display: flex;
+}
 .editor-area:not(:has(.editor-tab)):not(:has(.editor-breadcrumbs)) > .editor-welcome {
   grid-row: 1 / 4;
 }
@@ -12597,7 +12713,8 @@ body.is-dragging-task .task-board {
   min-height: 0;
 }
 .inbox-stage-body > .inbox-surface-pane,
-.inbox-stage-body > .editor-area {
+.inbox-stage-body > .editor-area,
+.inbox-stage-body > .inbox-workbench {
   flex: 1;
   min-height: 0;
   min-width: 0;
@@ -12695,6 +12812,7 @@ body.is-dragging-task .task-board {
 }
 .inbox-stage-body.has-files > .inbox-browser,
 .inbox-stage-body.has-files > .editor-area,
+.inbox-stage-body.has-files > .inbox-workbench,
 .inbox-stage-body.has-files > .source-control-panel,
 .inbox-stage-body.has-files > .search-view {
   flex: 1 1 auto;

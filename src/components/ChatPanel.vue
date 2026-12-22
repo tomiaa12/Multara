@@ -72,6 +72,7 @@ import {
 import { lastUnansweredUser } from "./chat/unanswered-turn";
 import { followingUserAnswer } from "./chat/question-state";
 import { shouldHideAssistantSpeaker, subtaskEmbedForMessage } from "./chat/message-speaker";
+import { messageIsRunning } from "./chat/message-run-state";
 const emit = defineEmits<{
   "review-file": [file: { workspaceId: string; filePath: string }];
   "activate-session": [sessionId: string];
@@ -959,10 +960,7 @@ function messageRunning(message: ChatMessage) {
       && message.timeline.some((item) => item.eventType === "tool_use")
       && !message.timeline.some((item) => item.eventType === "tool_result");
   }
-  if (!message.runId || store.runStates[message.runId]?.status !== "running") return false;
-  // 已落库的中途回报和正在流式的 run: 气泡共用同一个 run。转圈只留在卡片底部。
-  if (message.content.trim() && message.id !== `run:${message.runId}`) return false;
-  return true;
+  return messageIsRunning(message, message.runId ? store.runStates[message.runId]?.status : undefined);
 }
 
 function namePreviewTab(content: string) {

@@ -4609,20 +4609,77 @@ pub(crate) fn list_chat_messages_blocking(
             .then_with(|| left.id.cmp(&right.id))
     });
     // 一次查出整个会话的时间线和附件，不要每条消息各查一次（N+1）。
+    let run_status = load_run_statuses(&db, &session_id)?;
     let mut timelines = load_session_timelines(&db, &session_id)?;
     let mut attachments = load_session_attachments(&db, &session_id)?;
-    for message in &mut messages {
-        if let Some(run_id) = &message.run_id {
-            if let Some(timeline) = timelines.remove(run_id) {
-                message.timeline = timeline.items;
-                message.truncated_before = timeline.truncated_before;
-            }
+    for (run_id, index) in timeline_owner_indexes(&messages, &run_status) {
+        if let Some(timeline) = timelines.remove(&run_id) {
+            messages[index].timeline = timeline.items;
+            messages[index].truncated_before = timeline.truncated_before;
         }
+    }
+    for message in &mut messages {
         message.attachments = attachments.remove(&message.id).unwrap_or_default();
     }
     crate::channel::feishu_send::attach_sends(&db, &mut messages)?;
     crate::channel::feishu_send::fill_outbound_speakers(&db, &mut messages)?;
     Ok(messages)
+}
+
+fn load_run_statuses(
+    db: &Connection,
+    session_id: &str,
+) -> Result<HashMap<String, String>, String> {
+    let mut statement = db
+        .prepare("SELECT id, status FROM agent_runs WHERE session_id=?1")
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(|error| error.to_string())?
+        .collect::<rusqlite::Result<HashMap<_, _>>>()
+        .map_err(|error| error.to_string())?;
+    Ok(rows)
+}
+
+/// 时间线只挂在这一轮的过程卡上。
+/// 运行中还没有 `run:{id}` 落库时，不挂到中途回报上，留给前端直播气泡。
+/// 结束后优先挂 `run:{id}`；收口删掉这条时，再挂到最后一条同 run 的消息。
+fn timeline_owner_indexes(
+    messages: &[ChatMessage],
+    statuses: &HashMap<String, String>,
+) -> HashMap<String, usize> {
+    let mut owners = HashMap::new();
+    for (index, message) in messages.iter().enumerate() {
+        let Some(run_id) = message.run_id.clone() else {
+            continue;
+        };
+        let live_id = format!("run:{run_id}");
+        let active = matches!(
+            statuses.get(&run_id).map(String::as_str),
+            Some("queued" | "running")
+        );
+        if message.id == live_id {
+            owners.insert(run_id, index);
+            continue;
+        }
+        if active {
+            continue;
+        }
+        let keep_live = owners
+            .get(&run_id)
+            .is_some_and(|current| messages[*current].id == live_id);
+        if keep_live {
+            continue;
+        }
+        let replace = match owners.get(&run_id) {
+            None => true,
+            Some(current) => message.created_at >= messages[*current].created_at,
+        };
+        if replace {
+            owners.insert(run_id, index);
+        }
+    }
+    owners
 }
 
 fn orphan_run_messages(
@@ -7984,6 +8041,8 @@ pub(crate) fn setting_value(db: &Connection, key: &str, default: &str) -> String
 
 #[cfg(test)]
 mod tests {
+    use crate::models::ChatMessage;
+
     #[cfg(unix)]
     #[test]
     fn directory_bytes_counts_only_real_files() {
@@ -7999,6 +8058,66 @@ mod tests {
         std::fs::write(other.join("nested.txt"), "xxxxxxxx").unwrap();
         std::os::unix::fs::symlink(&other, folder.join("linkdir")).unwrap();
         assert_eq!(super::directory_bytes(&folder), 4);
+    }
+
+    fn sample_message(id: &str, run_id: Option<&str>, created_at: &str) -> ChatMessage {
+        ChatMessage {
+            id: id.to_string(),
+            session_id: "s".to_string(),
+            turn_id: None,
+            role: "assistant",
+            content: String::new(),
+            run_id: run_id.map(str::to_string),
+            agent_id: None,
+            audience_type: Some("user"),
+            audience_id: None,
+            target_type: None,
+            target_id: None,
+            failure_reason: None,
+            elapsed_ms: None,
+            message_kind: "message",
+            quick_actions: Vec::new(),
+            timeline: Vec::new(),
+            truncated_before: None,
+            attachments: Vec::new(),
+            created_at: created_at.to_string(),
+            feedback: None,
+            source_type: None,
+            source_meta: None,
+            requested_mode: None,
+            run_mode: None,
+            usage: None,
+            feishu_sends: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn running_timeline_stays_off_an_interim_reply() {
+        let messages = vec![
+            sample_message("user", None, "t0"),
+            sample_message("interim", Some("r1"), "t2"),
+        ];
+        let statuses = HashMap::from([("r1".to_string(), "running".to_string())]);
+        assert!(super::timeline_owner_indexes(&messages, &statuses).is_empty());
+    }
+
+    #[test]
+    fn finished_timeline_prefers_the_run_card_over_an_interim_reply() {
+        let messages = vec![
+            sample_message("interim", Some("r1"), "t1"),
+            sample_message("run:r1", Some("r1"), "t2"),
+        ];
+        let statuses = HashMap::from([("r1".to_string(), "completed".to_string())]);
+        let owners = super::timeline_owner_indexes(&messages, &statuses);
+        assert_eq!(owners.get("r1").copied(), Some(1));
+    }
+
+    #[test]
+    fn finished_timeline_falls_back_to_the_surviving_reply() {
+        let messages = vec![sample_message("interim", Some("r1"), "t1")];
+        let statuses = HashMap::from([("r1".to_string(), "completed".to_string())]);
+        let owners = super::timeline_owner_indexes(&messages, &statuses);
+        assert_eq!(owners.get("r1").copied(), Some(0));
     }
 
     #[test]

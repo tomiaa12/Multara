@@ -221,6 +221,12 @@ const props = withDefaults(
     previewTitle?: string;
     previewSessionTitle?: string | null;
     previewBusy?: boolean;
+    /** 嵌在收件箱 / 对话模式右侧栏：只保留编辑器，不挂侧栏、聊天和全局宿主。 */
+    embedded?: boolean;
+    /** 宿主已经算好的工作区；嵌入时跟右侧栏同一份，避免再按会话重算。 */
+    workspaceList?: Workspace[] | null;
+    /** 宿主占用标签栏时，编辑器区改显示宿主内容。 */
+    hostTabActive?: boolean;
   }>(),
   {
     projectId: null,
@@ -231,6 +237,9 @@ const props = withDefaults(
     previewTitle: t("workbench.previewTitle"),
     previewSessionTitle: null,
     previewBusy: false,
+    embedded: false,
+    workspaceList: null,
+    hostTabActive: false,
   },
 );
 
@@ -241,7 +250,10 @@ const canvas = useCanvasStore();
 const diffStore = useDiffStore();
 const editorStatus = useEditorStatusStore();
 
+// keep-alive 缓存的工作台不卸载；停用期间不处理全局快捷键，runStates 相关 watcher 也冻结在停用前的值。
+const workbenchActive = ref(true);
 function ownsEditorStatus() {
+  if (props.embedded) return workbenchActive.value;
   return props.preview ? route.path === "/preview" : route.path.startsWith("/projects/");
 }
 const projectId = computed(() => props.projectId ?? "");
@@ -250,7 +262,9 @@ const project = computed(() =>
 );
 const detachedWorkspaceIds = ref(new Set<string>());
 const workspaces = computed(() => {
-  const source = props.preview
+  const source = props.workspaceList
+    ? props.workspaceList
+    : props.preview
     ? [previewWorkspace, previewWorkspaceB]
     : (() => {
         const shared =
@@ -475,6 +489,7 @@ const terminalPickChoices = computed(() => {
 const sidebarTabsEl = ref<HTMLElement | null>(null);
 const sidebarTabsOverflow = ref(false);
 let sidebarTabsObserver: ResizeObserver | null = null;
+let editorTabsObserver: ResizeObserver | null = null;
 const editorConfigByWorkspace = ref<Record<string, EditorConfigSection[]>>({});
 const indentOverrides = ref<Record<string, { insertSpaces: boolean; tabSize: number }>>({});
 const eolOverrides = ref<Record<string, EditorEol>>({});
@@ -710,8 +725,6 @@ const workspaceSummary = computed(() => {
   if (gitCount) return `${gitCount} Git`;
   return t("workbench.foldersOnly", { n: folderCount });
 });
-// keep-alive 缓存的工作台不卸载；停用期间不处理全局快捷键，runStates 相关 watcher 也冻结在停用前的值。
-const workbenchActive = ref(true);
 onActivated(() => {
   workbenchActive.value = true;
   syncActiveTerminalToVisible();
@@ -729,7 +742,7 @@ function whileWorkbenchActive<T>(getter: () => T): () => T {
 }
 // 需求名与项目数写到顶部标题栏。工作台被 keep-alive 缓存时不会卸载，
 // 离开需求菜单只是 deactivated，必须在停用时清掉，避免标题残留到其他页面。
-const titlebarActive = ref(!props.preview);
+const titlebarActive = ref(!props.preview && !props.embedded);
 watchEffect(() => {
   if (props.preview || !titlebarActive.value) return;
   const title = workspaceTitle.value;
@@ -744,7 +757,7 @@ function releaseTitlebar() {
   titlebarDetail.value = null;
 }
 onActivated(() => {
-  if (!props.preview) titlebarActive.value = true;
+  if (!props.preview && !props.embedded) titlebarActive.value = true;
 });
 onDeactivated(releaseTitlebar);
 onBeforeUnmount(releaseTitlebar);
@@ -1000,18 +1013,23 @@ const workbenchView = useWorkbenchView({
 const { isSingle, isDrawer, activeView, drawerOpen } = workbenchView;
 /** 单视图或触屏下不渲染拖宽手柄，栏宽由布局决定 */
 const showResizeHandles = computed(() => !isSingle.value && !viewport.touch.value);
-const workbenchStyle = computed(() => ({
-  gridTemplateColumns: workbenchColumns(
-    workbenchView.layout.value,
-    showResizeHandles.value,
-    leftPanelWidth.value,
-    rightPanelWidth.value,
-  ),
-}));
+const workbenchStyle = computed(() =>
+  props.embedded
+    ? undefined
+    : {
+        gridTemplateColumns: workbenchColumns(
+          workbenchView.layout.value,
+          showResizeHandles.value,
+          leftPanelWidth.value,
+          rightPanelWidth.value,
+        ),
+      },
+);
 const workbenchClass = computed(() => ({
-  "is-single": isSingle.value,
-  "is-drawer": isDrawer.value,
-  "is-drawer-open": isDrawer.value && drawerOpen.value,
+  "is-single": isSingle.value && !props.embedded,
+  "is-drawer": isDrawer.value && !props.embedded,
+  "is-drawer-open": isDrawer.value && drawerOpen.value && !props.embedded,
+  "is-embedded": props.embedded,
 }));
 const sidebarActive = computed(() => isSingle.value && Boolean(sidebarTabForView(activeView.value)));
 const editorAreaActive = computed(
@@ -1049,6 +1067,10 @@ watch([activeView, workbenchView.layout], () =>
 );
 watch(activeEditorKey, (key) => {
   if (key) workbenchView.onEditorActivated();
+  revealActiveEditorTab();
+});
+watch(() => props.hostTabActive, () => {
+  revealActiveEditorTab();
 });
 
 let releaseFilesDrawer: (() => void) | null = null;
@@ -3182,6 +3204,7 @@ async function goPendingDiffFile(delta: number) {
 }
 
 function activateEditorTab(tab: EditorTab) {
+  if (props.embedded) emit("select-file-tab");
   const previous = activeEditorTab();
   flushActiveEditorTab();
   // 切标签时 Monaco 往往不 blur；对齐 VS Code onFocusChange，离开当前编辑器就落盘。
@@ -3218,6 +3241,7 @@ function activateEditorTab(tab: EditorTab) {
     ignoreDirtyPin.value = false;
   });
   void revealOpenedFile();
+  revealActiveEditorTab();
 }
 
 function pinEditorTab(tab: EditorTab) {
@@ -3602,7 +3626,7 @@ watch(
     syncCanvasTabs(request);
   },
 );
-if (!props.preview) {
+if (!props.preview && !props.embedded) {
   // keep-alive 缓存的工作台不卸载：只在前台时算作能显示 Canvas 的宿主，
   // 否则后台的工作台会抢走 Canvas 的显示权，前台只剩「正在其它位置显示」
   let unregisterHost: (() => void) | null = null;
@@ -3965,6 +3989,7 @@ function openQuickOpenFile(file: QuickOpenFile, startLine?: number, endLine?: nu
 }
 
 function handleWorkbenchShortcuts(event: KeyboardEvent) {
+  if (props.embedded && !(event.target instanceof Node && workbenchEl.value?.contains(event.target))) return;
   const ctrl = event.ctrlKey || event.metaKey;
   if (ctrl && !event.altKey && event.code === "KeyN") {
     const typing = event.target as HTMLElement | null;
@@ -4362,7 +4387,7 @@ watch(terminalFocus, (request) => {
 });
 
 watch(() => store.terminalReveal?.nonce, () => {
-  if (props.preview) return;
+  if (props.preview || props.embedded || !workbenchActive.value) return;
   const request = store.terminalReveal;
   if (!request) return;
   const workspaceIds = new Set(workspaces.value.map((item) => item.id));
@@ -4445,6 +4470,7 @@ async function applySearchReplace(workspaceId: string, path: string, content: st
 
 function handleEditorTabKeys(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null;
+  if (props.embedded && !(target instanceof Node && workbenchEl.value?.contains(target))) return;
   if (
     target?.closest(
       ".chat-composer, .composer-field, .ui-input, .ui-textarea, .tree-inline-input",
@@ -4508,6 +4534,31 @@ function onEditorTabsWheel(event: WheelEvent) {
   if (el.scrollWidth <= el.clientWidth) return;
   event.preventDefault();
   el.scrollLeft += event.deltaY;
+}
+
+function scrollActiveEditorTabIntoView() {
+  const el = editorTabsEl.value;
+  if (!el) return;
+  const active = el.querySelector<HTMLElement>(".editor-tab.active");
+  if (!active) return;
+  const item = active.closest(".ds-tooltip-trigger");
+  const target = item instanceof HTMLElement ? item : active;
+  const view = el.getBoundingClientRect();
+  const rect = target.getBoundingClientRect();
+  if (rect.left < view.left) el.scrollLeft -= view.left - rect.left;
+  else if (rect.right > view.right) el.scrollLeft += rect.right - view.right;
+}
+
+function revealActiveEditorTab() {
+  void nextTick(() => scrollActiveEditorTabIntoView());
+}
+
+function bindEditorTabs() {
+  const el = editorTabsEl.value;
+  if (!el) return;
+  editorTabsObserver?.disconnect();
+  editorTabsObserver = new ResizeObserver(() => scrollActiveEditorTabIntoView());
+  editorTabsObserver.observe(el);
 }
 
 function onSidebarTabsWheel(event: WheelEvent) {
@@ -4604,6 +4655,7 @@ async function openEditorFile(
     ) {
       void revealOpenedFile();
     }
+    if (isActive || activated) revealActiveEditorTab();
     if (reveal) {
       pendingReveal.value = reveal;
       await nextTick();
@@ -5879,6 +5931,10 @@ function addSelectionToChat(
     return;
   }
   const stored = store.addComposerContext(context);
+  if (props.embedded) {
+    emit("add-to-chat", stored);
+    return;
+  }
   chatPanel.value?.insertChip(stored);
 }
 
@@ -6173,6 +6229,7 @@ watch(filePick, (pick) => {
 watch(
   () => store.quickOpenRequest?.nonce,
   () => {
+    if (props.embedded || !workbenchActive.value) return;
     const request = store.quickOpenRequest;
     if (!request) return;
     void openQuickOpen(request.query);
@@ -6182,6 +6239,7 @@ watch(
 watch(
   () => store.fileReveal?.nonce,
   async () => {
+    if (props.embedded || !workbenchActive.value) return;
     const request = store.fileReveal;
     if (!request) return;
     const nonce = request.nonce;
@@ -6289,7 +6347,7 @@ function scheduleCodeIndex() {
 }
 
 function startCodeNavigation() {
-  if (props.preview) return;
+  if (props.preview || props.embedded) return;
   installCodeNavigation();
   const opener = registerWorkspaceOpener({
     owns: (editor) => editor === codeEditor.value,
@@ -6337,7 +6395,7 @@ onActivated(() => {
   unbindGlobalKeys();
   bindGlobalKeys();
   activateUnsavedEditor(unsavedEditorOwner);
-  codeIndex.setPaused(projectRunning.value);
+  if (!props.embedded) codeIndex.setPaused(projectRunning.value);
 });
 onDeactivated(() => {
   workbenchLive.value = false;
@@ -6420,11 +6478,13 @@ async function handleSurfaceCtl(payload: SurfaceCtlPayload): Promise<SurfaceCtlR
 let unregisterSurface: (() => void) | null = null;
 
 onMounted(() => {
-  unregisterSurface = registerSurfaceCtl({
-    priority: 1,
-    matches: (sessionId) => workbenchLive.value && !props.preview && store.activeSessionId === sessionId,
-    handle: handleSurfaceCtl,
-  });
+  if (!props.embedded) {
+    unregisterSurface = registerSurfaceCtl({
+      priority: 1,
+      matches: (sessionId) => workbenchLive.value && !props.preview && store.activeSessionId === sessionId,
+      handle: handleSurfaceCtl,
+    });
+  }
   unregisterCloseSurface = registerCloseSurface({
     element: () => editorAreaEl.value,
     ignore: (element) => Boolean(element.closest(".bottom-panel")),
@@ -6447,6 +6507,7 @@ onMounted(() => {
     editorTabsEl.value?.addEventListener("wheel", onEditorTabsWheel, {
       passive: false,
     });
+    bindEditorTabs();
     bindSidebarTabs();
   });
   void backend.terminalProfiles().then((list) => {
@@ -6474,6 +6535,8 @@ onBeforeUnmount(() => {
   window.clearTimeout(tabChordTimer);
   stopResizing?.();
   editorTabsEl.value?.removeEventListener("wheel", onEditorTabsWheel);
+  editorTabsObserver?.disconnect();
+  editorTabsObserver = null;
   sidebarTabsEl.value?.removeEventListener("wheel", onSidebarTabsWheel);
   window.removeEventListener("resize", layoutEditor);
   unbindGlobalKeys();
@@ -6745,11 +6808,14 @@ watch(
 // 索引暂停是全局状态，只由当前激活的工作台控制；激活时在 onActivated 里同步一次。
 watch(
   whileWorkbenchActive(() => projectRunning.value),
-  (running) => codeIndex.setPaused(running),
+  (running) => {
+    if (props.embedded) return;
+    codeIndex.setPaused(running);
+  },
   { immediate: true },
 );
 onBeforeUnmount(() => {
-  if (workbenchActive.value) codeIndex.setPaused(false);
+  if (workbenchActive.value && !props.embedded) codeIndex.setPaused(false);
 });
 
 watch(
@@ -6766,6 +6832,31 @@ watch(
   },
 );
 
+const emit = defineEmits<{
+  "add-to-chat": [context: EditorSelectionContext];
+  "editor-open": [open: boolean];
+  "active-file": [file: { workspaceId: string; path: string } | null];
+  "select-file-tab": [];
+  "add-tab": [event: MouseEvent];
+}>();
+
+watch(
+  () => editorTabs.value.length,
+  (count) => {
+    if (props.embedded) emit("editor-open", count > 0);
+  },
+  { immediate: true },
+);
+watch(
+  () => (activeFile.value ? `${activeFile.value.workspaceId}\n${activeFile.value.path}` : ""),
+  () => {
+    if (!props.embedded) return;
+    const file = activeFile.value;
+    emit("active-file", file ? { workspaceId: file.workspaceId, path: file.path } : null);
+  },
+  { immediate: true },
+);
+
 defineExpose({
   insertChip: (item: EditorSelectionContext) =>
     chatPanel.value?.insertChip(item),
@@ -6780,6 +6871,13 @@ defineExpose({
   }) => chatPanel.value?.attachWorkspaceFile(file),
   clearComposer: () => chatPanel.value?.clearComposer(),
   focusComposer: () => chatPanel.value?.focus(),
+  openEditorFile,
+  openSourceControlChange,
+  openSourceControlChanges,
+  compareWithSaved,
+  compareTreeFiles,
+  closeAllEditorTabs,
+  confirmLeave: confirmLeaveDirtyEditors,
 });
 </script>
 
@@ -6795,13 +6893,14 @@ defineExpose({
     @drop.capture="attachDroppedFiles"
   >
     <WorkbenchViewTabs
-      v-if="isSingle"
+      v-if="isSingle && !embedded"
       :model-value="activeView"
       :terminal="remote.can('terminal')"
       @update:model-value="workbenchView.setView"
     />
-    <ExtensionSlot v-if="isSingle" location="workbench.tab" />
+    <ExtensionSlot v-if="isSingle && !embedded" location="workbench.tab" />
     <aside
+      v-if="!embedded"
       ref="sidebarEl"
       class="workspace-sidebar"
       :class="{ 'is-active': sidebarActive }"
@@ -7085,7 +7184,7 @@ defineExpose({
       @close="openEditorsMenu = null"
     />
     <div
-      v-if="showResizeHandles && !isDrawer"
+      v-if="showResizeHandles && !isDrawer && !embedded"
       class="panel-resize-handle"
       role="separator"
       :aria-label="t('workbench.resizeProjectSidebar')"
@@ -7103,7 +7202,7 @@ defineExpose({
     >
       <header class="editor-tabbar">
         <UiButton
-          v-if="isDrawer"
+          v-if="isDrawer && !embedded"
           variant="ghost"
           size="icon"
           class="workbench-files-toggle"
@@ -7115,12 +7214,13 @@ defineExpose({
           <Codicon name="list-tree" :size="16" />
         </UiButton>
         <div ref="editorTabsEl" class="editor-tabs vs-scroll">
+          <slot name="host-tabs" />
           <EditorTabButton
             v-for="tab in editorTabs"
             :key="tabKey(tab)"
             :tip="editorTabTitle(tab)"
             :name="editorTabName(tab)"
-            :active="activeEditorKey === tabKey(tab)"
+            :active="!hostTabActive && activeEditorKey === tabKey(tab)"
             :preview="!tab.pinned"
             :dirty="isEditorTabDirty(tab)"
             :diff-badge="tab.gitDiff?.badge || ''"
@@ -7139,6 +7239,7 @@ defineExpose({
           </EditorTabButton>
         </div>
         <UiButton
+          v-if="!embedded"
           variant="ghost"
           size="icon"
           class="editor-add-tab"
@@ -7153,12 +7254,13 @@ defineExpose({
           class="editor-add-tab"
           :tip="t('workbench.addTab')"
           :aria-expanded="Boolean(addTabMenu)"
-          @click="openAddTabMenu"
+          @click="embedded ? emit('add-tab', $event) : openAddTabMenu($event)"
         >
           <Codicon name="add" :size="16" />
         </UiButton>
+        <slot name="host-actions" />
         <UiButton
-          v-if="activeConflictCount && !activeMedia"
+          v-if="activeConflictCount && !activeMedia && !hostTabActive"
           size="small"
           class="workbench-editor-action"
           @click="toggleMergeEditor"
@@ -7166,7 +7268,7 @@ defineExpose({
           {{ mergeEditorSides ? t('scm.closeMergeEditor') : t('scm.resolveInMergeEditor') }}
         </UiButton>
         <UiButton
-          v-if="showEditorUnlock"
+          v-if="showEditorUnlock && !hostTabActive"
           size="small"
           class="workbench-editor-action"
           @click="unlockEditor"
@@ -7204,10 +7306,16 @@ defineExpose({
         @select="(id) => (id === 'device' ? openDeviceTab() : openBrowserTab())"
         @close="addTabMenu = null"
       />
+      <div v-if="embedded && hostTabActive" class="editor-host-body">
+        <slot name="host-body" />
+      </div>
+      <aside v-if="embedded && $slots['host-side']" class="editor-host-side">
+        <slot name="host-side" />
+      </aside>
       <InboxBrowser
         v-for="browser in browserTabs"
         :key="browser.id"
-        v-show="activeBrowser?.id === browser.id && !activeDevice"
+        v-show="!hostTabActive && activeBrowser?.id === browser.id && !activeDevice"
         class="editor-browser"
         :links="[]"
         :session-id="store.activeSessionId || ''"
@@ -7218,7 +7326,7 @@ defineExpose({
         @navigate="onBrowserNavigated(browser.id, $event)"
       />
       <DevicePanel
-        v-show="activeDevice"
+        v-show="activeDevice && !hostTabActive"
         class="device-panel"
         :mode="activeDeviceTab?.device && activeDeviceTab.device !== 'list' ? 'screen' : 'list'"
         :device-id="typeof activeDeviceTab?.device === 'object' ? activeDeviceTab.device.id : ''"
@@ -7245,7 +7353,7 @@ defineExpose({
         >
       </div>
       <UiFrame
-        v-if="activeCanvas && !activeBrowser"
+        v-if="activeCanvas && !activeBrowser && !hostTabActive"
         :key="`${activeCanvas.sessionId}/${activeCanvas.instanceId}`"
         class="editor-canvas"
         :session-id="activeCanvas.sessionId"
@@ -7255,13 +7363,13 @@ defineExpose({
         @close="closeActiveCanvasInstance"
       />
       <EditorBreadcrumbs
-        v-if="activeFile && !activeCanvas && !activeBrowser"
+        v-if="activeFile && !activeCanvas && !activeBrowser && !hostTabActive"
         :parts="activeBreadcrumbs"
         :symbol="activeSymbol"
         @reveal="(line) => editorWithDiff?.reveal(line)"
       />
       <div
-        v-if="activeFile && !activeCanvas && !activeBrowser"
+        v-if="activeFile && !activeCanvas && !activeBrowser && !hostTabActive"
         class="editor-main"
         :class="{ 'is-merge-editor': mergeEditorSides }"
       >
@@ -7426,7 +7534,7 @@ defineExpose({
         />
         </template>
       </div>
-      <div v-else-if="!activeCanvas && !activeBrowser && !activeDevice" class="editor-welcome">
+      <div v-else-if="!activeCanvas && !activeBrowser && !activeDevice && !hostTabActive" class="editor-welcome">
         <div class="editor-shortcut-groups">
           <section v-for="group in editorShortcutGroups" :key="group.title" class="editor-shortcut-card">
             <h2>{{ group.title }}</h2>
@@ -7444,6 +7552,7 @@ defineExpose({
         </div>
       </div>
       <TerminalPanel
+        v-if="!embedded"
         v-show="terminalOpen"
         :data-open="terminalOpen ? 'true' : 'false'"
         ref="terminalPanel"
@@ -7508,11 +7617,11 @@ defineExpose({
         </button>
         <p v-if="!terminalPickChoices.length">{{ t('workbench.noMatchingProjects') }}</p>
       </div>
-      <EditorZoomHud v-if="activeFile" />
+      <EditorZoomHud v-if="activeFile && !hostTabActive" />
     </section>
 
     <div
-      v-if="showResizeHandles"
+      v-if="showResizeHandles && !embedded"
       class="panel-resize-handle"
       role="separator"
       :aria-label="t('workbench.resizeChatSidebar')"
@@ -7522,7 +7631,7 @@ defineExpose({
       @keydown="resizeWithKeyboard('right', $event)"
     />
 
-    <aside class="project-chat" :class="{ 'is-active': chatActive }">
+    <aside v-if="!embedded" class="project-chat" :class="{ 'is-active': chatActive }">
       <!-- 不按需求重建。ChatPanel 已跟着 projectId 换会话；整块销毁会在切换时同步拆掉消息树。 -->
       <ChatPanel
         ref="chatPanel"
