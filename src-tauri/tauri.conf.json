@@ -24,6 +24,7 @@
         "backgroundColor": "#121212",
         "decorations": true,
         "hiddenTitle": true,
+        "acceptFirstMouse": true,
         "titleBarStyle": "Overlay",
         "trafficLightPosition": {
           "x": 14,
