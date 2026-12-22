@@ -16235,7 +16235,7 @@ label.settings-row:hover {
   width: 100%;
   min-width: 0;
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--color-text-secondary);
   font-size: var(--font-size-md);
@@ -16363,6 +16363,7 @@ label.settings-row:hover {
   top: 0;
   bottom: 0;
   left: var(--req-run-guide);
+  z-index: 1;
   width: 1px;
   background: color-mix(in srgb, var(--color-border-strong) 58%, transparent);
   pointer-events: none;
@@ -16373,7 +16374,10 @@ label.settings-row:hover {
 .req-run-menu-tab,
 .req-run-menu-more,
 .req-run-menu-empty {
-  padding-left: calc(var(--req-run-guide) + 10px);
+  width: auto;
+  flex: 1 1 auto;
+  margin-left: calc(var(--req-run-guide) + 6px);
+  padding-left: 4px;
 }
 .req-run-menu-mark {
   display: grid;

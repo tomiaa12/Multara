@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { LoaderCircle } from "@lucide/vue";
 import AgentLiveStatus from "../AgentLiveStatus.vue";
 import { defaultChatTargetValue } from "../chat/chat-target-options";
@@ -93,6 +93,14 @@ function expand(projectId: string) {
   if (isExpanded(projectId)) return;
   toggle(projectId);
 }
+
+watch(
+  () => [props.selectedId, props.activeSessionId] as const,
+  ([projectId, sessionId]) => {
+    if (!projectId || !sessionId) return;
+    expand(projectId);
+  },
+);
 
 const visibleIds = computed(() => props.rows.map((row) => row.id));
 const allExpanded = computed(() =>

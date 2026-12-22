@@ -54,7 +54,7 @@ function onReviewFile(file: { workspaceId: string; filePath: string }) {
 const filter = ref("all");
 const query = ref("");
 const selectedId = ref<string | null>(null);
-const menuSessionId = ref("");
+const menuFollowsSession = ref(false);
 const viewport = useViewport();
 const { mode: paneMode, back: backToList } = useListDetail(selectedId, { allowSplitOnMedium: true });
 const railResizable = computed(() => paneMode.value === LIST_DETAIL_MODE.split && !viewport.touch.value && !viewport.isNarrow.value);
@@ -86,6 +86,12 @@ const visible = computed(() =>
 const menu = ref<{ x: number; y: number; row: HomeProject } | null>(null);
 
 const selected = computed(() => props.rows.find((row) => row.id === selectedId.value) ?? null);
+
+const menuSessionId = computed(() => {
+  if (!menuFollowsSession.value || !selectedId.value) return "";
+  const session = store.data?.sessions.find((item) => item.id === store.activeSessionId);
+  return session?.projectId === selectedId.value ? session.id : "";
+});
 
 const sessionId = computed(() => {
   const projectId = selected.value?.id;
@@ -141,7 +147,7 @@ watch(paneMode, (mode) => emit("pane", mode), { immediate: true });
 watch([visible, paneMode], ([list, mode]) => {
   if (list.some((row) => row.id === selectedId.value)) return;
   selectedId.value = mode === LIST_DETAIL_MODE.split ? list[0]?.id ?? null : null;
-  menuSessionId.value = "";
+  menuFollowsSession.value = false;
 }, { immediate: true });
 
 watch(selectedId, () => {
@@ -157,16 +163,23 @@ async function focusChat() {
 /** 用户点需求：只选中一级，不选中二级对话。展开收起由菜单按文件夹行处理。 */
 async function selectProject(id: string) {
   selectedId.value = id;
-  menuSessionId.value = "";
+  menuFollowsSession.value = false;
   await focusChat();
 }
 
 async function selectSession(projectId: string, sessionId: string) {
   selectedId.value = projectId;
-  menuSessionId.value = sessionId;
+  menuFollowsSession.value = true;
   store.addOpenSessionTab(projectId, sessionId);
   await store.selectSession(sessionId);
   await focusChat();
+}
+
+function onChatActivateSession(sessionId: string) {
+  const session = store.data?.sessions.find((item) => item.id === sessionId);
+  if (!session?.projectId) return;
+  selectedId.value = session.projectId;
+  menuFollowsSession.value = true;
 }
 
 const statusMenuItems = computed<ContextMenuItem[]>(() => [
@@ -348,6 +361,7 @@ onBeforeUnmount(() => {
       session-commands
       review-in-place
       @review-file="onReviewFile"
+      @activate-session="onChatActivateSession"
     />
     <div v-else class="ds-empty req-run-empty">
       <h3>{{ t("dashboard.run.emptyTitle") }}</h3>

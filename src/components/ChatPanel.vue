@@ -74,6 +74,7 @@ import { followingUserAnswer } from "./chat/question-state";
 import { shouldHideAssistantSpeaker, subtaskEmbedForMessage } from "./chat/message-speaker";
 const emit = defineEmits<{
   "review-file": [file: { workspaceId: string; filePath: string }];
+  "activate-session": [sessionId: string];
 }>();
 
 const props = withDefaults(defineProps<{
@@ -616,6 +617,7 @@ async function createSession(options?: { copyDraft?: boolean }) {
     keepComposerDraft(created.id, nodes);
   }
   await store.selectSession(created.id);
+  emit("activate-session", created.id);
   await nextTick();
   scrollActiveTabIntoView();
   composerInput.value?.focusEnd();
@@ -677,6 +679,7 @@ async function selectSession(sessionId: string) {
   }
   store.addOpenSessionTab(props.projectId, sessionId);
   await store.selectSession(sessionId);
+  emit("activate-session", sessionId);
   await nextTick();
   scrollActiveTabIntoView();
 }
@@ -702,7 +705,10 @@ async function closeSessionTabs(sessionIds: string[]) {
   store.closeOpenSessionTabs(props.projectId, sessionIds);
   if (store.activeSessionId && closing.has(store.activeSessionId)) {
     const next = remaining.at(-1);
-    if (next) await store.selectSession(next.id);
+    if (next) {
+      await store.selectSession(next.id);
+      emit("activate-session", next.id);
+    }
   }
 }
 
