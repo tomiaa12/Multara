@@ -58,6 +58,18 @@ export function readWorkbenchView(projectId: string): WorkbenchView {
   return isWorkbenchView(stored) ? stored : WORKBENCH_VIEW.chat;
 }
 
+/** 重启后不要回到上次的终端视图；没有会话时那一页是空的。 */
+export function forgetPersistedTerminalViews() {
+  if (typeof localStorage === "undefined") return;
+  const stale: string[] = [];
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index);
+    if (!key?.startsWith("multara.workbench.view.")) continue;
+    if (localStorage.getItem(key) === WORKBENCH_VIEW.terminal) stale.push(key);
+  }
+  for (const key of stale) localStorage.removeItem(key);
+}
+
 export function sidebarTabForView(view: WorkbenchView) {
   return SIDEBAR_TAB_BY_VIEW[view] ?? null;
 }

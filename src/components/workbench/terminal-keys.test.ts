@@ -58,4 +58,13 @@ describe("terminalKeyCommand", () => {
     expect(terminalKeyCommand(key({ key: "a", code: "KeyA" }), { mac: false })).toBeNull();
     expect(terminalKeyCommand(key({ key: "a", code: "KeyA", ctrlKey: true }), { mac: false })).toBeNull();
   });
+
+  test("cmd or ctrl i and l add a selection to chat", () => {
+    expect(terminalKeyCommand(key({ code: "KeyI", metaKey: true }), { mac: true, hasSelection: true })).toBe("addToChat");
+    expect(terminalKeyCommand(key({ code: "KeyL", metaKey: true }), { mac: true, hasSelection: true })).toBe("addToChat");
+    expect(terminalKeyCommand(key({ code: "KeyI", ctrlKey: true }), { mac: false, hasSelection: true })).toBe("addToChat");
+    expect(terminalKeyCommand(key({ code: "KeyL", ctrlKey: true }), { mac: false, hasSelection: true })).toBe("addToChat");
+    expect(terminalKeyCommand(key({ code: "KeyI", metaKey: true }), { mac: true, hasSelection: false })).toBeNull();
+    expect(terminalKeyCommand(key({ code: "KeyL", ctrlKey: true }), { mac: false, hasSelection: false })).toBeNull();
+  });
 });

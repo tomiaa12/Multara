@@ -60,7 +60,8 @@ export type TerminalKeyCommand =
   | "focusPrevious"
   | "recentCommand"
   | "recentDirectory"
-  | "suggest";
+  | "suggest"
+  | "addToChat";
 
 /** 终端获得焦点时由工作台处理、不发给 shell 的按键。 */
 export function terminalKeyCommand(
@@ -74,6 +75,7 @@ export function terminalKeyCommand(
 
   if (mac) {
     if (only({ meta: true }) && code === "KeyC" && options.hasSelection) return "copy";
+    if (only({ meta: true }) && (code === "KeyI" || code === "KeyL") && options.hasSelection) return "addToChat";
     if (only({ meta: true }) && code === "KeyV") return "paste";
     if (only({ meta: true }) && code === "KeyF") return "find";
     if (only({ meta: true }) && code === "KeyK") return "clear";
@@ -89,6 +91,7 @@ export function terminalKeyCommand(
     if (only({ meta: true, shift: true }) && code === "BracketLeft") return "focusPrevious";
   } else {
     if (only({ ctrl: true }) && code === "KeyC" && options.hasSelection) return "copy";
+    if (only({ ctrl: true }) && (code === "KeyI" || code === "KeyL") && options.hasSelection) return "addToChat";
     if (only({ ctrl: true, shift: true }) && code === "KeyC") return "copy";
     if (only({ ctrl: true }) && code === "KeyV") return "paste";
     if (only({ ctrl: true, shift: true }) && code === "KeyV") return "paste";

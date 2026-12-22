@@ -7,6 +7,11 @@ import { webTransport } from "./services/web-transport";
 import { fetchSession, type WebSession } from "./web/web-session";
 import { showToast } from "./components/ui/toast";
 import { t } from "./i18n";
+import { forgetPersistedTerminalOpen } from "./stores/terminal-layout";
+import { forgetPersistedTerminalViews } from "./components/workbench/workbench-view";
+
+forgetPersistedTerminalOpen();
+forgetPersistedTerminalViews();
 
 function isEditableTarget(target: EventTarget | null) {
   return (

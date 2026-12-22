@@ -1,21 +1,37 @@
-/** 工作台 / 执行模式按需求记住终端面板是否打开。 */
+/** 工作台 / 收件箱按需求记住终端面板是否打开。只留在这次运行里，重启后清空。 */
 
 const WORKBENCH_PREFIX = "multara.workbench.terminalOpen.";
 const INBOX_PREFIX = "multara.inbox.terminalOpen.";
-/** 旧版全局开关，迁移到按需求后仍可作缺省。 */
 const INBOX_LEGACY_KEY = "multara.inbox.terminalOpen";
+
+const openState = new Map<string, boolean>();
+
+function stateKey(surface: "workbench" | "inbox", projectId: string) {
+  return `${surface}:${projectId}`;
+}
+
+/** 清掉旧版写进 localStorage 的开关，避免重启后把空终端面板再打开。 */
+export function forgetPersistedTerminalOpen() {
+  if (typeof localStorage === "undefined") return;
+  const stale: string[] = [];
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index);
+    if (!key) continue;
+    if (key === INBOX_LEGACY_KEY || key.startsWith(WORKBENCH_PREFIX) || key.startsWith(INBOX_PREFIX)) {
+      stale.push(key);
+    }
+  }
+  for (const key of stale) localStorage.removeItem(key);
+}
+
+forgetPersistedTerminalOpen();
 
 export function readProjectTerminalOpen(
   surface: "workbench" | "inbox",
   projectId: string,
 ): boolean {
   if (!projectId) return false;
-  const key = surface === "workbench" ? WORKBENCH_PREFIX + projectId : INBOX_PREFIX + projectId;
-  const stored = localStorage.getItem(key);
-  if (stored === "1") return true;
-  if (stored === "0") return false;
-  if (surface === "inbox") return localStorage.getItem(INBOX_LEGACY_KEY) === "1";
-  return false;
+  return openState.get(stateKey(surface, projectId)) === true;
 }
 
 export function writeProjectTerminalOpen(
@@ -24,9 +40,5 @@ export function writeProjectTerminalOpen(
   open: boolean,
 ) {
   if (!projectId) return;
-  const key = surface === "workbench" ? WORKBENCH_PREFIX + projectId : INBOX_PREFIX + projectId;
-  localStorage.setItem(key, open ? "1" : "0");
-  if (surface === "inbox") {
-    localStorage.setItem(INBOX_LEGACY_KEY, open ? "1" : "0");
-  }
+  openState.set(stateKey(surface, projectId), open);
 }

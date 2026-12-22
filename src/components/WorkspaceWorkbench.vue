@@ -147,6 +147,7 @@ import {
   useWorkbenchView,
   viewForSidebarTab,
   workbenchColumns,
+  type WorkbenchView,
 } from "./workbench/workbench-view";
 import "./workbench/workbench-layout.css";
 import { createDragFrame } from "../ui/drag-frame";
@@ -399,7 +400,7 @@ const editorShortcutGroups = computed(() => {
       items: [
         item("workbench.shortcut.send", [["Enter"]]),
         item("workbench.shortcut.newline", [["Shift", "Enter"]]),
-        item("workbench.shortcut.attach", [[mod, "I"]]),
+        item("workbench.shortcut.attach", [[mod, "I"], [mod, "L"]]),
       ],
     },
     {
@@ -472,7 +473,6 @@ const defaultTerminalProfile = ref(localStorage.getItem("multara.terminal.defaul
 const pendingTerminalProfile = ref<string | undefined>();
 const terminalPanel = ref<{ focus: () => void; fit: () => void; write: (id: string, text: string) => void } | null>(null);
 const terminalPick = ref(false);
-const terminalPickReuse = ref(false);
 const terminalPickQuery = ref("");
 const terminalPickIndex = ref(0);
 const terminalPickInput = ref<HTMLInputElement | null>(null);
@@ -1043,11 +1043,14 @@ const chatActive = computed(() => isSingle.value && activeView.value === WORKBEN
 const sidebarEl = ref<HTMLElement | null>(null);
 
 watch(
-  [activeView, isSingle],
+  [activeView, isSingle, () => visibleTerminalTabs.value.length],
   ([view, single]) => {
     const tab = sidebarTabForView(view);
     if (single && tab && viewForSidebarTab(leftTab.value) !== view) leftTab.value = tab;
-    if (single && view === WORKBENCH_VIEW.terminal) terminalOpen.value = true;
+    if (single && view === WORKBENCH_VIEW.terminal) {
+      if (visibleTerminalTabs.value.length) terminalOpen.value = true;
+      else workbenchView.setView(WORKBENCH_VIEW.chat);
+    }
   },
   { immediate: true },
 );
@@ -1256,6 +1259,13 @@ const gitRepositoryByWorkspace = computed(
       ]),
     ),
 );
+const terminalLiveBranches = computed(() => {
+  const branches: Record<string, string> = {};
+  for (const repository of gitRepositories.value) {
+    if (repository.branch) branches[repository.workspaceId] = repository.branch;
+  }
+  return branches;
+});
 
 const treeGitIndexByWorkspace = computed(
   () =>
@@ -4022,7 +4032,7 @@ function handleWorkbenchShortcuts(event: KeyboardEvent) {
   }
   if (ctrl && !event.altKey && !event.shiftKey && event.code === "Backquote") {
     event.preventDefault();
-    void openNewTerminalPicker(true);
+    void openNewTerminalPicker();
     return;
   }
   // macOS 按住 Alt 时 event.key 会变成特殊字符，只能认物理键 KeyF。
@@ -4047,9 +4057,16 @@ function handleWorkbenchShortcuts(event: KeyboardEvent) {
   }
 }
 
-async function openNewTerminalPicker(reuse = false) {
+function onWorkbenchViewTab(view: WorkbenchView) {
+  if (view === WORKBENCH_VIEW.terminal && !visibleTerminalTabs.value.length) {
+    void openNewTerminalPicker();
+    return;
+  }
+  workbenchView.setView(view);
+}
+
+async function openNewTerminalPicker() {
   if (!workspaces.value.length) return;
-  terminalPickReuse.value = reuse;
   if (workspaces.value.length === 1) {
     await openTerminalFor(workspaces.value[0]!, pendingTerminalProfile.value);
     return;
@@ -4117,6 +4134,7 @@ async function materializeTerminal(tab: TerminalTab) {
   terminalTabs.value = terminalTabs.value.map((item) => (item.id === tab.id ? created : item));
   activeTerminalId.value = created.id;
   terminalOpen.value = true;
+  if (isSingle.value) workbenchView.setView(WORKBENCH_VIEW.terminal);
 }
 
 function selectTerminal(id: string) {
@@ -4131,22 +4149,10 @@ function selectTerminal(id: string) {
 
 async function openTerminalFor(workspace: Workspace, profile?: string) {
   allowTerminalFocus();
-  const reuse = terminalPickReuse.value;
   terminalPick.value = false;
-  terminalPickReuse.value = false;
   terminalOpen.value = true;
   const chosen = profile ?? pendingTerminalProfile.value;
   pendingTerminalProfile.value = chosen;
-  if (reuse && !chosen) {
-    const existing = [...terminalTabs.value].reverse().find((tab) =>
-      tab.workspaceId === workspace.id && tab.live && !tab.pending,
-    );
-    if (existing) {
-      activeTerminalId.value = existing.id;
-      void nextTick(() => terminalPanel.value?.focus());
-      return;
-    }
-  }
   const pending = terminalTabs.value.find((tab) => tab.pending && tab.workspaceId === workspace.id);
   if (pending) {
     await materializeTerminal(pending);
@@ -4161,6 +4167,7 @@ async function openTerminalFor(workspace: Workspace, profile?: string) {
   pendingTerminalProfile.value = undefined;
   terminalTabs.value = [...terminalTabs.value, created];
   activeTerminalId.value = created.id;
+  if (isSingle.value) workbenchView.setView(WORKBENCH_VIEW.terminal);
 }
 
 async function openIntegratedTerminal(workspace: Workspace, relativeDir: string) {
@@ -4173,6 +4180,7 @@ async function openIntegratedTerminal(workspace: Workspace, relativeDir: string)
   const created = await startTerminal(cwd, title, workspace.id);
   terminalTabs.value = [...terminalTabs.value, created];
   activeTerminalId.value = created.id;
+  if (isSingle.value) workbenchView.setView(WORKBENCH_VIEW.terminal);
 }
 
 function createTerminal(profile?: string) {
@@ -4299,6 +4307,7 @@ async function killTerminal(id: string) {
       ?? visibleTerminalTabs.value[0]?.id
       ?? "";
   }
+  if (!visibleTerminalTabs.value.length) terminalOpen.value = false;
 }
 
 function onTerminalPickOutside(event: PointerEvent) {
@@ -4400,10 +4409,7 @@ watch(() => store.terminalReveal?.nonce, () => {
 
 watch(terminalPick, (open) => {
   if (open) window.addEventListener("pointerdown", onTerminalPickOutside, true);
-  else {
-    terminalPickReuse.value = false;
-    window.removeEventListener("pointerdown", onTerminalPickOutside, true);
-  }
+  else window.removeEventListener("pointerdown", onTerminalPickOutside, true);
 });
 
 function confirmTerminalPick() {
@@ -5941,7 +5947,9 @@ function addSelectionToChat(
 function isAddToChatShortcut(event: KeyboardEvent) {
   if (event.repeat || event.isComposing || event.altKey || event.shiftKey) return false;
   if (!(event.metaKey || event.ctrlKey)) return false;
-  return event.code === "KeyI" || event.key === "i" || event.key === "I";
+  return event.code === "KeyI" || event.code === "KeyL"
+    || event.key === "i" || event.key === "I"
+    || event.key === "l" || event.key === "L";
 }
 
 function handleAddToChatKey(event: KeyboardEvent) {
@@ -5987,7 +5995,10 @@ function onEditorMount(editor: Monaco.editor.IStandaloneCodeEditor) {
   editor.addAction({
     id: "multara-add-to-chat",
     label: t("workbench.shortcut.attach"),
-    keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyI],
+    keybindings: [
+      monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyI,
+      monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL,
+    ],
     run: () => {
       if (activeFile.value) addSelectionToChat(editor, activeFile.value);
     },
@@ -6688,6 +6699,7 @@ function showMerge(sessionId: string) {
 }
 
 watch(projectId, async (id, previous) => {
+  if (!id) return;
   if (previous && previous !== id) {
     // 路由 beforeEach 已拦过未保存离开；这里只清本实例残留（共用 keep-alive 槽时会原地换需求）。
     if (dirtyEditorTabs().length && !(await confirmDirtyEditorTabs())) return;
@@ -6896,7 +6908,7 @@ defineExpose({
       v-if="isSingle && !embedded"
       :model-value="activeView"
       :terminal="remote.can('terminal')"
-      @update:model-value="workbenchView.setView"
+      @update:model-value="onWorkbenchViewTab"
     />
     <ExtensionSlot v-if="isSingle && !embedded" location="workbench.tab" />
     <aside
@@ -7553,8 +7565,8 @@ defineExpose({
       </div>
       <TerminalPanel
         v-if="!embedded"
-        v-show="terminalOpen"
-        :data-open="terminalOpen ? 'true' : 'false'"
+        v-show="terminalOpen && visibleTerminalTabs.length"
+        :data-open="terminalOpen && visibleTerminalTabs.length ? 'true' : 'false'"
         ref="terminalPanel"
         :sessions="visibleTerminalTabs"
         :active-id="activeTerminalId"
@@ -7562,7 +7574,9 @@ defineExpose({
         :new-title="newTerminalTitle"
         :profiles="terminalProfiles"
         :default-profile="defaultTerminalProfile"
-        :open="terminalOpen"
+        :open="terminalOpen && visibleTerminalTabs.length > 0"
+        :workspaces="workspaces"
+        :live-branches="terminalLiveBranches"
         @close="terminalOpen = false"
         @new="createTerminal"
         @split="splitTerminal"

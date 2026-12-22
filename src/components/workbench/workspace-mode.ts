@@ -149,6 +149,18 @@ export function defaultNewBranchName(
   return knownBranches[0] ?? branchNameFromRequirement(requirementName, prefix);
 }
 
+export function terminalHeaderInfo(workspace: Workspace | undefined, liveBranch?: string | null) {
+  const name = workspace?.name.trim() ?? "";
+  if (!workspace || !name) return null;
+  return {
+    name,
+    detail: workspaceSubtitle(workspace, liveBranch),
+    mode: workspaceModeLabel(workspace),
+    kind: workspace.kind,
+    isolation: workspaceMode(workspace),
+  };
+}
+
 export function workspaceSubtitle(workspace: Workspace, liveBranch?: string | null): string {
   const mode = workspaceMode(workspace);
   const branch = liveBranch || workspace.branch || "HEAD";

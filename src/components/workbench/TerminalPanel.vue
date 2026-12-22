@@ -31,6 +31,8 @@ import {
 import { subscribeTerminalOutput, unsubscribeTerminalOutput } from "../../stores/running-terminals";
 import { allowTerminalFocus, consumeTerminalFocus } from "../../stores/terminal-reveal";
 import { useRemoteStore } from "../../stores/remote";
+import type { Workspace } from "../../domain/types";
+import { terminalHeaderInfo } from "./workspace-mode";
 import { ShellIntegration } from "./terminal-shell-integration";
 import { terminalCellSize, terminalScreenElement } from "./terminal-geometry";
 import {
@@ -80,6 +82,8 @@ const props = withDefaults(defineProps<{
   open?: boolean;
   /** 铺满父级，不画底栏标签、新建和拆分。收件箱侧栏用这个。 */
   fill?: boolean;
+  workspaces?: Workspace[];
+  liveBranches?: Record<string, string>;
 }>(), {
   fill: false,
 });
@@ -204,6 +208,12 @@ const visibleSessions = computed(() => {
   if (!group) return [active];
   const members = props.sessions.filter((item) => item.groupId === group);
   return members.length ? members : [active];
+});
+
+const headerInfo = computed(() => {
+  const session = props.sessions.find((item) => item.id === props.activeId);
+  const workspace = props.workspaces?.find((item) => item.id === session?.workspaceId);
+  return terminalHeaderInfo(workspace, workspace ? props.liveBranches?.[workspace.id] : undefined);
 });
 
 const paletteItems = computed(() => {
@@ -903,6 +913,7 @@ async function runKeyCommand(id: string, command: ReturnType<typeof terminalKeyC
   if (command === "recentCommand") openPalette("command");
   if (command === "recentDirectory") openPalette("directory");
   if (command === "suggest") void refreshSuggestions(id, ++suggestNonce, true);
+  if (command === "addToChat") addSelectionToChat(id);
 }
 
 function focusGroup(delta: number) {
@@ -1268,12 +1279,17 @@ function confirmPaste() {
   hosts.get(pending.id)?.term.paste(pending.text);
 }
 
-function confirmAddChat() {
-  const payload = addChat.value;
+function addSelectionToChat(id = props.activeId) {
+  const term = hosts.get(id)?.term;
+  const selection = term ? readSelection(term) : null;
   addChat.value = null;
-  if (!payload?.text.trim()) return;
-  emit("addToChat", { text: payload.text, startLine: payload.startLine, endLine: payload.endLine });
-  hosts.get(props.activeId)?.term.clearSelection();
+  if (!selection) return;
+  emit("addToChat", { text: selection.text, startLine: selection.startLine, endLine: selection.endLine });
+  term?.clearSelection();
+}
+
+function confirmAddChat() {
+  addSelectionToChat();
 }
 
 function toggleSizeToContent(id: string) {
@@ -1509,6 +1525,16 @@ defineExpose({
       @pointerdown="onResize"
     />
     <header v-if="!fill" class="bottom-panel-bar">
+      <div v-if="headerInfo" class="bottom-panel-meta">
+        <Codicon :name="headerInfo.kind === 'git' ? 'repo' : 'folder'" :size="14" />
+        <strong>{{ headerInfo.name }}</strong>
+        <small v-if="headerInfo.detail">{{ headerInfo.detail }}</small>
+        <span
+          v-if="headerInfo.mode"
+          class="workspace-mode-pill"
+          :class="`pill-${headerInfo.isolation}`"
+        >{{ headerInfo.mode }}</span>
+      </div>
       <div class="bottom-panel-actions">
         <UiTooltip :content="remote.lockTip('terminal') || newTitle"><button type="button" :disabled="remote.locked('terminal')" @click="onNewButton">
           <Codicon name="add" :size="16" />

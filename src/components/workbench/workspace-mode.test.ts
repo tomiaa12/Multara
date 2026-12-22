@@ -7,6 +7,7 @@ import {
   defaultNewBranchName,
   detachWorkspacePrompt,
   requirementBranchNames,
+  terminalHeaderInfo,
   workspaceBranchName,
 } from "./workspace-mode";
 
@@ -35,6 +36,26 @@ describe("workspaceBranchName", () => {
   test("falls back to the stored branch", () => {
     const item = workspace({ id: "a", projectId: "p", kind: "git", branch: "stored" });
     expect(workspaceBranchName(item, "  ")).toBe("stored");
+  });
+});
+
+describe("terminalHeaderInfo", () => {
+  test("returns name, branch subtitle and worktree mode", () => {
+    const item = workspace({ id: "a", projectId: "p", kind: "git", name: "Multara", branch: "feat/one" });
+    expect(terminalHeaderInfo(item)).toEqual({
+      name: "Multara",
+      detail: "feat/one · 独立工作树",
+      mode: "Worktree",
+      kind: "git",
+      isolation: "worktree",
+    });
+  });
+
+  test("prefers the live branch and hides when the workspace is missing", () => {
+    const item = workspace({ id: "a", projectId: "p", kind: "git", name: "Multara", branch: "stored", isolationMode: "direct" });
+    expect(terminalHeaderInfo(item, "live")?.detail).toBe("live");
+    expect(terminalHeaderInfo(undefined)).toBeNull();
+    expect(terminalHeaderInfo(workspace({ id: "b", projectId: "p", kind: "folder", name: "  " }))).toBeNull();
   });
 });
 

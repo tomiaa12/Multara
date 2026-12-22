@@ -18,6 +18,7 @@ const {
   WORKBENCH_LAYOUT,
   WORKBENCH_VIEW,
   editorLockOptions,
+  forgetPersistedTerminalViews,
   readWorkbenchView,
   sidebarTabForView,
   useWorkbenchView,
@@ -30,6 +31,10 @@ const {
 function memoryStorage() {
   const items = new Map<string, string>();
   return {
+    get length() {
+      return items.size;
+    },
+    key: (index: number) => [...items.keys()][index] ?? null,
     getItem: (key: string) => items.get(key) ?? null,
     setItem: (key: string, value: string) => void items.set(key, value),
     removeItem: (key: string) => void items.delete(key),
@@ -99,6 +104,15 @@ describe("视图记忆", () => {
     projectId.value = "p1";
     await nextTick();
     expect(view.activeView.value).toBe(WORKBENCH_VIEW.files);
+  });
+
+  it("重启后丢掉上次停在终端的视图", () => {
+    localStorage.setItem(workbenchViewKey("p1"), WORKBENCH_VIEW.terminal);
+    localStorage.setItem(workbenchViewKey("p2"), WORKBENCH_VIEW.editor);
+    forgetPersistedTerminalViews();
+    expect(localStorage.getItem(workbenchViewKey("p1"))).toBeNull();
+    expect(readWorkbenchView("p1")).toBe(WORKBENCH_VIEW.chat);
+    expect(readWorkbenchView("p2")).toBe(WORKBENCH_VIEW.editor);
   });
 
   it("没有终端权限时终端视图按聊天显示，不改存储", () => {

@@ -50,7 +50,6 @@ import { useAppStore } from "../../stores/app";
 import { registerSurfaceCtl, type SurfaceCtlPayload, type SurfaceCtlResult } from "../../stores/surface-ctl";
 import {
   activeTerminalSessionId,
-  ensureWorkspaceTerminal,
   killTerminalSession,
   openTerminalSession,
   patchTerminalSession,
@@ -222,7 +221,6 @@ const terminalHeight = ref(readTerminalHeight());
 const profiles = ref<TerminalProfile[]>([]);
 const defaultProfile = ref(localStorage.getItem("multara.terminal.defaultProfile") || "");
 const terminalPick = ref(false);
-const terminalPickReuse = ref(false);
 const terminalPickQuery = ref("");
 const terminalPickIndex = ref(0);
 const terminalPickInput = ref<HTMLInputElement | null>(null);
@@ -544,7 +542,7 @@ function writeLayout() {
     content: stageOpen.value,
     files: false,
     width: panelWidth.value,
-    terminal: terminalOpen.value,
+    terminal: terminalOpen.value && sessions.value.length > 0,
   });
   void nextTick(keepFloatInside);
 }
@@ -1071,23 +1069,12 @@ function toggleGitSide() {
 
 async function openTerminalFor(target: Workspace) {
   allowTerminalFocus();
-  const reuse = terminalPickReuse.value;
   const profile = pendingTerminalProfile.value;
   terminalPick.value = false;
-  terminalPickReuse.value = false;
   pendingTerminalProfile.value = undefined;
   terminalOpen.value = true;
   writeLayout();
   const cwd = target.workPath || target.sourcePath;
-  if (reuse && !profile) {
-    await ensureWorkspaceTerminal({
-      workspaceId: target.id,
-      cwd,
-      title: target.name,
-      projectId: target.projectId,
-    });
-    return;
-  }
   await openTerminalSession({
     workspaceId: target.id,
     cwd,
@@ -1097,9 +1084,8 @@ async function openTerminalFor(target: Workspace) {
   });
 }
 
-async function openNewTerminalPicker(reuse = false) {
+async function openNewTerminalPicker() {
   if (!props.workspaces.length) return;
-  terminalPickReuse.value = reuse;
   if (props.workspaces.length === 1) {
     await openTerminalFor(props.workspaces[0]!);
     return;
@@ -1131,13 +1117,13 @@ function onTerminalPickOutside(event: PointerEvent) {
 
 async function toggleTerminal() {
   allowTerminalFocus();
-  if (terminalOpen.value) {
+  if (terminalOpen.value && sessions.value.length) {
     terminalPick.value = false;
     terminalOpen.value = false;
     writeLayout();
     return;
   }
-  await openNewTerminalPicker(true);
+  await openNewTerminalPicker();
 }
 
 const addMenu = ref<{ x: number; y: number } | null>(null);
@@ -1760,7 +1746,7 @@ async function applySearchReplace(workspaceId: string, path: string, content: st
 
 async function createTerminal(profile?: string) {
   if (typeof profile === "string") pendingTerminalProfile.value = profile;
-  await openNewTerminalPicker(false);
+  await openNewTerminalPicker();
 }
 
 async function splitTerminal() {
@@ -1888,6 +1874,11 @@ function closeTerminal() {
   writeLayout();
 }
 
+async function killTerminal(id: string) {
+  await killTerminalSession(id);
+  if (!sessions.value.length) closeTerminal();
+}
+
 function setDefaultProfile(id: string) {
   defaultProfile.value = id;
   localStorage.setItem("multara.terminal.defaultProfile", id);
@@ -1978,6 +1969,18 @@ watch(() => store.terminalReveal?.nonce, () => {
 });
 
 watch([stageOpen, panelWidth, terminalOpen], () => writeLayout(), { immediate: true });
+
+watch(railProjectId, (id) => {
+  if (!id) return;
+  terminalOpen.value = readProjectTerminalOpen("inbox", id);
+});
+
+watch(() => sessions.value.length, (count, previous) => {
+  if (previous && !count && terminalOpen.value) {
+    terminalOpen.value = false;
+    writeLayout();
+  }
+});
 
 watch(() => props.kind, (kind) => {
   if (kind !== "task" && activeSurface.value?.kind === "details") activeSurfaceKey.value = "";
@@ -2171,7 +2174,6 @@ watch([activeEditorKey, activeSurfaceKey, filesHostActive], () => revealActiveRa
 watch(terminalPick, (open) => {
   if (open) window.addEventListener("pointerdown", onTerminalPickOutside, true);
   else {
-    terminalPickReuse.value = false;
     pendingTerminalProfile.value = undefined;
     window.removeEventListener("pointerdown", onTerminalPickOutside, true);
   }
@@ -3001,7 +3003,7 @@ onBeforeUnmount(() => {
         variant="ghost"
         size="icon"
         :tip="t('inbox.tool.terminal')"
-        :aria-pressed="terminalOpen"
+        :aria-pressed="terminalOpen && sessions.length > 0"
         @click="toggleTerminal"
       >
         <Codicon name="terminal" :size="16" />
@@ -3051,7 +3053,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
   </Teleport>
-  <div v-if="terminalOpen" class="inbox-chat-terminal">
+  <div v-if="terminalOpen && sessions.length" class="inbox-chat-terminal">
     <TerminalPanel
       :sessions="sessions"
       :active-id="activeTerminalId"
@@ -3059,12 +3061,13 @@ onBeforeUnmount(() => {
       new-title=""
       :profiles="profiles"
       :default-profile="defaultProfile"
-      :open="terminalOpen"
+      :open="terminalOpen && sessions.length > 0"
+      :workspaces="workspaces"
       @close="closeTerminal"
       @new="createTerminal"
       @split="splitTerminal"
       @select="selectTerminal"
-      @kill="killTerminalSession"
+      @kill="killTerminal"
       @reorder="reorderTerminalSessions"
       @resize="beginTerminalResize"
       @patch="patchTerminalSession"
