@@ -10,6 +10,7 @@ import {
   SCM_GROUP_LABEL,
   gitComposerTargets,
   scmFileTree,
+  scmFilesUnder,
   scmResourceLetter,
   type ScmGroupId,
   type ScmTreeNode,
@@ -195,6 +196,22 @@ function filesFor(group: ScmGroupId, paths: string[]) {
   return paths.map((path) => ({ path, worktreeStatus: files?.get(path)?.worktreeStatus ?? "M" }));
 }
 
+function filesInDir(group: ScmGroupId, dirPath: string) {
+  return scmFilesUnder(props.groups.find((item) => item.id === group)?.files ?? [], dirPath);
+}
+
+function rowActionPaths(group: ScmGroupId, row: Row) {
+  if (row.kind === "dir") return filesInDir(group, row.path).map((file) => file.path);
+  return [row.file.path];
+}
+
+function rowDiscardFiles(group: ScmGroupId, row: Row) {
+  if (row.kind === "dir") {
+    return filesInDir(group, row.path).map((file) => ({ path: file.path, worktreeStatus: file.worktreeStatus }));
+  }
+  return [{ path: row.file.path, worktreeStatus: row.file.worktreeStatus }];
+}
+
 function onMenuSelect(id: string) {
   const current = menu.value;
   menu.value = null;
@@ -305,8 +322,12 @@ function onRowEnter(group: ScmGroupId, row: Row) {
 }
 
 function onRowMenu(group: ScmGroupId, row: Row, event: MouseEvent) {
-  if (row.kind !== "file") return;
-  openMenu(group, row.file.path, event);
+  event.preventDefault();
+  if (row.kind === "file") {
+    openMenu(group, row.file.path, event);
+    return;
+  }
+  menu.value = { x: event.clientX, y: event.clientY, group, paths: rowActionPaths(group, row) };
 }
 
 </script>
@@ -401,9 +422,9 @@ function onRowMenu(group: ScmGroupId, row: Row, event: MouseEvent) {
               <span class="scm-file-path">{{ dirNameOf(row.file.path) }}</span>
             </UiTooltip>
           </span>
-          <div v-if="row.kind === 'file'" class="scm-file-actions">
+          <div v-if="row.kind === 'file' || row.kind === 'dir'" class="scm-file-actions">
             <UiButton
-              v-if="row.file.worktreeStatus !== 'D' && row.file.indexStatus !== 'D'"
+              v-if="row.kind === 'file' && row.file.worktreeStatus !== 'D' && row.file.indexStatus !== 'D'"
               variant="ghost"
               size="icon"
               :tip="t('scm.resource.openFile')"
@@ -416,7 +437,7 @@ function onRowMenu(group: ScmGroupId, row: Row, event: MouseEvent) {
               variant="ghost"
               size="icon"
               :tip="t('scm.resource.discardChanges')"
-              @click.stop="emit('discard', [{ path: row.file.path, worktreeStatus: row.file.worktreeStatus }])"
+              @click.stop="emit('discard', rowDiscardFiles(group.id, row))"
             >
               <Codicon name="discard" :size="12" />
             </UiButton>
@@ -424,7 +445,7 @@ function onRowMenu(group: ScmGroupId, row: Row, event: MouseEvent) {
               variant="ghost"
               size="icon"
               :tip="group.id === 'staged' ? t('scm.unstage') : t('workbench.gitStage')"
-              @click.stop="emit('stage', { paths: [row.file.path], staged: group.id !== 'staged' })"
+              @click.stop="emit('stage', { paths: rowActionPaths(group.id, row), staged: group.id !== 'staged', deletionsFirst: group.id === 'merge' })"
             >
               <Codicon v-if="group.id === 'staged'" name="remove" :size="12" />
               <Codicon v-else name="add" :size="12" />

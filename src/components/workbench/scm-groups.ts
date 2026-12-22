@@ -102,6 +102,12 @@ export function gitComposerTargets(
   return picked.filter(Boolean).map((path) => ({ path, isDirectory: false }));
 }
 
+/** 树里点文件夹时，带上该目录及其子目录中的全部更改。 */
+export function scmFilesUnder(files: GitFileStatus[], dirPath: string): GitFileStatus[] {
+  const prefix = `${dirPath}/`;
+  return files.filter((file) => file.path === dirPath || file.path.startsWith(prefix));
+}
+
 export function scmFileTree(files: GitFileStatus[]): ScmTreeNode[] {
   const root: Extract<ScmTreeNode, { kind: "dir" }> = {
     kind: "dir",

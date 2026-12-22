@@ -41,6 +41,7 @@ import { gitStatusForWorkspaces } from "./workbench/git-status-scope";
 import { renameBranchNotice } from "./workbench/scm-branch";
 import { sourceHasActiveMerge } from "./scm/merge-targets";
 import { scmGroups, type ScmGroupId, type ScmOpenChangesPayload, type ScmOpenTarget } from "./workbench/scm-groups";
+import { scmViewModeState, setScmViewMode } from "./scm/scm-view-mode";
 import { mergeStageDialogs, resolveMergeStage } from "./workbench/scm-stage-conflict";
 
 const props = withDefaults(defineProps<{
@@ -128,13 +129,8 @@ function switchHistoryKind(kind: "file" | "line") {
   if (kind === "line") lineHistoryView.value?.setExpanded(true);
   else fileHistoryView.value?.setExpanded(true);
 }
-function storedViewMode(): "list" | "tree" {
-  if (props.readonly) return "list";
-  if (localStorage.getItem(props.viewModeStorageKey) === "tree") return "tree";
-  return "list";
-}
-
-const viewMode = ref<"list" | "tree">(storedViewMode());
+const storedViewMode = scmViewModeState(props.viewModeStorageKey);
+const viewMode = computed(() => (props.readonly ? "list" : storedViewMode.value));
 
 const items = computed(() =>
   props.workspaces.map((workspace) => ({
@@ -207,8 +203,7 @@ watch(
 
 function setViewMode(next: "list" | "tree") {
   if (props.readonly) return;
-  viewMode.value = next;
-  localStorage.setItem(props.viewModeStorageKey, next);
+  setScmViewMode(next, props.viewModeStorageKey);
 }
 
 let refreshTicket = 0;

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, test } from "vitest";
 import type { GitFileStatus } from "../../domain/types";
-import { gitComposerTargets, scmFileTree, scmGroups, scmResourceLetter } from "./scm-groups";
+import { gitComposerTargets, scmFileTree, scmFilesUnder, scmGroups, scmResourceLetter } from "./scm-groups";
 
 function file(path: string, indexStatus: string, worktreeStatus: string): GitFileStatus {
   return {
@@ -83,6 +83,16 @@ describe("scmFileTree", () => {
         "src/a.ts",
       ]);
     }
+  });
+
+  test("folder actions include nested files and skip siblings", () => {
+    const files = [
+      file("src/a.ts", " ", "M"),
+      file("src/nested/b.ts", " ", "M"),
+      file("src-old/c.ts", " ", "M"),
+      file("README.md", " ", "M"),
+    ];
+    expect(scmFilesUnder(files, "src").map((item) => item.path)).toEqual(["src/a.ts", "src/nested/b.ts"]);
   });
 });
 
