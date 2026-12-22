@@ -1,22 +1,32 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { ChevronRight, LoaderCircle, MessageSquare } from "@lucide/vue";
-import RequirementProjectRow from "./RequirementProjectRow.vue";
+import { LoaderCircle } from "@lucide/vue";
+import AgentLiveStatus from "../AgentLiveStatus.vue";
+import { defaultChatTargetValue } from "../chat/chat-target-options";
+import FileTypeIcon from "../FileTypeIcon.vue";
+import Codicon from "../ui/Codicon.vue";
+import UiButton from "../ui/UiButton.vue";
 import UiCollapse from "../ui/UiCollapse.vue";
 import { isWorkflowNodeSession } from "../../domain/workflow";
+import type { ChatSession } from "../../domain/types";
 import { t } from "../../i18n";
 import { useAppStore } from "../../stores/app";
-import { projectSwitchWorkers, type HomeProject } from "../../views/dashboard/project-home";
+import { findOpenEmptyChatSession } from "../../stores/chat-open-tabs";
+import {
+  projectSwitchWorkers,
+  recentIdleStatus,
+  type HomeProject,
+} from "../../views/dashboard/project-home";
 import {
   RUN_MENU_TAB_PAGE,
   applyStoredOrder,
   mergeVisibleOrder,
   nextShownTabCount,
-  readCollapsedProjectIds,
+  readExpandedProjectIds,
   reorderIds,
   runMenuOrder,
   shownTabCount,
-  writeCollapsedProjectIds,
+  writeExpandedProjectIds,
   writeRunMenuOrder,
 } from "../../views/dashboard/requirement-run-menu";
 
@@ -33,20 +43,11 @@ const emit = defineEmits<{
 }>();
 
 const store = useAppStore();
-const collapsed = ref(readCollapsedProjectIds());
+const expanded = ref(readExpandedProjectIds());
 const shownTabs = ref<Record<string, number>>({});
 const projectListEl = ref<HTMLElement | null>(null);
 const dragging = ref<{ kind: "project" | "session"; id: string; projectId?: string } | null>(null);
 let suppressClick = false;
-
-const unreadBySession = computed(() => {
-  const counts = new Map<string, number>();
-  for (const item of store.data?.inbox ?? []) {
-    if (item.archivedAt || item.unreadCount <= 0) continue;
-    counts.set(item.sessionId, (counts.get(item.sessionId) ?? 0) + item.unreadCount);
-  }
-  return counts;
-});
 
 function chatSessions(projectId: string) {
   const taskIds = new Set((store.data?.tasks ?? []).map((task) => task.sessionId));
@@ -73,19 +74,47 @@ function ensureTabs(projectId: string) {
 }
 
 function isExpanded(projectId: string) {
-  return !collapsed.value.has(projectId);
+  return expanded.value.has(projectId);
 }
 
-function persistCollapsed() {
-  writeCollapsedProjectIds(collapsed.value);
+function persistExpanded() {
+  writeExpandedProjectIds(expanded.value);
 }
 
 function toggle(projectId: string) {
-  const next = new Set(collapsed.value);
+  const next = new Set(expanded.value);
   if (next.has(projectId)) next.delete(projectId);
   else next.add(projectId);
-  collapsed.value = next;
-  persistCollapsed();
+  expanded.value = next;
+  persistExpanded();
+}
+
+function expand(projectId: string) {
+  if (isExpanded(projectId)) return;
+  toggle(projectId);
+}
+
+const visibleIds = computed(() => props.rows.map((row) => row.id));
+const allExpanded = computed(() =>
+  visibleIds.value.length > 0 && visibleIds.value.every((id) => expanded.value.has(id)),
+);
+const allCollapsed = computed(() => visibleIds.value.every((id) => !expanded.value.has(id)));
+
+function expandAll() {
+  const next = new Set(expanded.value);
+  for (const id of visibleIds.value) {
+    ensureTabs(id);
+    next.add(id);
+  }
+  expanded.value = next;
+  persistExpanded();
+}
+
+function collapseAll() {
+  const next = new Set(expanded.value);
+  for (const id of visibleIds.value) next.delete(id);
+  expanded.value = next;
+  persistExpanded();
 }
 
 function visibleTabs(projectId: string) {
@@ -107,9 +136,72 @@ function showMore(projectId: string) {
   };
 }
 
+function isActiveTab(projectId: string, sessionId: string) {
+  return projectId === props.selectedId && sessionId === props.activeSessionId;
+}
+
+function projectSelected(projectId: string) {
+  return projectId === props.selectedId && !props.activeSessionId;
+}
+
+function sessionIdle(session: ChatSession) {
+  const agent = store.data?.agents.find((item) => item.id === session.lastRunAgentId);
+  return recentIdleStatus(
+    session.lastRunAt,
+    agent ? { key: agent.id, name: agent.name, image: agent.avatar } : null,
+  );
+}
+
+function closableSessionIds(projectId: string) {
+  return tabsFor(projectId)
+    .map((item) => item.id)
+    .filter((id) => !store.sessionProcessing(id));
+}
+
+function closeSessions(projectId: string, sessionIds: string[]) {
+  const closing = new Set(sessionIds.filter((id) => !store.sessionProcessing(id)));
+  if (!closing.size) return;
+  const remaining = tabsFor(projectId).map((item) => item.id).filter((id) => !closing.has(id));
+  store.closeOpenSessionTabs(projectId, [...closing]);
+  const active = store.activeSessionId;
+  if (active && closing.has(active)) {
+    const next = remaining.at(-1);
+    if (next) {
+      emit("select-session", projectId, next);
+      return;
+    }
+  }
+  if (props.activeSessionId && closing.has(props.activeSessionId)) {
+    emit("select-project", projectId);
+  }
+}
+
+async function createChat(projectId: string) {
+  if (suppressClick || dragging.value) return;
+  ensureTabs(projectId);
+  expand(projectId);
+  const sessions = chatSessions(projectId);
+  const byId = new Map(sessions.map((item) => [item.id, item]));
+  const reusable = findOpenEmptyChatSession(
+    store.openedSessionIds(projectId),
+    (id) => byId.get(id),
+    (id) => store.messages[id],
+  );
+  if (reusable) {
+    emit("select-session", projectId, reusable);
+    return;
+  }
+  const target = defaultChatTargetValue(store.data?.agents ?? [], store.data?.squads ?? []);
+  if (!target) return;
+  const created = await store.createChatSession(projectId, target);
+  if (!created) return;
+  emit("select-session", projectId, created.id);
+}
+
 function onProjectClick(row: HomeProject) {
   if (suppressClick || dragging.value) return;
   ensureTabs(row.id);
+  toggle(row.id);
   emit("select-project", row.id);
 }
 
@@ -117,11 +209,6 @@ function onSessionClick(projectId: string, sessionId: string) {
   if (suppressClick || dragging.value) return;
   ensureTabs(projectId);
   emit("select-session", projectId, sessionId);
-}
-
-function onToggle(projectId: string) {
-  if (suppressClick || dragging.value) return;
-  toggle(projectId);
 }
 
 function layoutTop(el: HTMLElement) {
@@ -231,89 +318,175 @@ const orderedRows = computed(() => applyStoredOrder(props.rows, runMenuOrder.val
 </script>
 
 <template>
-  <ul
-    ref="projectListEl"
-    class="req-run-menu vs-scroll"
-    :aria-label="t('dashboard.run.menuLabel')"
-  >
+  <div class="req-run-menu-panel">
+    <div class="req-run-menu-toolbar">
+      <UiButton
+        variant="ghost"
+        size="icon"
+        :tip="t('dashboard.run.expandAll')"
+        :disabled="allExpanded"
+        @click="expandAll"
+      >
+        <Codicon name="expand-all" :size="16" />
+      </UiButton>
+      <UiButton
+        variant="ghost"
+        size="icon"
+        :tip="t('dashboard.run.collapseAll')"
+        :disabled="allCollapsed"
+        @click="collapseAll"
+      >
+        <Codicon name="collapse-all" :size="16" />
+      </UiButton>
+    </div>
+    <ul
+      ref="projectListEl"
+      class="req-run-menu vs-scroll"
+      role="tree"
+      :aria-label="t('dashboard.run.menuLabel')"
+    >
     <li
       v-for="row in orderedRows"
       :key="row.id"
       :data-id="row.id"
       class="req-run-menu-group"
+      role="none"
       :class="{ 'is-dragging': dragging?.kind === 'project' && dragging.id === row.id }"
     >
       <div
         class="req-run-menu-item"
-        :class="{ selected: row.id === selectedId, unread: row.unreadCount > 0, expanded: isExpanded(row.id) }"
+        role="treeitem"
+        :aria-label="row.name"
+        :aria-expanded="isExpanded(row.id)"
+        :aria-selected="row.id === selectedId"
+        :class="{
+          selected: projectSelected(row.id),
+          unread: row.unreadCount > 0,
+          expanded: isExpanded(row.id),
+        }"
+        @click="onProjectClick(row)"
         @pointerdown="startDrag('project', row.id, $event)"
         @contextmenu="emit('context', row, $event)"
       >
-        <button
-          type="button"
-          class="req-run-menu-toggle"
-          :aria-expanded="isExpanded(row.id)"
-          :aria-label="isExpanded(row.id) ? t('dashboard.tagsCollapse') : t('dashboard.tagsExpand')"
-          @click.stop="onToggle(row.id)"
-        >
-          <ChevronRight :size="14" />
-        </button>
-        <button
-          type="button"
-          class="req-run-menu-project"
-          @click="onProjectClick(row)"
-        >
-          <RequirementProjectRow
-            :name="row.name"
-            :session-ids="row.sessionIds"
-            :workers="projectSwitchWorkers(row).workers"
-            :idle-label="projectSwitchWorkers(row).idleLabel"
-            :unread-count="row.unreadCount"
+        <span class="req-run-menu-twist">
+          <FileTypeIcon :name="row.name" directory :open="isExpanded(row.id)" :size="16" />
+          <Codicon
+            name="chevron-down"
+            class="tree-chevron"
+            :class="{ 'is-open': isExpanded(row.id) }"
+            :size="16"
           />
-        </button>
+        </span>
+        <span class="req-run-menu-title">
+          <span class="req-run-menu-name">{{ row.name }}</span>
+          <i v-if="row.unreadCount" class="inbox-unread-dot" />
+        </span>
+        <span class="req-run-menu-aside" @click.stop @pointerdown.stop>
+          <span v-if="!isExpanded(row.id)" class="req-run-menu-live">
+            <AgentLiveStatus
+              :session-ids="row.sessionIds"
+              :fallback="projectSwitchWorkers(row).workers"
+              :idle-label="projectSwitchWorkers(row).idleLabel"
+              :size="16"
+              :max="3"
+              stage-only
+              :dialog-title="t('dashboard.col.workers')"
+            />
+          </span>
+          <span class="req-run-menu-actions">
+            <button
+              type="button"
+              class="req-run-menu-action"
+              :aria-label="t('chat.newChat')"
+              @click="createChat(row.id)"
+            >
+              <Codicon name="add" :size="16" />
+            </button>
+            <button
+              type="button"
+              class="req-run-menu-action"
+              :aria-label="t('chat.closeAll')"
+              :disabled="!closableSessionIds(row.id).length"
+              @click="closeSessions(row.id, closableSessionIds(row.id))"
+            >
+              <Codicon name="check" :size="16" />
+            </button>
+          </span>
+        </span>
       </div>
       <UiCollapse>
         <ul
           v-if="isExpanded(row.id)"
           class="req-run-menu-tabs"
+          role="group"
           :data-tabs="row.id"
         >
           <li
-            v-for="tab in visibleTabs(row.id).items"
+            v-for="(tab, index) in visibleTabs(row.id).items"
             :key="tab.id"
             :data-id="tab.id"
+            role="none"
             :class="{
-              selected: row.id === selectedId && tab.id === activeSessionId,
+              selected: isActiveTab(row.id, tab.id),
               'is-dragging': dragging?.kind === 'session' && dragging.id === tab.id,
+              'is-guide-end': index === visibleTabs(row.id).items.length - 1 && !visibleTabs(row.id).more,
             }"
             @pointerdown="startDrag('session', tab.id, $event, row.id)"
           >
-            <button
-              type="button"
+            <div
               class="req-run-menu-tab"
-              :class="{ selected: row.id === selectedId && tab.id === activeSessionId }"
+              role="treeitem"
+              :aria-label="tab.title || t('chat.newChat')"
+              :aria-selected="isActiveTab(row.id, tab.id)"
+              :class="{ selected: isActiveTab(row.id, tab.id) }"
               @click="onSessionClick(row.id, tab.id)"
             >
-              <span
-                v-if="store.sessionProcessing(tab.id)"
-                class="req-run-menu-tab-icon process-spinner"
-                aria-hidden="true"
-              >
-                <LoaderCircle :size="14" />
+              <span class="req-run-menu-mark" aria-hidden="true">
+                <span
+                  v-if="store.sessionProcessing(tab.id)"
+                  class="process-spinner"
+                >
+                  <LoaderCircle :size="14" />
+                </span>
+                <i v-else class="req-run-menu-dot" />
               </span>
-              <MessageSquare v-else class="req-run-menu-tab-icon" :size="14" />
               <span class="req-run-menu-tab-title">{{ tab.title || t("chat.newChat") }}</span>
-              <UiCountBadge
-                v-if="unreadBySession.get(tab.id)"
-                tone="primary"
-                :count="unreadBySession.get(tab.id)"
-              />
-            </button>
+              <span class="req-run-menu-aside" @click.stop @pointerdown.stop>
+                <span class="req-run-menu-live">
+                  <AgentLiveStatus
+                    :session-ids="[tab.id]"
+                    :fallback="sessionIdle(tab).workers"
+                    :idle-label="sessionIdle(tab).idleLabel"
+                    :size="16"
+                    :max="3"
+                    stage-only
+                    separate
+                    :dialog-title="t('dashboard.col.workers')"
+                  />
+                </span>
+                <span
+                  v-if="!store.sessionProcessing(tab.id)"
+                  class="req-run-menu-actions"
+                >
+                  <button
+                    type="button"
+                    class="req-run-menu-action"
+                    :aria-label="t('chat.close')"
+                    @click="closeSessions(row.id, [tab.id])"
+                  >
+                    <Codicon name="check" :size="16" />
+                  </button>
+                </span>
+              </span>
+            </div>
           </li>
-          <li v-if="!visibleTabs(row.id).total" class="req-run-menu-empty">
+          <li
+            v-if="!visibleTabs(row.id).total"
+            class="req-run-menu-empty is-guide-end"
+          >
             {{ t("dashboard.run.noTabs") }}
           </li>
-          <li v-else-if="visibleTabs(row.id).more">
+          <li v-else-if="visibleTabs(row.id).more" class="is-guide-end">
             <button type="button" class="req-run-menu-more" @click="showMore(row.id)">
               {{ t("dashboard.run.showMore") }}
             </button>
@@ -321,5 +494,6 @@ const orderedRows = computed(() => applyStoredOrder(props.rows, runMenuOrder.val
         </ul>
       </UiCollapse>
     </li>
-  </ul>
+    </ul>
+  </div>
 </template>

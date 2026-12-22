@@ -1615,6 +1615,8 @@ Who is this for? Any constraints?
   "dashboard.menu.archive": "Archive",
   "dashboard.run.listLabel": "Requirements",
   "dashboard.run.menuLabel": "Requirement menu",
+  "dashboard.run.expandAll": "Expand all",
+  "dashboard.run.collapseAll": "Collapse all",
   "dashboard.run.showMore": "Show more",
   "dashboard.run.noTabs": "No conversations yet",
   "dashboard.run.emptyTitle": "Select a requirement",

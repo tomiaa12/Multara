@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BootstrapData, Project, RunEvent } from "../../domain/types";
-import { buildHomeProject, matchesHomeFilter, orderHomeProjects, projectSwitchWorkers, type HomeProject } from "./project-home";
+import { buildHomeProject, matchesHomeFilter, orderHomeProjects, projectSwitchWorkers, recentIdleStatus, type HomeProject } from "./project-home";
 
 function baseData(overrides: Partial<BootstrapData> = {}): BootstrapData {
   return {
@@ -621,6 +621,29 @@ describe("projectSwitchWorkers", () => {
       workers: [miku],
     });
     expect(projectSwitchWorkers(row, now)).toEqual({
+      workers: [],
+      idleLabel: "",
+    });
+  });
+});
+
+describe("recentIdleStatus", () => {
+  const worker = { key: "agent:miku", name: "Miku", image: "" };
+
+  it("一小时内保留头像和相对时间", () => {
+    const now = Date.parse("2026-01-02T03:00:00Z");
+    const endedAt = "2026-01-02T02:20:00Z";
+    expect(recentIdleStatus(endedAt, worker, now).workers).toEqual([worker]);
+    expect(recentIdleStatus(endedAt, worker, now).idleLabel).not.toBe("");
+  });
+
+  it("超过一小时或没有执行者时不展示", () => {
+    const now = Date.parse("2026-01-02T03:00:00Z");
+    expect(recentIdleStatus("2026-01-02T01:00:00Z", worker, now)).toEqual({
+      workers: [],
+      idleLabel: "",
+    });
+    expect(recentIdleStatus("2026-01-02T02:20:00Z", null, now)).toEqual({
       workers: [],
       idleLabel: "",
     });

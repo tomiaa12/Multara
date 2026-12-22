@@ -1615,6 +1615,8 @@ const catalog: MessageCatalog = {
   "dashboard.menu.archive": "보관",
   "dashboard.run.listLabel": "요구사항 목록",
   "dashboard.run.menuLabel": "요구사항 메뉴",
+  "dashboard.run.expandAll": "모두 펼치기",
+  "dashboard.run.collapseAll": "모두 접기",
   "dashboard.run.showMore": "더 보기",
   "dashboard.run.noTabs": "대화가 아직 없습니다",
   "dashboard.run.emptyTitle": "요구사항 선택",

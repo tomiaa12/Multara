@@ -4,7 +4,7 @@ import { readStorage, writeStorage } from "../../utils/safe-storage";
 export const RUN_MENU_TAB_PAGE = 6;
 
 const ORDER_KEY = "multara.requirements.runMenuOrder";
-const COLLAPSED_KEY = "multara.requirements.runMenuCollapsed";
+const EXPANDED_KEY = "multara.requirements.runMenuExpanded";
 
 function readJsonArray(key: string): string[] {
   try {
@@ -26,12 +26,12 @@ export function writeRunMenuOrder(ids: string[]) {
   writeStorage(ORDER_KEY, JSON.stringify(ids));
 }
 
-export function readCollapsedProjectIds() {
-  return new Set(readJsonArray(COLLAPSED_KEY));
+export function readExpandedProjectIds() {
+  return new Set(readJsonArray(EXPANDED_KEY));
 }
 
-export function writeCollapsedProjectIds(ids: Iterable<string>) {
-  writeStorage(COLLAPSED_KEY, JSON.stringify([...ids]));
+export function writeExpandedProjectIds(ids: Iterable<string>) {
+  writeStorage(EXPANDED_KEY, JSON.stringify([...ids]));
 }
 
 /** 有自定义顺序时：新出现的项保持原相对顺序排在前面，其余按已存顺序。 */

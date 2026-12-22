@@ -343,6 +343,7 @@ fn executable_label(name: &str) -> &'static str {
     browser_download_label(&format!("playwright-download-{name}.zip"))
 }
 
+#[cfg(test)]
 fn format_download_size(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / 1_048_576.0)
 }
@@ -746,7 +747,7 @@ impl InstallProgress {
         let _ = self.app.emit("test-install-progress", value);
     }
 
-    fn observe(&self, text: &str) {
+    fn observe(&self, text: &str, replace: bool) {
         let text = text.trim();
         if text.is_empty() {
             return;
@@ -770,7 +771,7 @@ impl InstallProgress {
             self.publish();
             return;
         }
-        self.emit_line(text, false);
+        self.emit_line(text, replace);
     }
 
     fn probe_total(&self, label: String, url: String) {
@@ -841,7 +842,7 @@ fn pump_stream(progress: &InstallProgress, reader: impl Read) {
             Ok(0) => break,
             Ok(n) => {
                 for piece in splitter.push(&chunk[..n]) {
-                    progress.observe(&piece.text);
+                    progress.observe(&piece.text, piece.replace);
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
@@ -849,7 +850,7 @@ fn pump_stream(progress: &InstallProgress, reader: impl Read) {
         }
     }
     for piece in splitter.finish() {
-        progress.observe(&piece.text);
+        progress.observe(&piece.text, piece.replace);
     }
 }
 

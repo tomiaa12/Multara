@@ -1615,6 +1615,8 @@ const catalog: MessageCatalog = {
   "dashboard.menu.archive": "アーカイブ",
   "dashboard.run.listLabel": "要件一覧",
   "dashboard.run.menuLabel": "要件メニュー",
+  "dashboard.run.expandAll": "すべて展開",
+  "dashboard.run.collapseAll": "すべて折りたたむ",
   "dashboard.run.showMore": "さらに表示",
   "dashboard.run.noTabs": "会話はまだありません",
   "dashboard.run.emptyTitle": "要件を選択",

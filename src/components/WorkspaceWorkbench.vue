@@ -6888,8 +6888,11 @@ defineExpose({
         :apply-replace="applySearchReplace"
         @open="(workspaceId, path, line) => openFileAt(workspaceId, path, line, line)"
       />
-      <WorkspaceExplorer
+      <div
         v-show="leftTab === 'files'"
+        class="workspace-sidebar-explorer"
+      >
+      <WorkspaceExplorer
         ref="explorerPane"
         :workspaces="workspaces"
         :preview="preview"
@@ -7054,6 +7057,7 @@ defineExpose({
         </UiPane>
         </template>
       </WorkspaceExplorer>
+      </div>
       </div>
     </aside>
     <ContextMenu

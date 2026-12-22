@@ -54,6 +54,7 @@ function onReviewFile(file: { workspaceId: string; filePath: string }) {
 const filter = ref("all");
 const query = ref("");
 const selectedId = ref<string | null>(null);
+const menuSessionId = ref("");
 const viewport = useViewport();
 const { mode: paneMode, back: backToList } = useListDetail(selectedId, { allowSplitOnMedium: true });
 const railResizable = computed(() => paneMode.value === LIST_DETAIL_MODE.split && !viewport.touch.value && !viewport.isNarrow.value);
@@ -140,29 +141,12 @@ watch(paneMode, (mode) => emit("pane", mode), { immediate: true });
 watch([visible, paneMode], ([list, mode]) => {
   if (list.some((row) => row.id === selectedId.value)) return;
   selectedId.value = mode === LIST_DETAIL_MODE.split ? list[0]?.id ?? null : null;
+  menuSessionId.value = "";
 }, { immediate: true });
 
 watch(selectedId, () => {
   pickedWorkspaceId.value = "";
 });
-
-function projectChatSessionIds(projectId: string) {
-  const taskIds = new Set((store.data?.tasks ?? []).map((task) => task.sessionId));
-  return (store.data?.sessions ?? [])
-    .filter((session) =>
-      session.projectId === projectId
-      && !taskIds.has(session.id)
-      && !isWorkflowNodeSession(session.id),
-    )
-    .map((session) => session.id);
-}
-
-function openedTabs(projectId: string) {
-  store.seedOpenSessionTabs(projectId, projectChatSessionIds(projectId));
-  const opened = store.openedSessionIds(projectId);
-  const known = new Set(projectChatSessionIds(projectId));
-  return opened.filter((id) => known.has(id));
-}
 
 async function focusChat() {
   await nextTick();
@@ -170,21 +154,16 @@ async function focusChat() {
   if (!viewport.touch.value) chatPanel.value?.focus();
 }
 
-/** 用户点需求：切到该需求上次的对话 tab。展开收起只走一级箭头。 */
+/** 用户点需求：只选中一级，不选中二级对话。展开收起由菜单按文件夹行处理。 */
 async function selectProject(id: string) {
-  const switching = selectedId.value !== id;
   selectedId.value = id;
-  if (switching) {
-    const tabs = openedTabs(id);
-    const remembered = store.lastActiveSessionId(id);
-    const next = (remembered && tabs.includes(remembered) ? remembered : tabs[0]) ?? "";
-    if (next) await store.selectSession(next);
-  }
+  menuSessionId.value = "";
   await focusChat();
 }
 
 async function selectSession(projectId: string, sessionId: string) {
   selectedId.value = projectId;
+  menuSessionId.value = sessionId;
   store.addOpenSessionTab(projectId, sessionId);
   await store.selectSession(sessionId);
   await focusChat();
@@ -332,7 +311,7 @@ onBeforeUnmount(() => {
       v-if="visible.length"
       :rows="visible"
       :selected-id="selectedId"
-      :active-session-id="sessionId"
+      :active-session-id="menuSessionId"
       @select-project="selectProject"
       @select-session="selectSession"
       @context="onRowContext"

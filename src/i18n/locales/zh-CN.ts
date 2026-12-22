@@ -1615,6 +1615,8 @@ const catalog: MessageCatalog = {
   "dashboard.menu.archive": "归档",
   "dashboard.run.listLabel": "需求列表",
   "dashboard.run.menuLabel": "需求菜单",
+  "dashboard.run.expandAll": "全部展开",
+  "dashboard.run.collapseAll": "全部收起",
   "dashboard.run.showMore": "展开更多",
   "dashboard.run.noTabs": "还没有对话",
   "dashboard.run.emptyTitle": "选一条需求",

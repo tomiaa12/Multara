@@ -1615,6 +1615,8 @@ const catalog: MessageCatalog = {
   "dashboard.menu.archive": "封存",
   "dashboard.run.listLabel": "需求列表",
   "dashboard.run.menuLabel": "需求選單",
+  "dashboard.run.expandAll": "全部展開",
+  "dashboard.run.collapseAll": "全部收起",
   "dashboard.run.showMore": "展開更多",
   "dashboard.run.noTabs": "還沒有對話",
   "dashboard.run.emptyTitle": "選一條需求",

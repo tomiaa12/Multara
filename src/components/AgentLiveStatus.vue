@@ -32,6 +32,8 @@ const props = withDefaults(defineProps<{
   liveSpinner?: boolean;
   /** 只显示阶段说明，不带具体命令或文件名。任务列表、看板、表格、派活子任务、需求列表和底栏右下角用。 */
   stageOnly?: boolean;
+  /** 每个正在跑的智能体单独显示头像和动作，不合成一句「N 个处理中」。 */
+  separate?: boolean;
   /** 只看这个智能体。派活卡片底部用。 */
   onlyAgentId?: string;
   /** 这些智能体的状态已经画在卡片里，这里跳过。 */
@@ -45,6 +47,7 @@ const props = withDefaults(defineProps<{
   dialogTitle: "",
   liveSpinner: false,
   stageOnly: false,
+  separate: false,
   onlyAgentId: "",
   excludeAgentIds: () => [],
 });
@@ -80,11 +83,7 @@ watch(() => liveRuns.value.length, (count) => {
 }, { immediate: true });
 onUnmounted(() => window.clearInterval(ticker));
 
-const liveLabel = computed(() => {
-  const runs = liveRuns.value;
-  if (runs.length > 1) return t("agentLive.multi", { n: runs.length });
-  const run = runs[0];
-  if (!run) return "";
+function runLabel(run: (typeof liveRuns.value)[number]) {
   const state = store.runStates[run.runId];
   const messageTimeline = liveRunMessage(store.messages, run)?.timeline ?? [];
   const timeline = messageTimeline.length
@@ -104,6 +103,26 @@ const liveLabel = computed(() => {
     stageOnly: props.stageOnly,
     phase: state?.phase,
   })[0]?.label ?? "";
+}
+
+const liveLabel = computed(() => {
+  const runs = liveRuns.value;
+  if (runs.length > 1) return t("agentLive.multi", { n: runs.length });
+  const run = runs[0];
+  return run ? runLabel(run) : "";
+});
+
+const separateItems = computed(() => {
+  if (!props.separate) return [];
+  return liveRuns.value.map((run) => {
+    const agent = store.data?.agents.find((item) => item.id === run.agentId);
+    return {
+      key: run.agentId,
+      name: agent?.name ?? t("inbox.agentFallback"),
+      image: agent?.avatar ?? "M",
+      label: runLabel(run),
+    };
+  });
 });
 
 const idleText = computed(() => props.idleLabel.trim());
@@ -121,7 +140,13 @@ const single = computed(() => (
 </script>
 
 <template>
-  <span v-if="liveRuns.length" class="agent-live-status is-live" aria-live="polite">
+  <span v-if="separateItems.length" class="agent-live-status is-live is-separate" aria-live="polite">
+    <span v-for="item in separateItems" :key="item.key" class="agent-live-each">
+      <AgentAvatar :value="item.image || ''" :name="item.name" :size="size" />
+      <UiShimmerText class="agent-live-label" :text="item.label" rotate />
+    </span>
+  </span>
+  <span v-else-if="liveRuns.length" class="agent-live-status is-live" aria-live="polite">
     <LoaderCircle v-if="liveSpinner" class="agent-live-spinner" :size="12" />
     <AvatarStack :items="liveItems" :max="max" :size="size" :dialog-title="dialogTitle" />
     <UiShimmerText class="agent-live-label" :text="liveLabel" rotate />

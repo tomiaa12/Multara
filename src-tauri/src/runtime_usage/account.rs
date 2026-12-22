@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::runtime_accounts::{
     registry::{Item, KeyAccount},
-    store::{self, Account},
+    store::Account,
 };
 
 use super::{creds, probes, ProbeError, RuntimeUsage};
@@ -160,6 +160,7 @@ fn antigravity(account: &Account) -> Result<super::ProbeOk, ProbeError> {
     probes::antigravity_with(auth)
 }
 
+#[cfg(test)]
 fn account_with(id: &str, tags: &[String], values: &[Option<Vec<u8>>]) -> Account {
     Account {
         id: id.to_string(),
@@ -167,7 +168,7 @@ fn account_with(id: &str, tags: &[String], values: &[Option<Vec<u8>>]) -> Accoun
         label: None,
         name: None,
         captured_at: 0,
-        items: store::encode(tags, values),
+        items: crate::runtime_accounts::store::encode(tags, values),
     }
 }
 

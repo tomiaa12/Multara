@@ -433,6 +433,22 @@ export function workspaceKindLabel(gitCount: number, folderCount: number): strin
 
 const SWITCH_RECENT_MS = 60 * 60 * 1000;
 
+/** 刚结束的执行者：一小时内给头像和「xx 之前」，更早则不展示。 */
+export function recentIdleStatus(
+  endedAt: string | null | undefined,
+  worker: { key: string; name: string; image: string } | null | undefined,
+  now = Date.now(),
+) {
+  const ended = Date.parse(endedAt ?? "");
+  if (!worker?.name || !Number.isFinite(ended) || now - ended >= SWITCH_RECENT_MS) {
+    return { workers: [], idleLabel: "" };
+  }
+  return {
+    workers: [{ key: worker.key, name: worker.name, image: worker.image }],
+    idleLabel: formatRelativeTime(endedAt ?? "", now),
+  };
+}
+
 /** 对话模式列表和面包屑切换下拉：进行中始终显示；刚完成的保留一小时内的头像和时间。 */
 export function projectSwitchWorkers(row: HomeProject, now = Date.now()) {
   if (row.filters.includes("running")) {
