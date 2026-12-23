@@ -238,19 +238,28 @@ pub fn probe(bot_id: &str, secret: &str) -> Result<(String, String), String> {
 
 pub fn decode_callback(body: &Value, installation_id: &str) -> Option<InboundMessage> {
     let kind = body.get("msgtype").and_then(Value::as_str).unwrap_or("");
-    let text = match kind {
+    let mut text = match kind {
         "text" => body
             .pointer("/text/content")
             .and_then(Value::as_str)
-            .unwrap_or(""),
+            .unwrap_or("")
+            .to_string(),
         "voice" => body
             .pointer("/voice/content")
             .and_then(Value::as_str)
-            .unwrap_or(""),
+            .unwrap_or("")
+            .to_string(),
+        "mixed" => mixed_text(body.get("mixed")),
         _ => return None,
+    };
+    if let Some(quoted) = quote_text(body.get("quote")) {
+        if text.trim().is_empty() {
+            text = quoted;
+        } else {
+            text = format!("{quoted}\n\n{text}");
+        }
     }
-    .trim()
-    .to_string();
+    let text = text.trim().to_string();
     if text.is_empty() {
         return None;
     }
@@ -297,12 +306,63 @@ pub fn decode_callback(body: &Value, installation_id: &str) -> Option<InboundMes
         addressed_to_bot: true,
         media: Vec::new(),
         created_at: chrono::Utc::now().to_rfc3339(),
+        merge_forward: false,
     })
+}
+
+fn mixed_text(mixed: Option<&Value>) -> String {
+    let Some(items) = mixed
+        .and_then(|value| value.get("msg_item"))
+        .and_then(Value::as_array)
+    else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    for item in items {
+        match item.get("msgtype").and_then(Value::as_str).unwrap_or("") {
+            "text" => {
+                if let Some(text) = item.pointer("/text/content").and_then(Value::as_str) {
+                    if !text.trim().is_empty() {
+                        parts.push(text.trim().to_string());
+                    }
+                }
+            }
+            "image" => parts.push(tr!("[图片]")),
+            _ => {}
+        }
+    }
+    parts.join("\n")
+}
+
+fn quote_text(quote: Option<&Value>) -> Option<String> {
+    let quote = quote?;
+    let kind = quote.get("msgtype").and_then(Value::as_str).unwrap_or("");
+    let text = match kind {
+        "text" => quote
+            .pointer("/text/content")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+        "voice" => quote
+            .pointer("/voice/content")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+        "mixed" => mixed_text(quote.get("mixed")),
+        _ => String::new(),
+    };
+    if text.is_empty() {
+        None
+    } else {
+        Some(format!("{}{text}", tr!("引用：")))
+    }
 }
 
 fn unsupported_target(body: &Value) -> Option<(String, i64)> {
     let kind = body.get("msgtype").and_then(Value::as_str).unwrap_or("");
-    if kind.is_empty() || kind == "text" || kind == "voice" {
+    if kind.is_empty() || kind == "text" || kind == "voice" || kind == "mixed" {
         return None;
     }
     let sender = body
@@ -350,5 +410,26 @@ mod tests {
         let message = decode_callback(&voice, "inst").unwrap();
         assert_eq!(message.text, "语音转写");
         assert_eq!(message.chat_id, "u1");
+    }
+
+    #[test]
+    fn mixed_and_quote_text_are_kept() {
+        let mixed = serde_json::json!({
+            "msgid": "m3",
+            "chattype": "single",
+            "from": { "userid": "u1" },
+            "msgtype": "mixed",
+            "mixed": {
+                "msg_item": [
+                    { "msgtype": "text", "text": { "content": "看这段" } },
+                    { "msgtype": "image", "image": { "url": "https://example.com/a.png" } }
+                ]
+            },
+            "quote": { "msgtype": "text", "text": { "content": "上文" } }
+        });
+        let message = decode_callback(&mixed, "inst").unwrap();
+        assert!(message.text.contains("引用：上文"));
+        assert!(message.text.contains("看这段"));
+        assert!(message.text.contains("[图片]"));
     }
 }

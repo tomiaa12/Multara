@@ -288,6 +288,7 @@ fn decode_update(update: &Value, installation_id: &str, bot: &Bot) -> Option<Inb
         addressed_to_bot: addressed,
         media: Vec::new(),
         created_at: chrono::Utc::now().to_rfc3339(),
+        merge_forward: false,
     })
 }
 

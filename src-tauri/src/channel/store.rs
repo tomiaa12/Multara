@@ -973,6 +973,7 @@ mod tests {
             addressed_to_bot: true,
             media: Vec::new(),
             created_at: "now".into(),
+            merge_forward: false,
         };
         let first = create_binding(&db, "inst", "c1", &message, "s1").unwrap();
         assert_eq!(

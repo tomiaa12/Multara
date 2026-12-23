@@ -217,18 +217,34 @@ pub fn decode_event(
     if kind != "message" && kind != "app_mention" {
         return None;
     }
-    if event.get("subtype").and_then(Value::as_str).is_some() || event.get("bot_id").is_some() {
+    if event.get("bot_id").is_some() {
         return None;
+    }
+    if let Some(subtype) = event.get("subtype").and_then(Value::as_str) {
+        // 转发/分享有时带 file_share 以外的 subtype；编辑、进群这类仍丢掉。
+        if subtype != "file_share" && subtype != "thread_broadcast" {
+            return None;
+        }
     }
     let user = event.get("user").and_then(Value::as_str).unwrap_or("");
     if user.is_empty() || user == bot_user {
         return None;
     }
-    let text = event
+    let mut text = event
         .get("text")
         .and_then(Value::as_str)
         .unwrap_or("")
-        .trim();
+        .trim()
+        .to_string();
+    let shared = shared_attachment_text(event, bot_user);
+    if !shared.is_empty() {
+        if text.is_empty() {
+            text = shared;
+        } else if !text.contains(&shared) {
+            text = format!("{text}\n\n{shared}");
+        }
+    }
+    let text = text.trim();
     if text.is_empty() {
         return None;
     }
@@ -279,7 +295,53 @@ pub fn decode_event(
         addressed_to_bot: addressed,
         media: Vec::new(),
         created_at: chrono::Utc::now().to_rfc3339(),
+        merge_forward: false,
     })
+}
+
+fn shared_attachment_text(event: &Value, bot_user: &str) -> String {
+    let Some(attachments) = event.get("attachments").and_then(Value::as_array) else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    for attachment in attachments {
+        let shared = attachment.get("is_share").and_then(Value::as_bool) == Some(true)
+            || attachment.get("is_msg_unfurl").and_then(Value::as_bool) == Some(true);
+        if !shared {
+            continue;
+        }
+        let author = attachment
+            .get("author_id")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !bot_user.is_empty() && author == bot_user {
+            continue;
+        }
+        let body = attachment
+            .get("text")
+            .and_then(Value::as_str)
+            .or_else(|| attachment.get("fallback").and_then(Value::as_str))
+            .unwrap_or("")
+            .trim();
+        if body.is_empty() {
+            continue;
+        }
+        let author_name = attachment
+            .get("author_name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if author_name.is_empty() {
+            parts.push(body.to_string());
+        } else {
+            parts.push(format!("{author_name}：{body}"));
+        }
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n{}", tr!("转发的消息："), parts.join("\n"))
+    }
 }
 
 #[cfg(test)]
@@ -304,6 +366,31 @@ mod tests {
         assert!(message.addressed_to_bot);
         assert_eq!(message.chat_type, ChatType::Group);
         assert_eq!(message.chat_id, "C1");
+    }
+
+    #[test]
+    fn shared_message_text_is_kept() {
+        let payload = serde_json::json!({
+            "event": {
+                "type": "message",
+                "channel": "D1",
+                "channel_type": "im",
+                "user": "U1",
+                "text": "",
+                "ts": "1.3",
+                "attachments": [{
+                    "is_share": true,
+                    "is_msg_unfurl": true,
+                    "author_id": "U2",
+                    "author_name": "Bob",
+                    "text": "原始讨论"
+                }]
+            }
+        });
+        let message = decode_event(&payload, "inst", "UBOT").unwrap();
+        assert!(message.text.contains("转发的消息："));
+        assert!(message.text.contains("Bob：原始讨论"));
+        assert!(message.addressed_to_bot);
     }
 
     #[test]

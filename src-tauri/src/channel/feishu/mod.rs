@@ -1,6 +1,7 @@
 pub mod api;
 pub mod card;
 pub mod decode;
+pub mod forward;
 pub mod pb;
 pub mod personal;
 pub mod ws;
@@ -211,6 +212,7 @@ fn spawn_event_workers(
                 break;
             };
             let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+                let event = forward::expand_event(&app, &installation, event);
                 router::handle_event(&app, &installation, event)
             }));
         });

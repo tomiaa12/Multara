@@ -122,64 +122,17 @@ fn decode_message(
     let parsed = serde_json::from_str::<Value>(content).unwrap_or(Value::Null);
 
     let mut media = Vec::new();
-    let raw_text = match message_type {
-        "text" => parsed
-            .get("text")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string(),
-        "post" => post_to_text(&parsed, &message_id, &mut media),
-        "image" => {
-            let key = parsed
-                .get("image_key")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            if !key.is_empty() {
-                media.push(MediaRef {
-                    message_id: message_id.clone(),
-                    file_key: key,
-                    kind: "image".to_string(),
-                    name: "image.png".to_string(),
-                });
-            }
-            String::new()
-        }
-        "file" | "audio" | "media" => {
-            let key = parsed
-                .get("file_key")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            let name = parsed
-                .get("file_name")
-                .and_then(Value::as_str)
-                .unwrap_or(if message_type == "audio" {
-                    "audio.opus"
-                } else {
-                    "file"
-                })
-                .to_string();
-            if key.is_empty() {
-                String::new()
-            } else {
-                media.push(MediaRef {
-                    message_id: message_id.clone(),
-                    file_key: key,
-                    kind: "file".to_string(),
-                    name,
-                });
-                String::new()
-            }
-        }
-        "merge_forward" => tr!("（收到一条合并转发消息，暂不支持展开）"),
-        "sticker" => String::new(),
-        _ => String::new(),
+    let merge_forward = message_type == "merge_forward";
+    let raw_text = if merge_forward {
+        // 子消息不在事件里，先放行，工作线程再拉内容。
+        String::new()
+    } else {
+        decode_typed_content(message_type, &parsed, &message_id, &mut media)
     };
 
     let text = replace_mentions(&raw_text, &mentions, bot_open_id, bot_name);
     let text = text.trim().to_string();
-    if text.is_empty() && media.is_empty() {
+    if text.is_empty() && media.is_empty() && !merge_forward {
         return Err("消息没有可处理的内容".to_string());
     }
 
@@ -214,7 +167,116 @@ fn decode_message(
         addressed_to_bot,
         media,
         created_at,
+        merge_forward,
     }))
+}
+
+/// 把一种飞书消息正文收成纯文本，并收集图片/文件 key。
+pub(crate) fn decode_typed_content(
+    message_type: &str,
+    parsed: &Value,
+    message_id: &str,
+    media: &mut Vec<MediaRef>,
+) -> String {
+    match message_type {
+        "text" => parsed
+            .get("text")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        "post" => post_to_text(parsed, message_id, media),
+        "image" => {
+            let key = parsed
+                .get("image_key")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if !key.is_empty() {
+                media.push(MediaRef {
+                    message_id: message_id.to_string(),
+                    file_key: key,
+                    kind: "image".to_string(),
+                    name: "image.png".to_string(),
+                });
+            }
+            String::new()
+        }
+        "file" | "audio" | "media" => {
+            let key = parsed
+                .get("file_key")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let name = parsed
+                .get("file_name")
+                .and_then(Value::as_str)
+                .unwrap_or(if message_type == "audio" {
+                    "audio.opus"
+                } else {
+                    "file"
+                })
+                .to_string();
+            if key.is_empty() {
+                String::new()
+            } else {
+                media.push(MediaRef {
+                    message_id: message_id.to_string(),
+                    file_key: key,
+                    kind: "file".to_string(),
+                    name,
+                });
+                String::new()
+            }
+        }
+        "sticker" => String::new(),
+        _ => String::new(),
+    }
+}
+
+pub(crate) fn parse_content(content: &str) -> Value {
+    serde_json::from_str::<Value>(content).unwrap_or(Value::Null)
+}
+
+pub(crate) fn replace_mentions(
+    text: &str,
+    mentions: &[Value],
+    bot_open_id: Option<&str>,
+    bot_name: Option<&str>,
+) -> String {
+    let mut out = text.to_string();
+    for mention in mentions {
+        let key = mention
+            .get("key")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if key.is_empty() {
+            continue;
+        }
+        let name = mention
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let open_id = mention_open_id(mention);
+        let is_bot = bot_open_id.is_some_and(|bot| !bot.is_empty() && bot == open_id)
+            || bot_name.is_some_and(|bot| !bot.is_empty() && bot == name);
+        let replacement = if is_bot {
+            String::new()
+        } else {
+            format!("@{name}")
+        };
+        out = out.replace(key, &replacement);
+    }
+    out.trim().to_string()
+}
+
+fn mention_open_id(mention: &Value) -> &str {
+    mention
+        .get("id")
+        .and_then(|id| {
+            id.as_str()
+                .or_else(|| id.get("open_id").and_then(Value::as_str))
+        })
+        .unwrap_or_default()
 }
 
 fn post_to_text(value: &Value, message_id: &str, media: &mut Vec<MediaRef>) -> String {
@@ -270,42 +332,6 @@ fn post_to_text(value: &Value, message_id: &str, media: &mut Vec<MediaRef>) -> S
         }
     }
     out
-}
-
-fn replace_mentions(
-    text: &str,
-    mentions: &[Value],
-    bot_open_id: Option<&str>,
-    bot_name: Option<&str>,
-) -> String {
-    let mut out = text.to_string();
-    for mention in mentions {
-        let key = mention
-            .get("key")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        if key.is_empty() {
-            continue;
-        }
-        let name = mention
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let open_id = mention
-            .get("id")
-            .and_then(|id| id.get("open_id"))
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let is_bot = bot_open_id.is_some_and(|bot| !bot.is_empty() && bot == open_id)
-            || bot_name.is_some_and(|bot| !bot.is_empty() && bot == name);
-        let replacement = if is_bot {
-            String::new()
-        } else {
-            format!("@{name}")
-        };
-        out = out.replace(key, &replacement);
-    }
-    out.trim().to_string()
 }
 
 fn decode_card_action(
@@ -430,6 +456,31 @@ mod tests {
                 assert_eq!(action.value["kind"], "permission");
             }
             _ => panic!("应当解码成卡片回调"),
+        }
+    }
+
+    #[test]
+    fn merge_forward_is_kept_for_later_expand() {
+        let payload = envelope(
+            "im.message.receive_v1",
+            serde_json::json!({
+                "sender": { "sender_type": "user", "sender_id": { "open_id": "ou_user" } },
+                "message": {
+                    "message_id": "om_fwd",
+                    "chat_id": "oc_1",
+                    "chat_type": "p2p",
+                    "message_type": "merge_forward",
+                    "content": "Merged and Forwarded Message"
+                }
+            }),
+        );
+        match decode(&payload, "inst", Some("ou_bot"), None).unwrap() {
+            Some(InboundEvent::Message(message)) => {
+                assert!(message.merge_forward);
+                assert!(message.text.is_empty());
+                assert_eq!(message.message_id, "om_fwd");
+            }
+            _ => panic!("合并转发应当进入后续展开"),
         }
     }
 }

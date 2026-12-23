@@ -210,6 +210,8 @@ pub struct InboundMessage {
     pub addressed_to_bot: bool,
     pub media: Vec<MediaRef>,
     pub created_at: String,
+    /// 飞书合并转发：事件里只有占位，子消息要再拉一次。
+    pub merge_forward: bool,
 }
 
 #[derive(Clone, Debug)]

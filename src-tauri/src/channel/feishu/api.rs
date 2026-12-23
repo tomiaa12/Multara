@@ -358,6 +358,36 @@ impl FeishuApi {
         Ok(())
     }
 
+    /// 获取指定消息。合并转发时 `items` 含容器自身和各条子消息。
+    pub fn get_message_items(&self, message_id: &str) -> Result<Vec<Value>, String> {
+        if !is_contact_id(message_id) {
+            return Err(tr!("消息 ID 格式不正确"));
+        }
+        let value = self.get(&format!(
+            "/open-apis/im/v1/messages/{message_id}?user_id_type=open_id"
+        ))?;
+        let code = value
+            .get("code")
+            .and_then(|item| item.as_i64())
+            .unwrap_or(0);
+        if code != 0 {
+            let message = value
+                .get("msg")
+                .and_then(|item| item.as_str())
+                .unwrap_or("get message failed");
+            return Err(tr!(
+                "飞书接口错误 {code}：{message}",
+                code = code,
+                message = message
+            ));
+        }
+        Ok(value
+            .pointer("/data/items")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default())
+    }
+
     pub fn download_resource(
         &self,
         message_id: &str,

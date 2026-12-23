@@ -576,6 +576,12 @@ pub fn decode_event(frame: &Value, installation_id: &str) -> Option<InboundMessa
             .trim()
             .to_string();
     }
+    let nested = msg_elements_text(data.get("msg_elements"));
+    if text.is_empty() {
+        text = nested;
+    } else if !nested.is_empty() && !text.contains(&nested) {
+        text = format!("{nested}\n\n{text}");
+    }
     if text.is_empty() {
         return None;
     }
@@ -614,7 +620,30 @@ pub fn decode_event(frame: &Value, installation_id: &str) -> Option<InboundMessa
             .filter(|value| !value.is_empty())
             .map(str::to_string)
             .unwrap_or_else(|| chrono::Utc::now().to_rfc3339()),
+        merge_forward: false,
     })
+}
+
+fn msg_elements_text(value: Option<&Value>) -> String {
+    let Some(items) = value.and_then(Value::as_array) else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    for item in items {
+        let content = item
+            .get("content")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if !content.is_empty() {
+            parts.push(content.to_string());
+        }
+        let nested = msg_elements_text(item.get("msg_elements"));
+        if !nested.is_empty() {
+            parts.push(nested);
+        }
+    }
+    parts.join("\n")
 }
 
 #[cfg(test)]
@@ -698,5 +727,22 @@ mod tests {
             "d": { "id": "m3", "content": "hi", "author": { "id": "bot", "bot": true } }
         });
         assert!(decode_event(&frame, "inst").is_none());
+    }
+
+    #[test]
+    fn chat_history_content_is_kept() {
+        let frame = serde_json::json!({
+            "op": 0,
+            "t": "C2C_MESSAGE_CREATE",
+            "d": {
+                "id": "m4",
+                "message_type": 102,
+                "content": "[聊天记录]\n=== 消息 1 ===\n[消息内容] 先看这个\n[发送者] 小明",
+                "author": { "user_openid": "user", "bot": false }
+            }
+        });
+        let message = decode_event(&frame, "inst").unwrap();
+        assert!(message.text.contains("先看这个"));
+        assert!(message.text.contains("小明"));
     }
 }

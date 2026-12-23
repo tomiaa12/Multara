@@ -662,16 +662,17 @@ pub fn decode_message(value: &Value) -> Option<InboundMessage> {
     let mut text = String::new();
     if let Some(items) = value.get("item_list").and_then(Value::as_array) {
         for item in items {
-            if let Some(piece) = item.pointer("/text_item/text").and_then(Value::as_str) {
-                if !text.is_empty() {
-                    text.push('\n');
+            append_item_text(&mut text, item);
+            if let Some(quoted) = item.pointer("/ref_msg/message_item") {
+                let mut quote = String::new();
+                append_item_text(&mut quote, quoted);
+                if !quote.is_empty() {
+                    if !text.is_empty() {
+                        text.push('\n');
+                    }
+                    text.push_str(&tr!("引用："));
+                    text.push_str(&quote);
                 }
-                text.push_str(piece);
-            } else if let Some(piece) = item.pointer("/voice_item/text").and_then(Value::as_str) {
-                if !text.is_empty() {
-                    text.push('\n');
-                }
-                text.push_str(piece);
             }
         }
     }
@@ -699,7 +700,23 @@ pub fn decode_message(value: &Value) -> Option<InboundMessage> {
         addressed_to_bot: true,
         media: Vec::new(),
         created_at: chrono::Utc::now().to_rfc3339(),
+        merge_forward: false,
     })
+}
+
+fn append_item_text(text: &mut String, item: &Value) {
+    let piece = item
+        .pointer("/text_item/text")
+        .and_then(Value::as_str)
+        .or_else(|| item.pointer("/voice_item/text").and_then(Value::as_str))
+        .unwrap_or("");
+    if piece.is_empty() {
+        return;
+    }
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    text.push_str(piece);
 }
 
 fn value_id(value: &Value) -> String {
@@ -733,6 +750,23 @@ mod tests {
         let message = decode_message(&value).unwrap();
         assert_eq!(message.text, "在吗");
         assert_eq!(message.sender_id, "user");
+    }
+
+    #[test]
+    fn quoted_text_is_kept() {
+        let value = serde_json::json!({
+            "message_id": "100",
+            "from_user_id": "user",
+            "to_user_id": "bot",
+            "item_list": [{
+                "type": 1,
+                "text_item": { "text": "这个呢" },
+                "ref_msg": { "message_item": { "type": 1, "text_item": { "text": "先看这段" } } }
+            }]
+        });
+        let message = decode_message(&value).unwrap();
+        assert!(message.text.contains("这个呢"));
+        assert!(message.text.contains("引用：先看这段"));
     }
 
     #[test]

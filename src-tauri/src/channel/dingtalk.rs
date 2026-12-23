@@ -529,18 +529,6 @@ pub fn decode_callback(body: &Value, installation_id: &str) -> Option<InboundMes
         return None;
     }
     let kind = body.get("msgtype").and_then(Value::as_str).unwrap_or("");
-    if kind != "text" {
-        return None;
-    }
-    let text = body
-        .pointer("/text/content")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    if text.is_empty() {
-        return None;
-    }
     let conversation = body
         .get("conversationType")
         .and_then(Value::as_str)
@@ -555,7 +543,29 @@ pub fn decode_callback(body: &Value, installation_id: &str) -> Option<InboundMes
             .get("isInAtList")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-    let text = if chat_type == ChatType::Group {
+    let mut text = match kind {
+        "text" => body
+            .pointer("/text/content")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string(),
+        "chatRecord" => render_chat_record(body.get("content").unwrap_or(&Value::Null)),
+        _ => return None,
+    };
+    if kind == "text" {
+        if let Some(quoted) = quoted_chat_record(body) {
+            if text.is_empty() {
+                text = quoted;
+            } else {
+                text = format!("{quoted}\n\n{text}");
+            }
+        }
+    }
+    if text.is_empty() {
+        return None;
+    }
+    let text = if chat_type == ChatType::Group && kind == "text" {
         strip_leading_mention(&text)
     } else {
         text
@@ -596,7 +606,187 @@ pub fn decode_callback(body: &Value, installation_id: &str) -> Option<InboundMes
         addressed_to_bot: addressed,
         media: Vec::new(),
         created_at: chrono::Utc::now().to_rfc3339(),
+        merge_forward: false,
     })
+}
+
+fn quoted_chat_record(body: &Value) -> Option<String> {
+    let replied = body.pointer("/text/repliedMsg")?;
+    if replied.get("msgType").and_then(Value::as_str) != Some("chatRecord") {
+        return None;
+    }
+    let content = replied.get("content").unwrap_or(replied);
+    let rendered = render_chat_record(content);
+    if rendered.is_empty() {
+        None
+    } else {
+        Some(rendered)
+    }
+}
+
+fn render_chat_record(content: &Value) -> String {
+    let entries = chat_record_entries(content);
+    let summary = chat_record_summary(content);
+    if entries.is_empty() {
+        let lines: Vec<String> = summary
+            .iter()
+            .map(|line| line.trim().to_string())
+            .filter(|line| !line.is_empty() && line != "[]")
+            .collect();
+        if lines.is_empty() {
+            return String::new();
+        }
+        let mut out = vec![tr!("合并转发的消息：")];
+        out.extend(lines);
+        return out.join("\n");
+    }
+    let names = match_chat_record_senders(&entries, &summary);
+    let hidden = entries.len().saturating_sub(100);
+    let mut lines = vec![tr!("合并转发的消息：")];
+    for (index, entry) in entries.iter().take(100).enumerate() {
+        let body = render_chat_record_entry(entry);
+        if names[index].is_empty() {
+            lines.push(body);
+        } else {
+            lines.push(format!("{}：{body}", names[index]));
+        }
+    }
+    if hidden > 0 {
+        lines.push(tr!("还有 {n} 条未展开", n = hidden));
+    }
+    lines.join("\n")
+}
+
+fn chat_record_entries(content: &Value) -> Vec<Value> {
+    let raw = content
+        .get("chatRecord")
+        .or_else(|| content.get("records"))
+        .or_else(|| content.get("messages"));
+    parse_json_array(raw)
+}
+
+fn chat_record_summary(content: &Value) -> Vec<String> {
+    parse_json_array(content.get("summary"))
+        .into_iter()
+        .filter_map(|item| item.as_str().map(str::to_string))
+        .collect()
+}
+
+fn parse_json_array(raw: Option<&Value>) -> Vec<Value> {
+    let Some(raw) = raw else {
+        return Vec::new();
+    };
+    if let Some(items) = raw.as_array() {
+        return items.clone();
+    }
+    raw.as_str()
+        .and_then(|text| serde_json::from_str::<Vec<Value>>(text).ok())
+        .unwrap_or_default()
+}
+
+fn render_chat_record_entry(entry: &Value) -> String {
+    let kind = entry
+        .get("msgType")
+        .or_else(|| entry.get("msgtype"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    match kind {
+        "text" => chat_record_text(entry.get("content").unwrap_or(entry)),
+        "richText" => {
+            let mut parts = Vec::new();
+            if let Some(nodes) = entry.get("richText").and_then(Value::as_array) {
+                for node in nodes {
+                    if let Some(text) = node.get("content").and_then(Value::as_str) {
+                        if !text.trim().is_empty() {
+                            parts.push(text.trim().to_string());
+                        }
+                    } else if node.get("type").and_then(Value::as_str) == Some("picture")
+                        || node.get("msgType").and_then(Value::as_str) == Some("picture")
+                        || node.get("downloadCode").is_some()
+                    {
+                        parts.push(tr!("[图片]"));
+                    }
+                }
+            }
+            if parts.is_empty() {
+                tr!("[无法读取的内容]")
+            } else {
+                parts.join("")
+            }
+        }
+        "unknownMsgType" | "picture" | "image" | "file" | "audio" | "video" => {
+            tr!("[图片或文件]")
+        }
+        _ => {
+            let text = chat_record_text(entry.get("content").unwrap_or(entry));
+            if text.is_empty() {
+                tr!("[无法读取的内容]")
+            } else {
+                text
+            }
+        }
+    }
+}
+
+fn chat_record_text(value: &Value) -> String {
+    if let Some(text) = value.as_str() {
+        return text.trim().to_string();
+    }
+    value
+        .get("text")
+        .or_else(|| value.get("content"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+fn match_chat_record_senders(entries: &[Value], summary: &[String]) -> Vec<String> {
+    let mut names = vec![String::new(); entries.len()];
+    let mut by_sender = HashMap::<String, String>::new();
+    let mut next = 0;
+    for (index, entry) in entries.iter().enumerate() {
+        let kind = entry.get("msgType").and_then(Value::as_str).unwrap_or("");
+        if kind != "text" || next >= summary.len() {
+            continue;
+        }
+        let text = chat_record_text(entry.get("content").unwrap_or(entry));
+        let suffix = format!(":{text}");
+        let line = &summary[next];
+        if !line.ends_with(&suffix) {
+            continue;
+        }
+        let name = line[..line.len() - suffix.len()].trim();
+        if name.is_empty() {
+            continue;
+        }
+        next += 1;
+        names[index] = name.to_string();
+        if let Some(sender) = entry.get("senderId").and_then(Value::as_str) {
+            by_sender
+                .entry(sender.to_string())
+                .or_insert_with(|| name.to_string());
+        }
+    }
+    for (index, entry) in entries.iter().enumerate() {
+        if names[index].is_empty() {
+            if let Some(sender) = entry.get("senderId").and_then(Value::as_str) {
+                if let Some(name) = by_sender.get(sender) {
+                    names[index] = name.clone();
+                }
+            }
+        }
+        if names[index].is_empty() {
+            if let Some(name) = entry
+                .get("senderNick")
+                .or_else(|| entry.get("senderName"))
+                .and_then(Value::as_str)
+            {
+                names[index] = name.to_string();
+            }
+        }
+    }
+    names
 }
 
 fn strip_leading_mention(text: &str) -> String {
@@ -632,6 +822,27 @@ mod tests {
         assert_eq!(message.chat_type, ChatType::Group);
         assert!(message.addressed_to_bot);
         assert_eq!(message.sender_name.as_deref(), Some("张三"));
+    }
+
+    #[test]
+    fn chat_record_is_expanded() {
+        let body = serde_json::json!({
+            "conversationId": "cid",
+            "conversationType": "1",
+            "senderStaffId": "staff",
+            "senderNick": "Alice",
+            "msgId": "m2",
+            "msgtype": "chatRecord",
+            "content": {
+                "chatRecord": "[{\"senderId\":\"s1\",\"msgType\":\"text\",\"content\":\"先看这个\"},{\"senderId\":\"s1\",\"msgType\":\"richText\",\"richText\":[{\"msgType\":\"text\",\"content\":\"附图\"},{\"msgType\":\"picture\",\"downloadCode\":\"d1\"}]},{\"msgType\":\"unknownMsgType\"}]",
+                "summary": "[\"Alice:先看这个\"]"
+            }
+        });
+        let message = decode_callback(&body, "inst").unwrap();
+        assert!(message.text.contains("合并转发的消息："));
+        assert!(message.text.contains("Alice：先看这个"));
+        assert!(message.text.contains("附图[图片]") || message.text.contains("Alice：附图[图片]"));
+        assert!(message.text.contains("[图片或文件]"));
     }
 
     #[test]

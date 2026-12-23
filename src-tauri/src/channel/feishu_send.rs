@@ -814,6 +814,7 @@ fn mirror_outbound(
         addressed_to_bot: true,
         media: Vec::new(),
         created_at: now,
+        merge_forward: false,
     };
     store::create_binding(db, &installation.id, chat_id, &message, &session_id)?;
     insert_outbound_message(db, &session_id, target)?;
