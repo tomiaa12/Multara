@@ -48,6 +48,8 @@ const props = withDefaults(defineProps<{
   pageSize?: number;
   /** 浮层最小宽度（像素）；默认至少与触发器同宽，可再加宽以容纳双行选项。 */
   menuMinWidth?: number;
+  /** 加到 Teleport 后的浮层上，便于单独改某一处下拉的高度或宽度。 */
+  menuClass?: string;
   /** check：右侧打勾。background：当前项用选中背景，不占勾的位置。 */
   selection?: "check" | "background";
 }>(), {
@@ -65,6 +67,7 @@ const props = withDefaults(defineProps<{
   emptyText: undefined,
   pageSize: undefined,
   menuMinWidth: undefined,
+  menuClass: undefined,
   selection: "check",
 });
 
@@ -725,7 +728,7 @@ onBeforeUnmount(() => {
         ref="popoverEl"
         v-motion="popoverMotion"
         class="ds-select-popover"
-        :class="asSheet ? 'is-sheet' : 'is-floating'"
+        :class="[asSheet ? 'is-sheet' : 'is-floating', menuClass]"
         :data-selection="selection === 'background' ? 'background' : undefined"
         :data-placement="placement"
         :style="asSheet ? undefined : popoverStyle"

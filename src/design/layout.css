@@ -153,6 +153,16 @@ body.is-resizing-panels .app-shell {
   color: var(--color-text-strong);
   font-weight: var(--font-weight-medium);
 }
+/* 浮层 Teleport 到 body，高度写在菜单 class 上；列表随内容增高，上限 80vh */
+.ds-select-popover.titlebar-project-switch-menu.is-floating {
+  max-height: min(80vh, calc(100vh - var(--layout-header-height) - 16px));
+  overflow: hidden;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.ds-select-popover.titlebar-project-switch-menu.is-floating .ds-select-list {
+  max-height: none;
+  min-height: 0;
+}
 .titlebar-back,
 a.titlebar-crumb {
   -webkit-app-region: no-drag;
