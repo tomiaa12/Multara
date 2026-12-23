@@ -59,6 +59,7 @@ async function confirmRemove(choice: WorkspaceDeleteChoice) {
     dirtyCount,
     unsavedCount: 0,
     sharedCheckout,
+    deleteLocalBranch: choice.deleteLocalBranch,
   });
   if (!(await confirmDialog(message, { danger: true, type: "warning" }))) return;
 

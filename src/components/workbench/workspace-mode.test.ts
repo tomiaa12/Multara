@@ -5,6 +5,7 @@ import type { Workspace } from "../../domain/types";
 import {
   branchNameFromRequirement,
   defaultNewBranchName,
+  canDeleteDetachedLocalBranch,
   detachWorkspacePrompt,
   requirementBranchNames,
   terminalHeaderInfo,
@@ -135,6 +136,19 @@ describe("detachWorkspacePrompt", () => {
     expect(text).toContain("分支会留在原仓库里");
   });
 
+  test("checking delete local branch says the branch will be removed from the original repo", () => {
+    const text = detachWorkspacePrompt({
+      ...base,
+      mode: "worktree",
+      isolationMode: "worktree",
+      dirtyCount: 0,
+      deleteLocalBranch: true,
+    });
+    expect(text).toContain("独立工作树目录会被删除");
+    expect(text).toContain("本地分支也会从原仓库删除");
+    expect(text).not.toContain("分支会留在原仓库里");
+  });
+
   test("a dirty worktree warns that uncommitted work is lost", () => {
     const text = detachWorkspacePrompt({
       ...base,
@@ -156,5 +170,33 @@ describe("detachWorkspacePrompt", () => {
       branch: "",
     });
     expect(text).toContain("磁盘上的文件会保留");
+  });
+});
+
+describe("canDeleteDetachedLocalBranch", () => {
+  test("offers the option for an exclusive feature worktree", () => {
+    expect(canDeleteDetachedLocalBranch({
+      mode: "worktree",
+      branch: "feat/one",
+      sharedCheckout: false,
+    })).toBe(true);
+  });
+
+  test("hides the option for shared checkouts, protected branches, and non-worktrees", () => {
+    expect(canDeleteDetachedLocalBranch({
+      mode: "worktree",
+      branch: "feat/one",
+      sharedCheckout: true,
+    })).toBe(false);
+    expect(canDeleteDetachedLocalBranch({
+      mode: "worktree",
+      branch: "main",
+      sharedCheckout: false,
+    })).toBe(false);
+    expect(canDeleteDetachedLocalBranch({
+      mode: "direct",
+      branch: "feat/one",
+      sharedCheckout: false,
+    })).toBe(false);
   });
 });

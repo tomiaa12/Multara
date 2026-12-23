@@ -17,7 +17,7 @@ import { useRoute } from "vue-router";
 import { vMotion } from "../ui/motion";
 import { copyText as writeClipboard } from "../utils/clipboard";
 import { isApplePlatform } from "../utils/platform";
-import { confirmDialog } from "./ui/confirm-dialog";
+import { confirmDialog, confirmDialogWithCheckbox } from "./ui/confirm-dialog";
 import { registerCloseSurface } from "./close-surface";
 import { t } from "../i18n";
 import ExtensionSlot from "../extensions/ExtensionSlot.vue";
@@ -84,6 +84,7 @@ import {
 import {
   fileNameOf,
   joinWorkPath,
+  canDeleteDetachedLocalBranch,
   detachWorkspacePrompt,
   workspaceBranchName,
   workspaceMode,
@@ -2170,16 +2171,41 @@ async function confirmDetachWorkspace(workspace: Workspace) {
   const sharedCheckout = (store.data?.workspaces ?? []).some(
     (item) => item.id !== workspace.id && item.workPath === workspace.workPath,
   );
-  const message = detachWorkspacePrompt({
+  const branch = workspaceBranchName(workspace, repository?.branch);
+  const promptInput = {
     name: workspace.name,
     mode: workspaceMode(workspace),
     isolationMode: workspace.isolationMode,
-    branch: workspaceBranchName(workspace, repository?.branch),
+    branch,
     dirtyCount,
     unsavedCount,
     sharedCheckout,
+  };
+  const message = detachWorkspacePrompt(promptInput);
+  const offerDeleteLocalBranch = canDeleteDetachedLocalBranch({
+    mode: promptInput.mode,
+    branch,
+    sharedCheckout,
   });
-  if (!(await confirmDialog(message, { danger: true, type: "warning" }))) return;
+  let deleteLocalBranch = false;
+  if (offerDeleteLocalBranch) {
+    const result = await confirmDialogWithCheckbox(message, {
+      danger: true,
+      type: "warning",
+      checkbox: {
+        label: t("workspace.detach.deleteLocalBranch", { branch }),
+        checked: false,
+        messageWhenChecked: detachWorkspacePrompt({
+          ...promptInput,
+          deleteLocalBranch: true,
+        }),
+      },
+    });
+    if (!result.confirmed) return;
+    deleteLocalBranch = result.checked;
+  } else if (!(await confirmDialog(message, { danger: true, type: "warning" }))) {
+    return;
+  }
   try {
     if (props.preview) {
       detachedWorkspaceIds.value = new Set([
@@ -2187,7 +2213,17 @@ async function confirmDetachWorkspace(workspace: Workspace) {
         workspace.id,
       ]);
     } else {
-      await store.detachWorkspace(workspace.id);
+      await store.detachWorkspace(
+        workspace.id,
+        deleteLocalBranch
+          ? {
+              workspaceId: workspace.id,
+              deleteLocalBranch: true,
+              deleteRemoteBranch: false,
+              deleteCopyDirectory: false,
+            }
+          : undefined,
+      );
     }
     dropWorkspaceUi(workspace.id);
   } catch (cause) {

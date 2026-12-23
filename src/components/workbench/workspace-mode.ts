@@ -23,6 +23,21 @@ export function workspaceModeHint(workspace: Workspace): string {
   return t("workspace.modeHint.folderDirect");
 }
 
+const PROTECTED_BRANCHES = new Set(["main", "master"]);
+
+/** 独立 Worktree 才能顺手删本地分支；共享检出、空分支和 main/master 不提供。 */
+export function canDeleteDetachedLocalBranch(input: {
+  mode: WorkspaceMode;
+  branch: string;
+  sharedCheckout: boolean;
+}): boolean {
+  const branch = input.branch.trim();
+  return input.mode === "worktree"
+    && !input.sharedCheckout
+    && Boolean(branch)
+    && !PROTECTED_BRANCHES.has(branch);
+}
+
 /** 从需求里拿掉一个项目前的确认文案。非 Worktree 只解除关联，不删真实目录。 */
 export function detachWorkspacePrompt(input: {
   name: string;
@@ -34,9 +49,12 @@ export function detachWorkspacePrompt(input: {
   unsavedCount: number;
   /** 同一条工作树目录还挂在别的会话上时，不能删目录。 */
   sharedCheckout: boolean;
+  /** 确认时勾选了同时删除本地分支。 */
+  deleteLocalBranch?: boolean;
 }): string {
   const branch = input.branch.trim();
   const branchText = branch ? t("workspace.detach.branchSuffix", { branch }) : "";
+  const deleteLocalBranch = input.deleteLocalBranch === true;
   const lines: string[] = [];
   if (input.mode === "folder") {
     lines.push(
@@ -48,13 +66,28 @@ export function detachWorkspacePrompt(input: {
     if (input.sharedCheckout) {
       lines.push(t("workspace.detach.worktreeShared", { name: input.name, branch: branchText }));
     } else if (input.dirtyCount === null) {
-      lines.push(t("workspace.detach.worktreeUnknownDirty", { name: input.name, branch: branchText }));
+      lines.push(t(
+        deleteLocalBranch
+          ? "workspace.detach.worktreeUnknownDirtyDeleteBranch"
+          : "workspace.detach.worktreeUnknownDirty",
+        { name: input.name, branch: branchText },
+      ));
     } else if (input.dirtyCount > 0) {
       lines.push(
-        t("workspace.detach.worktreeDirty", { name: input.name, branch: branchText, count: input.dirtyCount }),
+        t(
+          deleteLocalBranch
+            ? "workspace.detach.worktreeDirtyDeleteBranch"
+            : "workspace.detach.worktreeDirty",
+          { name: input.name, branch: branchText, count: input.dirtyCount },
+        ),
       );
     } else {
-      lines.push(t("workspace.detach.worktreeClean", { name: input.name, branch: branchText }));
+      lines.push(t(
+        deleteLocalBranch
+          ? "workspace.detach.worktreeCleanDeleteBranch"
+          : "workspace.detach.worktreeClean",
+        { name: input.name, branch: branchText },
+      ));
     }
   } else if (input.isolationMode === "copy") {
     lines.push(t("workspace.detach.gitCopy", { name: input.name, branch: branchText }));

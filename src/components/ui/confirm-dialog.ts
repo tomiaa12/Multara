@@ -2,6 +2,14 @@ import { t } from "../../i18n";
 
 export type ConfirmChoice = "primary" | "secondary" | "cancel";
 
+export type ConfirmDialogCheckbox = {
+  label: string;
+  /** 默认不勾选。 */
+  checked?: boolean;
+  /** 勾选后替换主文案，避免和默认说明打架。 */
+  messageWhenChecked?: string;
+};
+
 export type ConfirmDialogRequest = {
   message: string;
   detail?: string;
@@ -12,11 +20,17 @@ export type ConfirmDialogRequest = {
   cancel?: string | false;
   type?: "warning" | "info";
   danger?: boolean;
+  checkbox?: ConfirmDialogCheckbox;
+};
+
+export type ConfirmDialogOutcome = {
+  confirmed: boolean;
+  checked: boolean;
 };
 
 type Pending = {
   request: ConfirmDialogRequest;
-  resolve: (choice: ConfirmChoice) => void;
+  resolve: (choice: ConfirmChoice, checked: boolean) => void;
 };
 
 let pending: Pending | null = null;
@@ -35,20 +49,11 @@ export function onConfirmDialogChange(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** 应用内二次确认；替代 window.confirm，避免右键菜单/失焦把原生弹窗点掉。 */
-export function confirmDialog(
+function openConfirmDialog(
   message: string,
   options: Omit<ConfirmDialogRequest, "message"> = {},
-): Promise<boolean> {
-  return chooseDialog(message, options).then((choice) => choice === "primary");
-}
-
-/** 两个操作加取消。主按钮、次按钮、关掉，对应 VS Code 模态框的多个选项。 */
-export function chooseDialog(
-  message: string,
-  options: Omit<ConfirmDialogRequest, "message"> = {},
-): Promise<ConfirmChoice> {
-  pending?.resolve("cancel");
+): Promise<{ choice: ConfirmChoice; checked: boolean }> {
+  pending?.resolve("cancel", false);
   const danger = options.danger === true;
   const request: ConfirmDialogRequest = {
     message,
@@ -58,16 +63,53 @@ export function chooseDialog(
     primary: options.primary ?? (danger ? t("common.delete") : t("common.confirm")),
     secondary: options.secondary,
     cancel: options.cancel === false ? false : (options.cancel ?? t("common.cancel")),
+    checkbox: options.checkbox
+      ? {
+          label: options.checkbox.label,
+          checked: options.checkbox.checked === true,
+          messageWhenChecked: options.checkbox.messageWhenChecked,
+        }
+      : undefined,
   };
   return new Promise((resolve) => {
-    pending = { request, resolve };
+    pending = {
+      request,
+      resolve: (choice, checked) => resolve({ choice, checked }),
+    };
     notify();
   });
 }
 
-export function finishConfirmDialog(choice: ConfirmChoice) {
+/** 应用内二次确认；替代 window.confirm，避免右键菜单/失焦把原生弹窗点掉。 */
+export function confirmDialog(
+  message: string,
+  options: Omit<ConfirmDialogRequest, "message"> = {},
+): Promise<boolean> {
+  return openConfirmDialog(message, options).then((result) => result.choice === "primary");
+}
+
+/** 带勾选的确认。勾选默认跟 request.checkbox.checked，未传则为 false。 */
+export function confirmDialogWithCheckbox(
+  message: string,
+  options: Omit<ConfirmDialogRequest, "message"> & { checkbox: ConfirmDialogCheckbox },
+): Promise<ConfirmDialogOutcome> {
+  return openConfirmDialog(message, options).then((result) => ({
+    confirmed: result.choice === "primary",
+    checked: result.choice === "primary" && result.checked,
+  }));
+}
+
+/** 两个操作加取消。主按钮、次按钮、关掉，对应 VS Code 模态框的多个选项。 */
+export function chooseDialog(
+  message: string,
+  options: Omit<ConfirmDialogRequest, "message"> = {},
+): Promise<ConfirmChoice> {
+  return openConfirmDialog(message, options).then((result) => result.choice);
+}
+
+export function finishConfirmDialog(choice: ConfirmChoice, checked = false) {
   const current = pending;
   pending = null;
   notify();
-  current?.resolve(choice);
+  current?.resolve(choice, checked);
 }

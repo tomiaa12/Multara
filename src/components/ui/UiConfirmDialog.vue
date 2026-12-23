@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import type { ConfirmChoice, ConfirmDialogRequest } from "./confirm-dialog";
 
 const props = defineProps<{ request: ConfirmDialogRequest }>();
-const emit = defineEmits<{ resolve: [choice: ConfirmChoice] }>();
+const emit = defineEmits<{ resolve: [choice: ConfirmChoice, checked: boolean] }>();
 
 const primaryButton = ref<{ $el?: HTMLElement } | null>(null);
+const checked = ref(props.request.checkbox?.checked === true);
+
+const message = computed(() =>
+  checked.value && props.request.checkbox?.messageWhenChecked
+    ? props.request.checkbox.messageWhenChecked
+    : props.request.message,
+);
 
 function finish(choice: ConfirmChoice) {
-  emit("resolve", choice);
+  emit("resolve", choice, checked.value);
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -29,7 +36,7 @@ onMounted(() => {
       class="modal ui-confirm-dialog"
       role="alertdialog"
       aria-modal="true"
-      :aria-label="props.request.message"
+      :aria-label="message"
     >
       <div class="ui-confirm-body">
         <Codicon
@@ -38,8 +45,12 @@ onMounted(() => {
           :class="`is-${props.request.type ?? 'info'}`"
         />
         <div>
-          <h2>{{ props.request.message }}</h2>
+          <h2>{{ message }}</h2>
           <p v-if="props.request.detail" class="ui-confirm-detail vs-scroll">{{ props.request.detail }}</p>
+          <label v-if="props.request.checkbox" class="check-row ui-confirm-checkbox">
+            <input v-model="checked" type="checkbox" class="ui-checkbox" />
+            <span>{{ props.request.checkbox.label }}</span>
+          </label>
         </div>
       </div>
       <div class="modal-actions">
@@ -98,5 +109,9 @@ onMounted(() => {
   max-height: 220px;
   overflow: auto;
   word-break: break-all;
+}
+
+.ui-confirm-checkbox {
+  margin-top: 12px;
 }
 </style>
