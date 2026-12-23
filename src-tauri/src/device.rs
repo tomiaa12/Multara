@@ -1366,6 +1366,11 @@ fn agent_screen(id: &str, file: Option<&str>) -> Result<String, String> {
         }
     }
     fs::write(&path, &bytes).map_err(|error| error.to_string())?;
+    if let Ok(xml) = android_screen_xml(id) {
+        let _ = fs::write(path.with_extension("xml"), xml);
+    } else if let Ok(tree) = agent_snapshot(id) {
+        let _ = fs::write(path.with_extension("tree"), tree);
+    }
     let (lines, note) = element_report(id, shot.width, shot.height)
         .unwrap_or_else(|error| (Vec::new(), format!("elements unavailable: {error}")));
     let lines = assign_refs(id, lines);
@@ -1903,12 +1908,32 @@ fn element_report(id: &str, image_w: u32, image_h: u32) -> Result<(Vec<String>, 
         };
         return Ok((lines, note));
     }
-    let xml = adb(&[&value, "exec-out", "uiautomator", "dump", "/dev/tty"])
-        .or_else(|_| adb(&[&value, "shell", "uiautomator", "dump", "/dev/tty"]))?;
+    let xml = android_dump(&value)?;
     Ok((
         android_elements(&xml, image_w, image_h),
         format!("image {image_w}x{image_h}; tap coordinates match the image"),
     ))
+}
+
+fn android_dump(serial: &str) -> Result<String, String> {
+    adb(&[serial, "exec-out", "uiautomator", "dump", "/dev/tty"])
+        .or_else(|_| adb(&[serial, "shell", "uiautomator", "dump", "/dev/tty"]))
+}
+
+pub(crate) fn android_screen_xml(id: &str) -> Result<String, String> {
+    let (host, id) = unprefix(id)?;
+    with_host(host, || {
+        let (kind, value) = split_id(&id)?;
+        let serial = if kind == "avd" {
+            serial_for_avd(value)?
+        } else if kind == "android" {
+            value.to_string()
+        } else {
+            return Err("not android".into());
+        };
+        let xml = android_dump(&serial)?;
+        Ok(xml[xml.find('<').unwrap_or(0)..].to_string())
+    })
 }
 
 fn android_elements(xml: &str, width: u32, height: u32) -> Vec<String> {

@@ -27,33 +27,39 @@ it("localizes the map, test goal and outgoing instructions without translating c
       } as Run);
       greetings.add(prompt.split("\n")[0]);
       expect(prompt).toContain(defaultGoal());
-      expect(prompt).toContain("multara web snapshot web:local");
+      expect(prompt).toContain("Read AGENT_BRIEF.md and personas.json, then do the mission until the final report.");
+      expect(prompt).toContain("multara web screen web:local 01.png");
       expect(prompt).toContain("multara web tap web:local X Y");
-      expect(prompt).toContain('multara web fill web:local "@eN=text"');
+      expect(prompt).toContain("multara web swipe web:local X1 Y1 X2 Y2");
+      expect(prompt).toContain("multara web long-press web:local X Y");
+      expect(prompt).toContain("multara web reload web:local");
+      expect(prompt).toContain('multara web choose web:local X Y "option"');
+      expect(prompt).toContain('multara web type web:local "text"');
+      expect(prompt).not.toContain("multara web click");
+      expect(prompt).not.toContain("multara web fill");
       for (const platform of ["android", "ios"]) {
         const mobile = drivePrompt({ ...fresh(), platform }, { device: platform + ":local" } as Run);
         expect(mobile).toContain('multara device gesture "' + platform + ':local" tap X Y');
-        expect(mobile).toContain('"@eN" "text" --settle');
+        expect(mobile).toContain("multara device screen");
         expect(mobile).toContain('"score": 7');
-        expect(mobile).toContain("Mission: run the test written when this test was created");
+        expect(mobile).toContain("Mission: test the app as a real new user");
         expect(mobile).toContain("A blocked step is a finding, not the end of the test.");
         expect(mobile).toContain("Never use a real e-mail");
         expect(mobile).not.toContain("passed|blocked|failed");
         expect(mobile).not.toContain("Never accept terms");
         expect(mobile).not.toContain("不代为同意协议");
-        expect(prompt).toContain("SINCE THE LAST SCREENSHOT");
       }
       expect(labels()["App map"]).toBeTruthy();
     }
-    expect(greetings.size).toBe(5);
+    expect(greetings.size).toBe(1);
   } finally {
     locale.value = before;
   }
 });
 
 it("sends the tester brief documents, including a named extra brief", () => {
-  expect(qaBrief()).toContain("# Mission: run the test written when this test was created");
-  expect(qaBrief()).toContain("Follow\nthat content");
+  expect(qaBrief()).toContain("# Mission: test the app as a real new user");
+  expect(qaBrief()).toContain("Play the persona honestly");
   expect(qaBrief("briefs/map.md")).toContain("Brief: map every screen of the app");
   expect(qaBrief("reproduce.md")).toContain("Brief: reproduce one reported bug");
   const prompt = drivePrompt({ ...fresh(), mode: "briefs/improve.md" }, {
@@ -72,11 +78,12 @@ it("puts the create-dialog test content ahead of the exploration brief", () => {
       device: "web",
       id: "local",
     } as Run);
-    expect(prompt).toContain("按 AGENT_BRIEF.md 测试");
-    expect(prompt).toContain("要测的内容以创建测试时填写的为准");
+    expect(prompt).toContain("Read AGENT_BRIEF.md and personas.json, then do the mission until the final report.");
+    expect(prompt).toContain("PERSONA=");
     expect(prompt).toContain("测试内容:\n" + goal);
     expect(prompt.indexOf(goal)).toBeLessThan(prompt.indexOf("# Mission:"));
     expect(prompt).toContain("Do not keep exploring after the written test is done.");
+    expect(prompt).not.toContain("做到哪就停");
   } finally {
     locale.value = before;
   }

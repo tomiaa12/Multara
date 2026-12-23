@@ -1188,6 +1188,14 @@ pub fn test_findings(app: tauri::AppHandle, owner: String) -> Result<Value, Stri
 }
 
 #[tauri::command]
+pub fn test_report(app: tauri::AppHandle, owner: String) -> Result<Value, String> {
+    let dir = output_dir(&app, &owner)?;
+    let report = std::fs::read_to_string(dir.join("report.md")).unwrap_or_default();
+    let findings = std::fs::read_to_string(dir.join("findings.json")).unwrap_or_default();
+    Ok(json!({"report": report, "findings": findings, "text": ""}))
+}
+
+#[tauri::command]
 pub fn test_reveal(app: tauri::AppHandle, owner: String) -> Result<(), String> {
     crate::files::reveal_path(&output_dir(&app, &owner)?)
 }
@@ -1336,8 +1344,9 @@ fn run_step(id: String, action: Value, app: tauri::AppHandle) -> Result<Value, S
     std::thread::sleep(Duration::from_millis(if op == "open" { 1500 } else { 400 }));
     let shot = device::screenshot(&id)?;
     let tree = call("snapshot", &[]).unwrap_or_else(|e| format!("snapshot unavailable: {e}"));
+    let xml = device::android_screen_xml(&id).ok();
     Ok(
-        json!({"image":shot.png_base64,"tree":tree,"logs":[],"width":shot.width,"height":shot.height}),
+        json!({"image":shot.png_base64,"tree":tree,"xml":xml,"logs":[],"width":shot.width,"height":shot.height}),
     )
 }
 
@@ -1388,7 +1397,7 @@ pub fn web_cli(args: &[String]) -> Result<String, String> {
         .ok_or_else(|| "网页测试通道未开启".to_string())?;
     let verb = args.get(1).map(String::as_str).unwrap_or("");
     let id = args.get(2).map(String::as_str).ok_or_else(|| {
-        "multara web snapshot|screen|click|fill|tap|type|enter|scroll|back <session>".to_string()
+        "multara web screen|tap|swipe|long-press|scroll|back|enter|reload|choose|type <session>".to_string()
     })?;
     let mut action = json!({"id": id, "op": verb});
     match verb {
@@ -1397,18 +1406,18 @@ pub fn web_cli(args: &[String]) -> Result<String, String> {
             action["op"] = json!("snapshot");
             action["shot"] = json!(true);
         }
-        "click" | "fill" | "tap" | "type" => {
+        "click" | "fill" | "tap" | "swipe" | "type" | "long-press" | "choose" => {
             let value = args[3..].join(" ");
-            if value.trim().is_empty() {
+            if value.trim().is_empty() && verb != "type" {
                 return Err(format!("multara web {verb} <session> <text>"));
             }
             action["value"] = json!(value);
         }
-        "scroll" => action["value"] = json!(args.get(3)),
-        "back" | "enter" => {}
+        "scroll" => action["value"] = json!(args.get(3).map(String::as_str).unwrap_or("down")),
+        "back" | "enter" | "reload" => {}
         _ => {
             return Err(
-                "multara web snapshot|screen|click|fill|tap|type|enter|scroll|back <session>"
+                "multara web screen|tap|swipe|long-press|scroll|back|enter|reload|choose|type <session>"
                     .into(),
             )
         }
@@ -1435,12 +1444,18 @@ pub fn web_cli(args: &[String]) -> Result<String, String> {
         let image = value.get("image").and_then(Value::as_str).unwrap_or("");
         let bytes = STANDARD.decode(image).map_err(err)?;
         std::fs::write(file, bytes).map_err(err)?;
+        if let Some(tree) = value.get("tree").and_then(Value::as_str) {
+            let _ = std::fs::write(std::path::Path::new(file).with_extension("tree"), tree);
+        }
         return Ok(web_page(&value, Some(file)));
     }
     if verb == "snapshot" {
         return Ok(web_page(&value, None));
     }
-    Ok(format!("done: {verb}\n{}", web_page(&value, None)))
+    if verb == "type" {
+        return Ok("typed: check it on the next screenshot".into());
+    }
+    Ok(format!("done: {}", args[1..].join(" ")))
 }
 
 fn web_page(value: &Value, file: Option<&str>) -> String {
@@ -1471,8 +1486,26 @@ fn web_page(value: &Value, file: Option<&str>) -> String {
         } else {
             out.push_str("the page itself does not scroll (a box on it may)\n");
         }
+        let tabs = value.get("tabs").and_then(Value::as_u64).unwrap_or(1);
+        if tabs > 1 {
+            out.push_str(&format!(
+                "{tabs} tabs open, the newest in front (back closes it)\n"
+            ));
+        }
     }
-    out.push_str(value.get("tree").and_then(Value::as_str).unwrap_or(""));
+    if let Some(listing) = value.get("listing").and_then(Value::as_str) {
+        if !listing.is_empty() {
+            out.push_str(listing);
+        }
+    } else {
+        out.push_str(value.get("tree").and_then(Value::as_str).unwrap_or(""));
+    }
+    if let Some(check) = value.get("a11y").and_then(Value::as_str) {
+        if !check.is_empty() {
+            out.push('\n');
+            out.push_str(check);
+        }
+    }
     if let Some(logs) = value.get("logs").and_then(Value::as_array) {
         if !logs.is_empty() {
             out.push_str("\nSINCE THE LAST SCREENSHOT:\n");
@@ -1507,6 +1540,52 @@ pub async fn test_drive(
     let port = web_bridge()?;
     let dir = output_dir(&app, &owner)?;
     let work = dir.clone();
+    std::fs::write(
+        dir.join("AGENT_BRIEF.md"),
+        include_str!("../../src/views/testing/specs/AGENT_BRIEF.md"),
+    )
+    .map_err(err)?;
+    std::fs::write(
+        dir.join("personas.json"),
+        include_str!("../../src/views/testing/templates/personas.json"),
+    )
+    .map_err(err)?;
+    let briefs = dir.join("briefs");
+    std::fs::create_dir_all(&briefs).map_err(err)?;
+    std::fs::write(
+        briefs.join("ankidroid.md"),
+        include_str!("../../src/views/testing/specs/briefs/ankidroid.md"),
+    )
+    .map_err(err)?;
+    std::fs::write(
+        briefs.join("improve.md"),
+        include_str!("../../src/views/testing/specs/briefs/improve.md"),
+    )
+    .map_err(err)?;
+    std::fs::write(
+        briefs.join("map.md"),
+        include_str!("../../src/views/testing/specs/briefs/map.md"),
+    )
+    .map_err(err)?;
+    std::fs::write(
+        briefs.join("repair.md"),
+        include_str!("../../src/views/testing/specs/briefs/repair.md"),
+    )
+    .map_err(err)?;
+    std::fs::write(
+        briefs.join("reproduce.md"),
+        include_str!("../../src/views/testing/specs/briefs/reproduce.md"),
+    )
+    .map_err(err)?;
+    let stop = begin_drive(&owner)?;
+    struct DriveGuard(String);
+    impl Drop for DriveGuard {
+        fn drop(&mut self) {
+            end_drive(&self.0);
+        }
+    }
+    let _guard = DriveGuard(owner.clone());
+    crate::diag::write(&format!("DRIVE test start {owner}"));
     let text = tauri::async_runtime::spawn_blocking(move || {
         crate::executor::drive_agent(
             &app,
@@ -1516,13 +1595,16 @@ pub async fn test_drive(
             Some(&agent_id),
             port,
             progress,
+            Some(stop),
         )
     })
     .await
-    .map_err(err)??;
+    .map_err(err);
+    let text = text??;
     let report = std::fs::read_to_string(dir.join("report.md")).unwrap_or_default();
     let findings = std::fs::read_to_string(dir.join("findings.json")).unwrap_or_default();
-    Ok(json!({"report": report, "findings": findings, "shots": read_shots(&dir)?, "text": text}))
+    crate::diag::write(&format!("DRIVE test end {owner}"));
+    Ok(json!({"report": report, "findings": findings, "text": text}))
 }
 
 fn read_shots(dir: &std::path::Path) -> Result<Vec<Value>, String> {
@@ -1544,7 +1626,14 @@ fn read_shots(dir: &std::path::Path) -> Result<Vec<Value>, String> {
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("shot.png");
-        shots.push(json!({"name": name, "image": STANDARD.encode(bytes)}));
+        let xml = std::fs::read_to_string(path.with_extension("xml")).unwrap_or_default();
+        let tree = std::fs::read_to_string(path.with_extension("tree")).unwrap_or_default();
+        shots.push(json!({
+            "name": name,
+            "image": STANDARD.encode(bytes),
+            "tree": tree,
+            "xml": xml,
+        }));
     }
     Ok(shots)
 }

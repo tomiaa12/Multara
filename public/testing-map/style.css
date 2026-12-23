@@ -52,12 +52,14 @@ h2:first-child { margin-top: 0; }
 
 /* top bar */
 .top {
-  display: flex; align-items: center; gap: 20px; padding: 0 14px;
+  display: flex; align-items: center; gap: 12px; padding: 0 14px;
   background: var(--panel); border-bottom: 1px solid var(--line);
 }
-.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.brand strong { display: block; font-size: 14px; }
-.run { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; max-width: 260px; }
+#back { flex: none; white-space: nowrap; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.brand strong { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; max-width: 100%; }
+.top-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
 .logo { width: 22px; height: 22px; border-radius: 6px; background: conic-gradient(from 200deg, var(--accent), #b47cff, var(--ok), var(--accent)); }
 .actions { display: flex; align-items: center; gap: 8px; }
 .status { color: var(--muted); min-width: 120px; text-align: right; font-size: 12px; }
@@ -175,7 +177,7 @@ button.link:hover { text-decoration: underline; background: none; }
 .check-bug { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; margin-top: 6px; }
 
 /* header, help, side panel */
-button.ghost { background: transparent; border-color: var(--line); color: var(--text); margin-left: auto; }
+button.ghost { background: transparent; border-color: var(--line); color: var(--text); }
 .brand-text { min-width: 0; }
 .actions { display: none; }
 body:not(.static) .actions, body.edited .actions { display: flex; }
@@ -208,7 +210,7 @@ body:not(.static) .actions, body.edited .actions { display: flex; }
 @media (max-width: 800px) {
   .top { gap: 10px; }
   .run, #help { display: none; }
-  .demo-note { margin-left: auto; }
+  .top-actions { margin-left: auto; }
   .map { grid-template-columns: 1fr; grid-template-rows: minmax(0, 58%) minmax(0, 42%); }
   .map-side { border-left: 0; border-top: 1px solid var(--line); }
   .map-legend { display: none; }

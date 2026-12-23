@@ -683,6 +683,24 @@
     "ja": "一時ワークスペース `{path}` は `{source}` を `{target}` へマージしています。衝突の解決だけに使い、ソース管理は元のリポジトリと並べて表示します。このディレクトリの衝突だけを直し、対象ブランチを元の作業ディレクトリへ pull せず、git merge、pull、checkout、switch を再実行しないでください。衝突を直したら先にコミットして push し、`multara workspace merge-leave` で元のワークスペースに戻ってください。リモートがないリポジトリは、コミットがきれいになれば十分です。{files}",
     "ko": "임시 작업 영역 `{path}`가 `{source}`를 `{target}`로 병합하는 중입니다. 충돌 해결용이며, 소스 제어가 원본 저장소와 나란히 보여 줍니다. 이 디렉터리의 충돌만 고치세요. 대상 브랜치를 원래 작업 디렉터리로 pull 하지 말고 git merge, pull, checkout, switch를 다시 실행하지 마세요. 충돌을 고친 뒤 먼저 커밋하고 푸시한 다음 `multara workspace merge-leave`로 원래 작업 영역으로 돌아가세요. 원격이 없는 저장소는 커밋만 깨끗하면 됩니다.{files}"
   },
+  "测试超时": {
+    "en": "The test timed out",
+    "zh-TW": "測試逾時",
+    "ja": "テストがタイムアウトしました",
+    "ko": "테스트 시간이 초과되었습니다"
+  },
+  "测试已停止": {
+    "en": "The test was stopped",
+    "zh-TW": "測試已停止",
+    "ja": "テストは停止されました",
+    "ko": "테스트가 중지되었습니다"
+  },
+  "测试失败：{detail}": {
+    "en": "Test failed: {detail}",
+    "zh-TW": "測試失敗：{detail}",
+    "ja": "テストに失敗しました：{detail}",
+    "ko": "테스트 실패: {detail}"
+  },
   "同一个项目合到多个分支时，上面每个冲突都是一个临时工作区，源码管理会同时列出。全部提交并推送后再执行 `multara workspace merge-leave`。仓库没有远程时，提交干净即可。": {
     "en": "When one project is merged into several branches, each conflict above is its own temporary workspace, and source control lists them together. Commit and push all of them, then run `multara workspace merge-leave`. A repository with no remote only needs clean commits.",
     "zh-TW": "同一個專案合到多個分支時，上面每個衝突都是一個臨時工作區，源碼管理會同時列出。全部提交並推送後再執行 `multara workspace merge-leave`。倉庫沒有遠端時，提交乾淨即可。",

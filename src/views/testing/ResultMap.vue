@@ -3,7 +3,8 @@ import { onMounted, onBeforeUnmount, ref, computed, watch } from "vue";
 import { locale } from "../../i18n";
 import { invoke } from "../../services/dev-backend";
 import { data, save, linkedScreens, type Finding, type Run } from "./runner";
-import { signature, controls } from "./trace";
+import { controls } from "./trace";
+import { groupScreens, type GroupPersona } from "./group";
 import { labels, tt } from "./words";
 const props = defineProps<{ run: Run; runs: Run[] }>();
 const emit = defineEmits<{ back: []; details: [] }>();
@@ -67,12 +68,8 @@ function sizeOf(raw: string) {
 async function load() {
   const ticket = ++loading;
   try {
-    const groups: Record<
-      string,
-      { title: string; count: number; members: string[] }
-    > = {};
-    const ids = new Map<string, string>();
     const personas = [];
+    const grouped: GroupPersona[] = [];
     const edits = JSON.parse(props.run.mapEdits || "{}");
     for (const run of batch.value) {
       const key = run.id;
@@ -86,31 +83,27 @@ async function load() {
         }).catch(() => null);
         if (Array.isArray(file?.issues)) findings = file.issues;
       }
-      const screens: Record<string, unknown> = {};
-      const captures = new Map<string, string>();
+      const screens: Record<string, Record<string, unknown>> = {};
+      const trees: GroupPersona["screens"] = {};
       const steps = [];
+      const agentShots = run.steps.some((s) => /^\d+\.png$/i.test(s.action));
       for (const [i, s] of run.steps.entries()) {
+        if (agentShots && !/^\d+\.png$/i.test(s.action)) continue;
         if (disposed || ticket !== loading) return;
         const raw = (await data(s.id)) || "";
         const size = sizeOf(raw) || [s.width || 390, s.height || 844];
-        const nn = String(i + 1);
-        const sig = signature(s);
-        const group = (!s.group && raw && captures.get(raw)) || ids.get(sig) || "g" + ids.size;
-        if (!s.group && raw) captures.set(raw, group);
-        ids.set(sig, group);
-        const title = s.group || tt("Screen") + " " + nn;
-        const g = (groups[group] ??= { title, count: 0, members: [] });
-        g.count++;
-        g.members.push(key + "#" + nn);
+        const nn = agentShots
+          ? s.action.replace(/\.png$/i, "").padStart(2, "0")
+          : String(i + 1);
         const elements = controls(s.tree).map((c) => ({
           label: c.text,
           id: c.id,
           clickable: c.kind === "button",
           bounds: [c.x - 16, c.y - 16, c.x + 16, c.y + 16],
         }));
+        trees[nn] = { tree: s.tree, xml: s.xml };
         screens[nn] = {
-          group,
-          title,
+          title: tt("Screen") + " " + nn,
           elements,
           url: "data:image/png;base64," + raw,
         };
@@ -128,23 +121,36 @@ async function load() {
       const issues = (findings || []).flatMap((finding) => {
         const title = String(finding.title || "").trim();
         if (!title) return [];
-        const indices = linkedScreens(finding, run.steps);
         const named = (
           finding.screens?.length
             ? finding.screens
             : finding.screen != null
               ? [finding.screen]
               : []
-        ).map(String);
+        )
+          .map((name) => String(name).replace(/\.png$/i, ""))
+          .filter((name) => /^\d+$/.test(name))
+          .map((name) => name.padStart(2, "0"));
+        const indices = linkedScreens(finding, run.steps);
         return [
           {
             title,
             severity: finding.severity || "minor",
-            screens: indices.length
-              ? indices.map((i) => String(i + 1))
-              : named,
+            screens: named.length
+              ? named
+              : indices.map((i) => {
+                  const action = run.steps[i]?.action || "";
+                  return /^\d+\.png$/i.test(action)
+                    ? action.replace(/\.png$/i, "").padStart(2, "0")
+                    : String(i + 1);
+                }),
           },
         ];
+      });
+      grouped.push({
+        key,
+        screens: trees,
+        _start: Object.keys(trees).sort()[0] || null,
       });
       personas.push({
         key,
@@ -161,6 +167,15 @@ async function load() {
           },
         },
       });
+    }
+    const groups = groupScreens(grouped);
+    for (const persona of personas) {
+      const source = grouped.find((item) => item.key === persona.key);
+      for (const [nn, screen] of Object.entries(persona.screens)) {
+        const groupedScreen = source?.screens[nn];
+        screen.group = groupedScreen?.group;
+        if (groupedScreen?.title) screen.title = groupedScreen.title;
+      }
     }
     const r = props.run;
     const run = {

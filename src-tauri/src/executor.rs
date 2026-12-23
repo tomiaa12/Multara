@@ -649,6 +649,16 @@ fn drive_output(
                 let mut item = timeline_item(seq, event);
                 item.output_json = None;
                 item.output = item.output.map(|s| truncate_and_redact(&s, 4096));
+                item.content = item.content.map(|s| truncate_and_redact(&s, 4096));
+                if let Some(input) = item.input.as_mut() {
+                    let raw = input.to_string();
+                    if raw.len() > 4096 {
+                        let command = input.get("command").cloned();
+                        *input = json!({
+                            "command": command.unwrap_or_else(|| json!(truncate_and_redact(&raw, 4096))),
+                        });
+                    }
+                }
                 let _ = channel.send(item);
             }
         }
@@ -665,6 +675,7 @@ pub(crate) fn drive_agent(
     preferred_agent_id: Option<&str>,
     web_port: u16,
     progress: Option<tauri::ipc::Channel<TimelineItem>>,
+    stop: Option<Arc<AtomicBool>>,
 ) -> Result<String, String> {
     let label = "测试";
     let agents = {
@@ -790,7 +801,10 @@ pub(crate) fn drive_agent(
                 server.ensure_thread(&cwd.to_string_lossy(), &agent.model, agent.mode, &tx)
             })
             .and_then(
-                |_| match server.turn(prompt, &tx, Some(deadline), || false) {
+                |_| match server.turn(prompt, &tx, Some(deadline), || {
+                    stop.as_ref()
+                        .is_some_and(|flag| flag.load(Ordering::Acquire))
+                }) {
                     TurnEnd::Completed => Ok(()),
                     TurnEnd::Failed(message) => Err(message),
                     TurnEnd::TimedOut => Err("测试超时".into()),
@@ -802,7 +816,10 @@ pub(crate) fn drive_agent(
         if child.try_wait().ok().flatten().is_none() {
             kill_process(&mut child);
         }
-        let _ = child.wait();
+        let reap = Instant::now() + Duration::from_secs(2);
+        while child.try_wait().ok().flatten().is_none() && Instant::now() < reap {
+            thread::sleep(GENERATE_POLL_INTERVAL);
+        }
         let (text, _) = reader.join().unwrap_or_default();
         result.map_err(|e| format!("测试失败：{}", truncate_and_redact(&e, 1500)))?;
         return Ok(text);
@@ -813,25 +830,47 @@ pub(crate) fn drive_agent(
         let stdin = child.stdin.take();
         let payload = runtime::stdin_prompt(&provider, prompt).unwrap_or_default();
         thread::spawn(move || {
+            let mut stdin = stdin.ok_or_else(|| tr!("运行时标准输入不可用"))?;
             stdin
-                .ok_or_else(|| tr!("运行时标准输入不可用"))?
                 .write_all(&payload)
-                .map_err(|error| error.to_string())
+                .map_err(|error| error.to_string())?;
+            drop(stdin);
+            Ok::<(), String>(())
         })
     });
     let started = Instant::now();
     let mut timed_out = false;
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
-            break status;
+    let mut stopped = false;
+    let mut status = None;
+    loop {
+        if let Some(done) = child.try_wait().map_err(|error| error.to_string())? {
+            status = Some(done);
+            break;
+        }
+        if stop
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
+        {
+            kill_process(&mut child);
+            stopped = true;
+            break;
         }
         if started.elapsed() > timeout {
             kill_process(&mut child);
             timed_out = true;
-            break child.wait().map_err(|error| error.to_string())?;
+            break;
         }
         thread::sleep(GENERATE_POLL_INTERVAL);
-    };
+    }
+    if status.is_none() {
+        let reap = Instant::now() + Duration::from_secs(2);
+        while status.is_none() && Instant::now() < reap {
+            status = child.try_wait().map_err(|error| error.to_string())?;
+            if status.is_none() {
+                thread::sleep(GENERATE_POLL_INTERVAL);
+            }
+        }
+    }
     let deadline = Instant::now() + READER_JOIN_TIMEOUT;
     let drained = wait_until_finished(&stdout_reader, deadline)
         && wait_until_finished(&stderr_reader, deadline);
@@ -845,6 +884,12 @@ pub(crate) fn drive_agent(
     if timed_out {
         return Err(tr!("测试超时"));
     }
+    if stopped {
+        return Err(tr!("测试已停止"));
+    }
+    let Some(status) = status else {
+        return Err(tr!("测试超时"));
+    };
     let stdin_error = stdin_writer
         .filter(|writer| writer.is_finished())
         .and_then(|writer| writer.join().ok())

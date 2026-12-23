@@ -8,20 +8,23 @@
 </head>
 <body>
 <header class="top">
-  <button id="back" class="ghost">Back</button><div class="brand">
+  <button id="back" class="ghost">Back</button>
+  <div class="brand">
     <span class="logo" aria-hidden="true"></span>
     <div class="brand-text">
       <strong id="app-name">App map</strong>
       <span class="run" id="run-name"></span>
     </div>
   </div>
-  <button id="help" class="ghost" aria-haspopup="dialog">How to read this map</button>
-  <button id="details" class="ghost">Run details</button>
-  <div class="actions">
-    <button id="undo" class="icon">↶</button>
-    <button id="redo" class="icon">↷</button>
-    <span class="status" id="status" aria-live="polite"></span>
-    <button id="save" class="primary">Save</button>
+  <div class="top-actions">
+    <button id="help" class="ghost" aria-haspopup="dialog">How to read this map</button>
+    <button id="details" class="ghost">Run details</button>
+    <div class="actions">
+      <button id="undo" class="icon">↶</button>
+      <button id="redo" class="icon">↷</button>
+      <span class="status" id="status" aria-live="polite"></span>
+      <button id="save" class="primary">Save</button>
+    </div>
   </div>
 </header>
 
@@ -58,7 +61,7 @@
 <div class="help" id="help-box" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
   <div class="help-card">
     <h2 id="help-title">How to read this map</h2>
-    <ol><li>Select a screen to view screenshots, findings, comments and checks.</li><li>Drag to pan. Use the wheel to zoom or Fit to see the whole map.</li><li>Select a tester to highlight their path from launch.</li><li>Dashed lines show robot paths. Heat maps use recorded taps or estimates.</li></ol><button class="primary" id="help-close">Got it</button>
+    <ol><li>Select a screen to view screenshots, findings and checks.</li><li>Drag to pan. Use the wheel to zoom or Fit to see the whole map.</li><li>Select a tester to highlight their path from launch.</li><li>Dashed lines show robot paths. Heat maps use recorded taps or estimates.</li></ol><button class="primary" id="help-close">Got it</button>
   </div>
 </div>
 

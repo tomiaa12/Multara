@@ -36,7 +36,7 @@ multara — Multara 内置 CLI
   session      history|reply|resume
   terminal     list|read|open|run|write|focus
   device       list|boot|tap|text|home
-  web          snapshot|screen|click|fill|tap|type|enter|scroll|back
+  web          snapshot|screen|click|fill|tap|swipe|type|enter|scroll|back
   ext          list|get|install|dev|scaffold|export
   workflow     list|get|draft|create|rename|delete|enable|disable|publish|duplicate|node|edge|input|runs|run
   node         status|next|fail

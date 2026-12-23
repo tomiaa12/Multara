@@ -49,6 +49,7 @@ export type Step = {
   point?: number[];
   width?: number;
   height?: number;
+  xml?: string;
   group?: string;
   comment?: string;
   check?: string;
@@ -242,7 +243,7 @@ export function pump() {
   void save();
 }
 export function cancel(r: Run) {
-  if (r.status === "构建中" || r.status === "回归中")
+  if (r.status === "构建中" || r.status === "回归中" || r.status === "运行中")
     void invoke("test_stop", { owner: r.id });
   if (r.status === "排队") {
     r.status = "已取消";
@@ -278,31 +279,23 @@ const SEVERITY: Record<string, string> = {
 export function drivePrompt(plan: Plan, run: Run) {
   const web = run.device === "web";
   const session = web ? "web:" + run.id : JSON.stringify(run.device);
+  const persona = run.persona;
   const tools = web
     ? [
-        "PLATFORM=web",
-        "SESSION=" + session,
-        tt("网页已打开，仅使用以下命令操作"),
-        "multara web snapshot " + session,
         "multara web screen " + session + " 01.png",
-        tt("After every action, run screen and read the page address plus SINCE THE LAST SCREENSHOT."),
-        'multara web click ' + session + ' "@eN"',
-        'multara web fill ' + session + ' "@eN=text"',
         "multara web tap " + session + " X Y",
-        'multara web type ' + session + ' "text"',
-        "multara web enter " + session,
+        "multara web swipe " + session + " X1 Y1 X2 Y2",
+        "multara web long-press " + session + " X Y",
+        "multara web scroll " + session + " down",
         "multara web scroll " + session + " up",
-        "multara web scroll " + session,
         "multara web back " + session,
+        "multara web enter " + session,
+        "multara web reload " + session,
+        'multara web choose ' + session + ' X Y "option"',
+        'multara web type ' + session + ' "text"',
       ]
     : [
-        "PLATFORM=" + plan.platform,
-        "DEVICE=" + session,
-        tt("设备上的应用已打开，仅使用以下命令操作"),
-        "multara device snapshot " + session + " -i",
         "multara device screen " + session + " 01.png",
-        'multara device press ' + session + ' "@eN"',
-        'multara device fill ' + session + ' "@eN" "text" --settle',
         "multara device gesture " + session + " tap X Y",
         "multara device gesture " + session + " swipe X1 Y1 X2 Y2",
         "multara device gesture " + session + " scroll down",
@@ -310,16 +303,36 @@ export function drivePrompt(plan: Plan, run: Run) {
         "multara device type " + session + ' "text"',
       ];
   const goal = plan.goal || defaultGoal();
+  const brief = plan.mode === "AGENT_BRIEF.md" ? "AGENT_BRIEF.md" : plan.mode;
   return [
+    "Read " +
+      brief +
+      " and personas.json, then do the mission until the final report. PERSONA=" +
+      (persona?.id || "") +
+      " PLATFORM=" +
+      (web ? "web" : plan.platform) +
+      (web ? " URL=" + plan.target : "") +
+      ". Device: " +
+      (persona?.device.name || run.device) +
+      ", theme " +
+      (persona?.device.theme || "light") +
+      ", language " +
+      (persona?.locale || "") +
+      ". The " +
+      (web ? "site is already open in the phone's browser" : "app is already open") +
+      ": use the commands of the brief directly. Report anything that does not fit this screen (cut text, off-screen buttons, content under fixed bars, sideways scrolling, broken layout).",
     instructions(),
-    tt("Test content") + ":\n" + goal,
+    ...(plan.goal.trim()
+      ? [
+          "Read AGENT_BRIEF.md and follow it, with this test content as the mission.\nThe site is already open. Do this test, then write the report.\n\n" +
+            tt("Test content") +
+            ":\n" +
+            goal +
+            "\n\nDo not keep exploring after the written test is done.",
+        ]
+      : [tt("Test content") + ":\n" + goal]),
     tools.join("\n"),
     qaBrief(plan.mode),
-    JSON.stringify({
-      goal,
-      persona: run.persona,
-      target: plan.target,
-    }),
   ].join("\n\n");
 }
 
@@ -368,7 +381,7 @@ function adviceIssues(
 let shotQueue = Promise.resolve();
 function pullShots(
   r: Run,
-  extra?: { name: string; image: string }[],
+  extra?: { name: string; image: string; tree?: string; xml?: string }[],
 ) {
   const next = shotQueue.then(() => takeShots(r, extra));
   shotQueue = next.catch(() => {});
@@ -376,27 +389,44 @@ function pullShots(
 }
 async function takeShots(
   r: Run,
-  extra?: { name: string; image: string }[],
+  extra?: { name: string; image: string; tree?: string; xml?: string }[],
 ) {
   const shots =
     extra ??
-    (await invoke<{ name: string; image: string }[]>("test_shots", {
-      owner: r.id,
-    }).catch(() => [])) ??
+    (await invoke<{ name: string; image: string; tree?: string; xml?: string }[]>(
+      "test_shots",
+      {
+        owner: r.id,
+      },
+    ).catch(() => [])) ??
     [];
-  const seen = new Set(r.steps.map((step) => step.action));
+  const seen = new Map(r.steps.map((step) => [step.action, step]));
   let added = false;
   for (const shot of shots) {
-    if (!shot?.name || seen.has(shot.name)) continue;
+    if (!shot?.name) continue;
+    const existing = seen.get(shot.name);
+    if (existing) {
+      if (!existing.tree && shot.tree) {
+        existing.tree = shot.tree;
+        added = true;
+      }
+      if (!existing.xml && shot.xml) {
+        existing.xml = shot.xml;
+        added = true;
+      }
+      continue;
+    }
     const sid = uid();
     await data(sid, shot.image);
-    r.steps.push({
+    const step = {
       id: sid,
       action: shot.name,
-      tree: "",
+      tree: shot.tree || "",
+      xml: shot.xml || undefined,
       logs: [],
-    });
-    seen.add(shot.name);
+    };
+    r.steps.push(step);
+    seen.set(shot.name, step);
     added = true;
   }
   if (added) await save();
@@ -419,6 +449,7 @@ async function execute(r: Run) {
   const step = (action: object) =>
     invoke<{
       tree: string;
+      xml?: string;
       image: string;
       logs: string[];
       error?: string;
@@ -513,17 +544,21 @@ async function execute(r: Run) {
             ? [c.x / previous.width, c.y / previous.height]
             : undefined);
       }
-      const sid = uid();
-      await data(sid, result.image);
-      r.steps.push({
-        id: sid,
-        action: line,
-        tree: result.tree,
-        logs: result.logs,
-        width: result.width,
-        height: result.height,
-      });
-      await save();
+      const agentRun = !["步骤", "机器人", "ECR"].includes(p.mode);
+      if (!(agentRun && op === "open")) {
+        const sid = uid();
+        await data(sid, result.image);
+        r.steps.push({
+          id: sid,
+          action: line,
+          tree: result.tree,
+          xml: result.xml,
+          logs: result.logs,
+          width: result.width,
+          height: result.height,
+        });
+        await save();
+      }
       if (manual) {
         r.steps[i].note = "人工操作";
         r.status = "暂停";
@@ -546,6 +581,7 @@ async function execute(r: Run) {
           id: capture,
           action: "snapshot",
           tree: final.tree,
+          xml: final.xml,
           logs: final.logs,
         });
         r.verdict = "Maestro 回放通过";
@@ -595,19 +631,71 @@ async function execute(r: Run) {
           report?: string;
           findings?: string;
           text?: string;
-          shots?: { name: string; image: string }[];
+          shots?: { name: string; image: string; tree?: string; xml?: string }[];
         } = {};
+        const readDisk = () =>
+          invoke<typeof driven>("test_report", { owner: r.id }).catch(() => ({}));
+        const hasDisk = (value: typeof driven) =>
+          !!(value.report?.trim() || value.findings?.trim());
         try {
-          driven = await invoke("test_drive", {
+          let settled = false;
+          let driveError: unknown;
+          void invoke<typeof driven>("test_drive", {
             progress,
             agentId: p.agentId || "miku",
             prompt,
             owner: r.id,
-            timeoutSecs: p.timeout,
-          });
+            timeoutSecs: Math.max(
+              1,
+              p.timeout - Math.floor((Date.now() - r.started!) / 1000),
+            ),
+          }).then(
+            (value) => {
+              driven = value || {};
+              settled = true;
+            },
+            (error) => {
+              driveError = error;
+              settled = true;
+            },
+          );
+          let idleSince = 0;
+          while (!settled) {
+            const cancelled = r.status === "取消中";
+            const timedOut =
+              Date.now() - (r.started || r.time) >= r.plan.timeout * 1000;
+            if (cancelled || timedOut) {
+              void invoke("test_stop", { owner: r.id }).catch(() => {});
+              const disk = await readDisk();
+              if (!cancelled && hasDisk(disk)) {
+                driven = disk;
+                break;
+              }
+              throw Error(cancelled ? "已取消" : tt("任务超时"));
+            }
+            const busy = await invoke<boolean>("test_drive_busy", {
+              owner: r.id,
+            }).catch(() => true);
+            if (!busy) {
+              idleSince ||= Date.now();
+              if (Date.now() - idleSince >= 1500) {
+                const disk = await readDisk();
+                if (hasDisk(disk)) {
+                  driven = disk;
+                  break;
+                }
+              }
+            } else idleSince = 0;
+            await pullShots(r);
+            await new Promise((resolve) => setTimeout(resolve, 250));
+          }
+          if (driveError) throw driveError;
         } finally {
           polling = false;
-          await poll;
+          await Promise.race([
+            poll,
+            new Promise((resolve) => setTimeout(resolve, 2000)),
+          ]);
         }
         const reply = driven?.text?.trim() || driven?.report?.trim() || "";
         if (reply) r.turns?.push({ role: "assistant", content: reply });

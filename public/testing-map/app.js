@@ -54,7 +54,7 @@ function describe(a) {
 // source map. The authoritative compile is `ecr compile` (button "Compile with ECR").
 
 
-// ---------- state: the run, the comments (trace.notes.json) and the checks (trace.json) of each tester ----------
+// ---------- state: the run, the notes (trace.notes.json) and the checks (trace.json) of each tester ----------
 
 const S = { data: null, notes: {}, traces: {}, saved: {}, savedTraces: {}, undo: [], redo: [], picking: null, mapSel: null, mapShot: null, mapHeat: "taps", mapPan: null, mapPath: null, mapDevice: null, mapDragged: false };
 const persona = (key) => S.data.personas.find((p) => p.key === key);
@@ -413,19 +413,6 @@ function findingsOn(n) {
   }
   return out;
 }
-function screenComments(n) {
-  const out = [];
-  const seen = new Set();
-  for (const v of n.visits) {
-    const id = `${v.key}#${v.nn}`;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const list = (notesOf(v.key).screens[v.nn] || []);
-    list.forEach((c, j) => out.push({ c, j, key: v.key, nn: v.nn }));
-  }
-  return out;
-}
-
 /** Where taps are likely, when testers did not tap enough: the tappable elements, weighted by
  * their size and by how often testers tapped the same name or id elsewhere in the app. A model
  * can replace it: NN.saliency.json next to the screenshot. */
@@ -451,7 +438,7 @@ function estimatedPoints(key, nn) {
   });
 }
 
-/** A persona's screenshot first: it carries real taps, and comments go to that persona's notes. */
+/** A persona's screenshot first: it carries real taps. */
 const firstVisit = (n) => n.visits.find((v) => !persona(v.key).mapper) || n.visits[0];
 const personaKeys = () => S.data.personas.filter((p) => !p.mapper).map((p) => p.key);
 
@@ -553,7 +540,7 @@ function renderMap() {
     const faded = (trail && !pathNodes.has(n.g)) || !matched;
     const info = screenInfo(rep.nn, rep.key);
     const taps = heatPoints(n.g, heatKeys()).filter((p) => p.weight === 1).length;
-    const fnd = findingsOn(n), com = screenComments(n).filter((x) => !x.c.resolved);
+    const fnd = findingsOn(n);
     const canvas = h("canvas", {});
     const card = h("button", { class: `map-node${S.mapSel === n.g ? " sel" : ""}${n.testers.size ? "" : " unreached"}${faded ? " faded" : ""}`, style: `left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px`,
       onclick: (ev) => { if (S.mapDragged) return; S.mapSel = n.g; S.mapShot = null; renderMap(); ev.stopPropagation(); } },
@@ -562,8 +549,7 @@ function renderMap() {
       h("span", { class: "m" }, n.testers.size ? h("span", { class: "dots", title: personaKeys().filter((k) => n.testers.has(k)).map((k) => traceOf(k).persona.id).join(", ") },
           ...personaKeys().filter((k) => n.testers.has(k)).map((k) => h("i", { style: `background:${colorOf(k)}` })), ` ${taps} ${tr("taps")}`) : h("span", { class: "robot-only" }, tr("Robot only")),
         !matched && !S.mapPath ? h("span", { class: "chip" }, tr("Not seen on this device")) : null,
-        fnd.length ? h("span", { class: "chip bad", title: fnd.map((f) => f.title).join("\n") }, `${fnd.length} ${tr("findings")}`) : null,
-        com.length ? h("span", { class: "chip", title: com.map((x) => x.c.text).join("\n") }, `✎ ${com.length}`) : null));
+        fnd.length ? h("span", { class: "chip bad", title: fnd.map((f) => f.title).join("\n") }, `${fnd.length} ${tr("findings")}`) : null));
     if (matched) requestAnimationFrame(() => paintHeat(canvas, mapPoints(n, rep.key, rep.nn), 0.6));
     return card;
   });
@@ -658,7 +644,7 @@ function introPanel(map) {
       return h("li", {}, h("i", { class: "swatch", style: `background:${colorOf(k)}` }),
         h("span", { class: "grow" }, t.persona.id, h("span", { class: "when" }, [t.persona.context?.device, t.persona.locale].filter(Boolean).join(" · "))), pathButton(k));
     }))) : null,
-    h("p", { class: "hint" }, tr("Select a screen to view screenshots, findings, comments and checks.")),
+    h("p", { class: "hint" }, tr("Select a screen to view screenshots, findings and checks.")),
   ];
 }
 
@@ -697,15 +683,6 @@ function renderMapSide(map) {
       h("span", { class: "when" }, [...e.actions.keys()].slice(0, 3).join(" · "))), h("span", { class: "badge" }, `${e.testers.size}`));
   });
   const fnd = findingsOn(n);
-  const comments = screenComments(n);
-  const input = h("textarea", { rows: 2, placeholder: tr("What should change on this screen? (Ctrl+Enter)") });
-  const add = () => {
-    const text = input.value.trim();
-    if (!text) return;
-    edit(() => { const s = notesOf(shot.key).screens; (s[shot.nn] = s[shot.nn] || []).push({ id: `c${Date.now().toString(36)}`, text, at: new Date().toISOString(), resolved: false }); });
-  };
-  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); add(); } });
-  const mutate = (x, fn) => edit(() => { const s = notesOf(x.key).screens, l = s[x.nn]; fn(l); if (!l.length) delete s[x.nn]; });
 
   const shown = S.mapPath && map.paths.get(S.mapPath);
   const pathBox = shown ? h("div", { class: "box path-box" }, h("h3", {}, `${tr("Path")} · ${traceOf(S.mapPath).persona.id}`, h("button", { class: "link", onclick: () => { S.mapPath = null; renderMap(); } }, tr("Show all"))),
@@ -722,18 +699,11 @@ function renderMapSide(map) {
     n.visits.length > 1 ? h("div", { class: "shots" }, ...n.visits.map((v) => h("button", { class: `shot${v === shot ? " on" : ""}`, title: `${traceOf(v.key).persona.id}, ${tr("Screen")} ${v.nn}`, onclick: () => { S.mapShot = { key: v.key, nn: v.nn }; renderMap(); } },
       h("img", { src: screenUrl(v.key, v.nn), alt: "" })))) : null,
     fnd.length ? h("div", { class: "box" }, h("h3", {}, tr("Found here")), h("ul", { class: "list" }, ...fnd.map((f) => h("li", {},
-      h("span", { class: "grow" }, h("span", { class: `dot sev-${f.severity}` }), f.title, h("span", { class: "when" }, `${traceOf(f.key).persona.id} · ${f.severity}`)),
-      h("button", { disabled: !info.elements.length, title: tr("Make it a test"), onclick: () => { S.picking = { el: null, kind: "notVisible", bug: true, started: Date.now() }; S.folds = { ...(S.folds || {}), checks: true }; renderMap(); } }, tr("Make it a test")))))) : null,
+      h("span", { class: "grow" }, h("span", { class: `dot sev-${f.severity}` }), f.title, h("span", { class: "when" }, `${traceOf(f.key).persona.id} · ${f.severity}`)))))) : null,
     testers.length ? h("div", { class: "box" }, h("h3", {}, tr("Testers who came here")), h("ul", { class: "list" }, ...testers)) : h("div", { class: "box" }, h("h3", {}, tr("No tester reached it")),
       h("p", { class: "hint", style: "margin:0" }, tr("Only the robot went there")),
       mapper ? h("div", { class: "row", style: "margin-top:8px" }, h("span", { class: "hint", style: "margin:0" }, tr("The robot replays without a model.")), pathButton(mapper.key)) : null),
     fold("flows", tr("Before and after"), 0, beforeAfter, S.folds && "flows" in S.folds ? undefined : false),
-    fold("comments", tr("Comments"), comments.length, [
-      h("ul", { class: "list" }, ...comments.map((x) => h("li", { class: x.c.resolved ? "resolved" : "" },
-        h("span", { class: "grow" }, x.c.text, h("span", { class: "when" }, `${traceOf(x.key).persona.id}, ${tr("Screen")} ${x.nn} · ${new Date(x.c.at).toLocaleString()}`)),
-        h("button", { onclick: () => mutate(x, (l) => { l[x.j].resolved = !l[x.j].resolved; }) }, x.c.resolved ? tr("Reopen") : tr("Resolve")),
-        h("button", { class: "danger", onclick: () => mutate(x, (l) => l.splice(x.j, 1)) }, tr("Delete"))))),
-      input, h("div", { class: "row", style: "margin-top:6px" }, h("span", { class: "hint", style: "margin:0" }, tr("Saved with this run")), h("button", { class: "fit", onclick: add }, tr("Comment")))]),
     checkBox(n, shot, info),
     mergeBox(map, n, shot)].filter(Boolean));
 }

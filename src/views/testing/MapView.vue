@@ -33,7 +33,12 @@ const nodes = computed(() => {
   >();
   for (const r of [props.run, ...rows.value.filter((x) => x !== props.run)])
     r.steps.forEach((s, i) => {
-      const key = signature(s);
+      if (
+        r.steps.some((step) => /^\d+\.png$/i.test(step.action)) &&
+        !/^\d+\.png$/i.test(s.action)
+      )
+        return;
+      const key = s.xml ? signature(s) : s.id;
       const node = map.get(key) ?? {
         s,
         i: r === props.run ? i : -1,

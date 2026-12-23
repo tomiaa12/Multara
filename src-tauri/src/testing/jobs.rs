@@ -166,6 +166,29 @@ pub fn test_stop(owner: String) {
     }
 }
 
+pub(super) fn begin_drive(owner: &str) -> Result<Arc<AtomicBool>, String> {
+    let flag = Arc::new(AtomicBool::new(false));
+    let mut jobs = JOBS.lock().map_err(err)?;
+    if jobs.contains_key(owner) {
+        return Err("已有运行进程".into());
+    }
+    jobs.insert(owner.to_string(), flag.clone());
+    Ok(flag)
+}
+
+pub(super) fn end_drive(owner: &str) {
+    if let Ok(mut jobs) = JOBS.lock() {
+        jobs.remove(owner);
+    }
+}
+
+#[tauri::command]
+pub fn test_drive_busy(owner: String) -> bool {
+    JOBS.lock()
+        .map(|jobs| jobs.contains_key(&owner))
+        .unwrap_or(true)
+}
+
 fn execute(
     mut command: Command,
     root: &Path,

@@ -45,21 +45,15 @@ const rows = [
   ["Show all","显示全部","顯示全部","すべて表示","모두 보기"],
   ["Path","路径","路徑","経路","경로"],
   ["Screens and paths explored in this test.","本次测试访问的页面和每位测试者的操作路径。","本次測試造訪的頁面與每位測試者的操作路徑。","今回のテストで訪れた画面と各テスターの経路です。","테스트에서 방문한 화면과 각 테스터의 경로입니다."],
-  ["Select a screen to view screenshots, findings, comments and checks.","点击页面卡片查看截图、问题、评论和检查项。","點選頁面卡片查看截圖、問題、留言與檢查項目。","カードを選択すると画像、指摘、コメント、チェックを確認できます。","카드를 선택해 스크린샷, 문제, 댓글, 검사를 확인하세요."],
+  ["Select a screen to view screenshots, findings and checks.","点击页面卡片查看截图、问题和检查项。","點選頁面卡片查看截圖、問題與檢查項目。","カードを選択すると画像、指摘、チェックを確認できます。","카드를 선택해 스크린샷, 문제, 검사를 확인하세요."],
   ["Found here","此处发现的问题","此處發現的問題","この画面の指摘","이 화면의 문제"],
-  ["Make it a test","转为测试","轉為測試","テスト化","테스트로 전환"],
   ["Testers who came here","访问过的测试者","造訪過的測試者","訪問したテスター","방문한 테스터"],
   ["Before and after","前后页面","前後頁面","前後の画面","이전 및 다음 화면"],
   ["Comes from","来自","來自","移動元","이전"],
   ["Leads to","前往","前往","移動先","다음"],
   ["Nobody went further from here.","没有后续页面。","沒有後續頁面。","次の画面はありません。","다음 화면이 없습니다."],
-  ["Comments","评论","留言","コメント","댓글"],
-  ["Comment","添加评论","新增留言","コメントする","댓글 작성"],
-  ["Resolve","解决","解決","解決","해결"],
-  ["Reopen","重新打开","重新開啟","再開","다시 열기"],
   ["Delete","删除","刪除","削除","삭제"],
   ["Cancel","取消","取消","キャンセル","취소"],
-  ["What should change on this screen? (Ctrl+Enter)","这个页面需要改进什么？(Ctrl+Enter)","這個頁面需要改善什麼？(Ctrl+Enter)","この画面の改善点 (Ctrl+Enter)","이 화면의 개선점 (Ctrl+Enter)"],
   ["Saved with this run","保存到本次运行","儲存至本次執行","この実行に保存","이 실행에 저장"],
   ["Checks a replay verifies","回放检查项","重播檢查項目","再生時のチェック","재생 검사"],
   ["Add a check","添加检查项","新增檢查項目","チェックを追加","검사 추가"],
@@ -153,7 +147,7 @@ const rows = [
   ["Repeat count","重复次数","重複次數","繰り返し回数","반복 횟수"],
   ["Timeout (seconds)","超时（秒）","逾時（秒）","タイムアウト（秒）","제한 시간(초)"],
   ["Explore the main flows as a new user. Report functionality, layout, usability and error-handling issues with reproduction steps.","像新用户一样探索主要流程，记录功能、布局、可用性及错误问题，并说明复现步骤。","像新使用者一樣探索主要流程，記錄功能、版面、可用性及錯誤問題，並說明重現步驟。","初めての利用者として主な操作を試し、機能、レイアウト、使いやすさ、エラーの問題を再現手順とともに報告してください。","신규 사용자처럼 주요 흐름을 탐색하고 기능, 레이아웃, 사용성 및 오류 문제와 재현 단계를 기록하세요."],
-  ["Follow AGENT_BRIEF.md. The test to run is the content written when this test was created. If that content names what to do and when to stop, do that and write the report. Use the Multara commands below instead of the Python and Bash scripts. After every action, save a screenshot as 01.png, 02.png, etc. in the current directory and look at it. Write report.md and findings.json, then stop. Write replies, the report and finding descriptions in English. Keep commands and JSON keys unchanged.","按 AGENT_BRIEF.md 测试。要测的内容以创建测试时填写的为准。写明了做什么、做到哪就停，做完就写报告。用下列 Multara 命令代替其中的 Python 和 Bash 脚本。每做完一步就在当前目录按 01.png、02.png 顺序截图并先看图。写入 report.md 和 findings.json 后结束。回复、报告和问题描述使用简体中文，命令和 JSON 字段名保持原样。","按 AGENT_BRIEF.md 測試。要測的內容以建立測試時填寫的為準。寫明了做什麼、做到哪就停，做完就寫報告。用下列 Multara 命令取代其中的 Python 和 Bash 指令碼。每做完一步就在目前目錄依 01.png、02.png 順序截圖並先看圖。寫入 report.md 與 findings.json 後結束。回覆、報告與問題描述使用繁體中文，命令和 JSON 欄位名稱保持原樣。","AGENT_BRIEF.md に従ってテストしてください。実施する内容は、このテスト作成時に書いた内容です。何をしてどこで止めるかが書いてある場合は、それを終えたら報告を書いてください。Python と Bash スクリプトの代わりに、以下の Multara コマンドを使ってください。操作のたびに現在のディレクトリへ 01.png、02.png の順でスクリーンショットを保存し、確認してから次へ進んでください。report.md と findings.json を作成して終了します。回答、報告、問題の説明は日本語で記述し、コマンドと JSON キーは変更しないでください。","AGENT_BRIEF.md를 따라 테스트하세요. 실행할 내용은 이 테스트를 만들 때 적은 내용입니다. 무엇을 하고 어디서 멈출지 적혀 있으면 그대로 한 뒤 보고서를 작성하세요. Python 및 Bash 스크립트 대신 아래 Multara 명령을 사용하세요. 동작마다 현재 폴더에 01.png, 02.png 순서로 스크린샷을 저장하고 확인한 뒤 진행하세요. report.md와 findings.json을 작성한 뒤 종료하세요. 답변, 보고서 및 문제 설명은 한국어로 작성하고 명령과 JSON 키는 유지하세요."],
+  ["Use the Multara commands below instead of the Python and Bash scripts in the brief. After every action, save a screenshot as 01.png, 02.png, etc. in the current directory and look at it. Write report.md and findings.json in the current directory. Write replies, the report and finding descriptions in English. Keep commands and JSON keys unchanged.","下列 Multara 命令代替 brief 里的 Python 和 Bash 脚本。每做完一步就在当前目录按 01.png、02.png 顺序截图并先看图。在当前目录写入 report.md 和 findings.json。回复、报告和问题描述使用简体中文，命令和 JSON 字段名保持原样。","下列 Multara 命令取代 brief 裡的 Python 和 Bash 指令碼。每做完一步就在目前目錄依 01.png、02.png 順序截圖並先看圖。在目前目錄寫入 report.md 與 findings.json。回覆、報告與問題描述使用繁體中文，命令和 JSON 欄位名稱保持原樣。","brief の Python と Bash スクリプトの代わりに、以下の Multara コマンドを使ってください。操作のたびに現在のディレクトリへ 01.png、02.png の順でスクリーンショットを保存し、確認してください。現在のディレクトリに report.md と findings.json を書いてください。回答、報告、問題の説明は日本語で記述し、コマンドと JSON キーは変更しないでください。","brief의 Python 및 Bash 스크립트 대신 아래 Multara 명령을 사용하세요. 동작마다 현재 폴더에 01.png, 02.png 순서로 스크린샷을 저장하고 확인하세요. 현재 폴더에 report.md와 findings.json을 작성하세요. 답변, 보고서 및 문제 설명은 한국어로 작성하고 명령과 JSON 키는 유지하세요."],
   ["Test content","测试内容","測試內容","テスト内容","테스트 내용"],
   ["The page is open. Use only these commands:","网页已打开，仅使用以下命令操作","網頁已開啟，僅使用以下命令操作","ページは開いています。次のコマンドのみ使用してください。","페이지가 열려 있습니다. 다음 명령만 사용하세요."],
   ["After every action, run screen and read the page address plus SINCE THE LAST SCREENSHOT.","每做完一步都运行 screen，并阅读页面地址和 SINCE THE LAST SCREENSHOT。","每做完一步都執行 screen，並閱讀頁面位址和 SINCE THE LAST SCREENSHOT。","操作のたびに screen を実行し、ページのアドレスと SINCE THE LAST SCREENSHOT を読んでください。","동작마다 screen을 실행하고 페이지 주소와 SINCE THE LAST SCREENSHOT을 읽으세요."],
@@ -325,4 +319,4 @@ const lookup = new Map(rows.flatMap(row => [row[0], row[1]].map(key => [key,row]
 export const tt = (key:string) => lookup.get(key)?.[index[locale.value]] || key;
 export const labels = () => Object.fromEntries(rows.map(row => [row[0], row[index[locale.value]]]));
 export const defaultGoal = () => tt("像新用户一样探索主要流程，记录功能、布局、可用性及错误问题，并说明复现步骤。");
-export const instructions = () => tt("Follow AGENT_BRIEF.md. The test to run is the content written when this test was created. If that content names what to do and when to stop, do that and write the report. Use the Multara commands below instead of the Python and Bash scripts. After every action, save a screenshot as 01.png, 02.png, etc. in the current directory and look at it. Write report.md and findings.json, then stop. Write replies, the report and finding descriptions in English. Keep commands and JSON keys unchanged.");
+export const instructions = () => tt("Use the Multara commands below instead of the Python and Bash scripts in the brief. After every action, save a screenshot as 01.png, 02.png, etc. in the current directory and look at it. Write report.md and findings.json in the current directory. Write replies, the report and finding descriptions in English. Keep commands and JSON keys unchanged.");

@@ -4,6 +4,20 @@ import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
 const server = createServer((req, res) => {
   res.setHeader("Content-Type", "text/html");
+  if (req.url === "/slider") {
+    res.end(`<meta charset="utf-8"><div id="knob" style="position:absolute;left:20px;top:80px;width:48px;height:48px;background:#06c"></div>
+      <script>
+        let start = null;
+        knob.addEventListener("touchstart", (e) => { start = e.touches[0].clientX; e.preventDefault(); }, { passive: false });
+        knob.addEventListener("touchmove", (e) => {
+          if (start == null) return;
+          const x = Math.max(0, e.touches[0].clientX - start);
+          knob.style.transform = "translateX(" + x + "px)";
+          if (x > 160) document.body.textContent = "滑动成功";
+        }, { passive: false });
+      </script>`);
+    return;
+  }
   if (req.url === "/login") {
     res.end(`<meta charset="utf-8"><input type="tel" id="phone" placeholder="请输入手机号码">
       <input type="checkbox" id="check"><button id="send">获取验证码</button>
@@ -62,7 +76,14 @@ server.listen(0, "127.0.0.1", async () => {
     assert.ok(match);
     await login("tap", match.slice(1).join(" "));
     assert.match(await login("type", "123456"), /登录成功/);
+    const slider = session();
+    await slider("open", url + "/slider");
+    await slider("tap", "44 104");
+    assert.doesNotMatch(await slider("snapshot"), /滑动成功/);
+    await slider("swipe", "44 104 240 104");
+    assert.match(await slider("snapshot"), /滑动成功/);
     console.log("Local form test passed");
+    console.log("Slider swipe passed");
     console.log("Two isolated browser sessions passed");
   } finally {
     sessions.forEach((child) => child.stdin.end());
