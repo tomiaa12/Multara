@@ -598,6 +598,12 @@ pub(crate) fn migrate(db: &Connection) -> rusqlite::Result<()> {
     )?;
     ensure_column(&columns, "chat_sessions", "origin_principal", "TEXT")?;
     ensure_column(&columns, "agent_runs", "origin_principal", "TEXT")?;
+    ensure_column(
+        &columns,
+        "agent_runs",
+        "need_reply",
+        "INTEGER NOT NULL DEFAULT 0",
+    )?;
     ensure_column(&columns, "workspaces", "origin_principal", "TEXT")?;
     ensure_column(&columns, "messages", "turn_id", "TEXT")?;
     ensure_column(&columns, "messages", "agent_id", "TEXT")?;

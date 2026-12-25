@@ -658,6 +658,7 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
                     "to": parsed.flag(&["to"]),
                     "outside": parsed.flags.contains_key("outside"),
                     "comment": parsed.flags.contains_key("comment"),
+                    "needReply": parsed.flags.contains_key("need-reply"),
                 }),
                 std::time::Duration::from_secs(20),
             )

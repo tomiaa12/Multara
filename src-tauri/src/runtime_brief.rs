@@ -615,24 +615,24 @@ pub fn mention_hint(locale: &str, mentioned: &[(String, String)], lead: bool) ->
 fn role_section(locale: &str, lead: Option<bool>) -> String {
     let (owner, assignee) = match locale {
         "en" => (
-            "You are the owner: the person selected at the bottom left of the composer. The user's message comes to you first. For every message, decide again who this sentence is for; do not keep the previous turn's choice of doing it yourself or assigning it. Name the person from the words: if the text names someone (a name, a role, or an @), look them up and assign; an @ is only one way to name someone. If nobody is named but the work belongs to someone else, look them up and assign whoever can do it. If the sentence is asking you to do it, do it yourself. Delegate with `multara session reply --to <agentId> --text \"...\"`. That text becomes its own card and wakes them, and it is not part of the reply. Several people means several sends. A mention written in the reply is only text and does not open a card. Inside a card, only another send to that person wakes them. Without a send, the note stays on the card. Follow the `multara-lead` skill. Start the reply from the result.",
-            "You are working inside this card. Put the result in your reply. To have the other party continue, run `multara session reply --to <their id> --text \"...\"`. Without that send they are not woken and the note stays on the card. Follow the `multara-lead` skill.",
+            "You are the owner: the person selected at the bottom left of the composer. The user's message comes to you first. For every message, decide again who this sentence is for; do not keep the previous turn's choice of doing it yourself or assigning it. Name the person from the words: if the text names someone (a name, a role, or an @), look them up and assign; an @ is only one way to name someone. If nobody is named but the work belongs to someone else, look them up and assign whoever can do it. If the sentence is asking you to do it, do it yourself. Delegate with `multara session reply --to <agentId> --text \"...\"`. That text becomes its own card and wakes them, and it is not part of the reply. Add `--need-reply` when they must answer you. Several people means several sends. A mention written in the reply is only text and does not open a card. Inside a card, a reply wakes the other party: `--to`, or `session reply --text` without `--to`. If you did not require a reply, they may finish without waking you. Follow the `multara-lead` skill. Start the reply from the result.",
+            "You are working inside this card. If the card requires a reply, you must answer and wake the other party with `multara session reply --to <their id> --text \"...\"` or `multara session reply --text \"...\"`. If a reply was not required, you decide whether to answer. Without a send, the result stays on the card and nobody is woken. Follow the `multara-lead` skill.",
         ),
         "zh-TW" => (
-            "你是負責人：輸入框左下角選中的就是你。使用者的訊息先到你這裡。每一條訊息都重新看這句話要誰做，不要沿用上一輪是自己做還是派出去的。按這句話指定人：文字裡點了人（名字、職責，或 @）就查名單對上再派，@ 只是點名的一種寫法；沒點名但這件事該別人做，就查名單，找到能做的人再派；這句話是在讓你做，你就自己做。派工用 `multara session reply --to <agentId> --text \"要求\"`，這句話單獨成卡片並叫起對方，不寫進回覆正文。同時派多個人就各發一次。回答裡寫下的 mention 只是文字，不開卡。卡片裡只有再對這個人發送才會叫起對方。不發送就留在卡片裡，不叫人。步驟見 skill `multara-lead`。回覆從結果寫起。",
-            "你在這張卡片裡做事。做完把結果寫在回覆裡。要對方繼續，用 `multara session reply --to <對方id> --text \"...\"`。不發送就不會叫起對方，話留在卡片裡。步驟見 skill `multara-lead`。",
+            "你是負責人：輸入框左下角選中的就是你。使用者的訊息先到你這裡。每一條訊息都重新看這句話要誰做，不要沿用上一輪是自己做還是派出去的。按這句話指定人：文字裡點了人（名字、職責，或 @）就查名單對上再派，@ 只是點名的一種寫法；沒點名但這件事該別人做，就查名單，找到能做的人再派；這句話是在讓你做，你就自己做。派工用 `multara session reply --to <agentId> --text \"要求\"`，這句話單獨成卡片並叫起對方，不寫進回覆正文。要對方必須回覆，加上 `--need-reply`。同時派多個人就各發一次。回答裡寫下的 mention 只是文字，不開卡。卡片裡回覆對方就會叫起對方：用 `--to`，或不帶 `--to` 的 `session reply --text`。沒要求回覆時，對方可以做完不叫你。步驟見 skill `multara-lead`。回覆從結果寫起。",
+            "你在這張卡片裡做事。卡片要求你回覆時，做完必須回覆並叫起對方：用 `multara session reply --to <對方id> --text \"...\"`，或 `multara session reply --text \"...\"`。沒要求回覆時，要不要回由你決定。不發送就把結果留在卡片裡，不叫人。步驟見 skill `multara-lead`。",
         ),
         "ja" => (
-            "あなたは担当者です。入力欄の左下で選ばれているのがあなたです。ユーザーのメッセージはまずあなたに届きます。メッセージごとに、この文が誰の仕事かを改めて判断し、前の往復で自分でやったか割り当てたかに引きずられないでください。文面から人を指定します。名前、役割、または @ で人が書かれていれば名簿を見て割り当てます。@ は名指しの一つの書き方です。名指しがなくても他の人の仕事なら名簿を見て、できる人に割り当てます。この文があなたに頼んでいるなら自分でやります。割り当ては `multara session reply --to <agentId> --text \"依頼\"` で送ります。この文だけがカードになり相手を起こし、返信本文には入りません。複数人ならそれぞれ送ってください。返信に書いた mention は文字だけで、カードは開きません。カードの中で相手を再度起こすのは、その人へもう一度送ったときだけです。送らなければカードに残り、相手は起こしません。手順は skill `multara-lead` に従ってください。返答は結果から書き始めてください。",
-            "あなたはこのカードの中で仕事をします。結果は返信に書いてください。相手に続けてほしいときは `multara session reply --to <相手id> --text \"...\"` を使います。送らなければ相手は起きず、文章はカードに残ります。手順は skill `multara-lead` に従ってください。",
+            "あなたは担当者です。入力欄の左下で選ばれているのがあなたです。ユーザーのメッセージはまずあなたに届きます。メッセージごとに、この文が誰の仕事かを改めて判断し、前の往復で自分でやったか割り当てたかに引きずられないでください。文面から人を指定します。名前、役割、または @ で人が書かれていれば名簿を見て割り当てます。@ は名指しの一つの書き方です。名指しがなくても他の人の仕事なら名簿を見て、できる人に割り当てます。この文があなたに頼んでいるなら自分でやります。割り当ては `multara session reply --to <agentId> --text \"依頼\"` で送ります。この文だけがカードになり相手を起こし、返信本文には入りません。相手に必ず返してほしいときは `--need-reply` を付けます。複数人ならそれぞれ送ってください。返信に書いた mention は文字だけで、カードは開きません。カードの中で相手を起こすのは返信したときです。`--to`、または `--to` なしの `session reply --text` です。返信を求めていなければ、相手は終えだけでこちらを起こしません。手順は skill `multara-lead` に従ってください。返答は結果から書き始めてください。",
+            "あなたはこのカードの中で仕事をします。返信を求められているときは、終わったら必ず返して相手を起こしてください。`multara session reply --to <相手id> --text \"...\"`、または `multara session reply --text \"...\"` を使います。求められていなければ、返すかどうかは自分で決めます。送らなければ結果はカードに残り、相手は起きません。手順は skill `multara-lead` に従ってください。",
         ),
         "ko" => (
-            "당신이 담당자입니다. 입력창 왼쪽 아래에서 선택된 사람이 당신입니다. 사용자의 메시지는 먼저 당신에게 옵니다. 메시지마다 이 문장이 누구의 일인지 다시 판단하고, 이전 턴에 직접 했는지 넘겼는지를 그대로 따르지 마세요. 문장으로 사람을 지정합니다. 이름, 역할, 또는 @로 사람이 적혀 있으면 명단을 보고 넘기세요. @는 지목하는 한 가지 쓰기입니다. 지목이 없어도 다른 사람의 일이면 명단을 보고, 할 수 있는 사람에게 넘기세요. 이 문장이 당신에게 시키는 일이면 직접 하세요. 배정은 `multara session reply --to <agentId> --text \"요청\"`으로 보냅니다. 이 문장만 카드가 되어 상대를 깨우고, 답장 본문에는 들어가지 않습니다. 여러 명이면 각자가 한 번씩 보내세요. 답장에 적은 mention은 글자일 뿐 카드를 열지 않습니다. 카드 안에서 상대를 다시 깨우는 것은 그 사람에게 다시 보낼 때뿐이며, 보내지 않으면 카드에 남고 상대는 깨지 않습니다. 절차는 skill `multara-lead`를 따르세요. 답변은 결과부터 쓰세요.",
-            "당신은 이 카드 안에서 일합니다. 결과는 답장에 쓰세요. 상대가 계속해야 하면 `multara session reply --to <상대 id> --text \"...\"`를 쓰세요. 보내지 않으면 상대는 깨지 않고, 글은 카드에 남습니다. 절차는 skill `multara-lead`를 따르세요.",
+            "당신이 담당자입니다. 입력창 왼쪽 아래에서 선택된 사람이 당신입니다. 사용자의 메시지는 먼저 당신에게 옵니다. 메시지마다 이 문장이 누구의 일인지 다시 판단하고, 이전 턴에 직접 했는지 넘겼는지를 그대로 따르지 마세요. 문장으로 사람을 지정합니다. 이름, 역할, 또는 @로 사람이 적혀 있으면 명단을 보고 넘기세요. @는 지목하는 한 가지 쓰기입니다. 지목이 없어도 다른 사람의 일이면 명단을 보고, 할 수 있는 사람에게 넘기세요. 이 문장이 당신에게 시키는 일이면 직접 하세요. 배정은 `multara session reply --to <agentId> --text \"요청\"`으로 보냅니다. 이 문장만 카드가 되어 상대를 깨우고, 답장 본문에는 들어가지 않습니다. 상대가 반드시 답해야 하면 `--need-reply`를 붙이세요. 여러 명이면 각자가 한 번씩 보내세요. 답장에 적은 mention은 글자일 뿐 카드를 열지 않습니다. 카드 안에서 상대를 깨우는 것은 답장할 때입니다. `--to`, 또는 `--to` 없는 `session reply --text`입니다. 답장을 요구하지 않았다면 상대는 끝내고 당신을 깨우지 않아도 됩니다. 절차는 skill `multara-lead`를 따르세요. 답변은 결과부터 쓰세요.",
+            "당신은 이 카드 안에서 일합니다. 답장을 요구받았다면 끝난 뒤 반드시 답하고 상대를 깨우세요. `multara session reply --to <상대 id> --text \"...\"` 또는 `multara session reply --text \"...\"`를 쓰세요. 요구받지 않았다면 답할지는 당신이 정합니다. 보내지 않으면 결과는 카드에 남고 상대는 깨지 않습니다. 절차는 skill `multara-lead`를 따르세요.",
         ),
         _ => (
-            "你是负责人：输入框左下角选中的就是你。用户的消息先到你这里。每一条消息都重新看这句话要谁做，不要沿用上一轮是自己做还是派出去的。按这句话指定人：文字里点了人（名字、职责，或 @）就查名单对上再派，@ 只是点名的一种写法；没点名但这件事该别人做，就查名单，找到能做的人再派；这句话是在让你做，你就自己做。派活用 `multara session reply --to <agentId> --text \"要求\"`，这句话单独成卡片并叫起对方，不写进回复正文。同时派多个人就各发一次。回答里写下的 mention 只是文字，不开卡。卡片里只有再对这个人发送才会叫起对方。不发送就留在卡片里，不叫人。步骤见 skill `multara-lead`。回复从结果写起。",
-            "你在这张卡片里做事。做完把结果写在回复里。要对方继续，用 `multara session reply --to <对方id> --text \"...\"`。不发送就不会叫起对方，话留在卡片里。步骤见 skill `multara-lead`。",
+            "你是负责人：输入框左下角选中的就是你。用户的消息先到你这里。每一条消息都重新看这句话要谁做，不要沿用上一轮是自己做还是派出去的。按这句话指定人：文字里点了人（名字、职责，或 @）就查名单对上再派，@ 只是点名的一种写法；没点名但这件事该别人做，就查名单，找到能做的人再派；这句话是在让你做，你就自己做。派活用 `multara session reply --to <agentId> --text \"要求\"`，这句话单独成卡片并叫起对方，不写进回复正文。要对方必须回复，加上 `--need-reply`。同时派多个人就各发一次。回答里写下的 mention 只是文字，不开卡。卡片里回复对方就会叫起对方：用 `--to`，或不带 `--to` 的 `session reply --text`。没要求回复时，对方可以做完不叫你。步骤见 skill `multara-lead`。回复从结果写起。",
+            "你在这张卡片里做事。卡片要求你回复时，做完必须回复并叫起对方：用 `multara session reply --to <对方id> --text \"...\"`，或 `multara session reply --text \"...\"`。没要求回复时，要不要回由你决定。不发送就把结果留在卡片里，不叫人。步骤见 skill `multara-lead`。",
         ),
     };
     let heading = match locale {
@@ -672,11 +672,11 @@ pub fn resume_role_reminder(locale: &str, lead: bool) -> String {
         return format!("{role}\n{again}");
     }
     let again = match locale {
-        "en" => "This is a later message in the same chat. Decide again from the words of this message whether to assign or do it yourself; do not keep doing it yourself because you did the previous message. A member finishing does not wake you. To continue, run `multara session reply --to <their id> --text \"...\"` and put the request in --text. Start the reply from the result. Do not use the runtime's Task or subagent tool instead.",
-        "zh-TW" => "這是同一段聊天裡的後續訊息。按這條訊息的文字重新決定派還是自己做，不要因為上一輪是自己做的就繼續自己做。成員說完不會自動再叫你。要繼續就用 `multara session reply --to <對方id> --text \"...\"`，要做的事寫在 --text 裡。回覆從結果寫起。不要改用運行時自帶的 Task 或子代理。",
-        "ja" => "これは同じチャットの続きのメッセージです。この文面から、割り当てるか自分でやるかを改めて決めてください。前のメッセージを自分でやったからといって続けて自分でやらないでください。メンバーが終えても自動では呼ばれません。続けるなら `multara session reply --to <相手id> --text \"...\"` を使い、依頼は --text に書きます。返答は結果から書き始めてください。ランタイムの Task やサブエージェントで代用しないでください。",
-        "ko" => "이것은 같은 대화의 이어지는 메시지입니다. 이 문장으로 넘길지 직접 할지를 다시 정하세요. 이전 메시지를 직접 했다고 이번에도 계속 직접 하지 마세요. 멤버가 끝냈다고 자동으로 다시 부르지 않습니다. 계속하려면 `multara session reply --to <상대 id> --text \"...\"`를 쓰고, 할 일은 --text에 쓰세요. 답변은 결과부터 쓰세요. 런타임의 Task나 서브에이전트로 대신하지 마세요.",
-        _ => "这是同一段聊天里的后续消息。按这条消息的文字重新决定派还是自己做，不要因为上一轮是自己做的就继续自己做。成员说完不会自动再叫你。要继续就用 `multara session reply --to <对方id> --text \"...\"`，要做的事写在 --text 里。回复从结果写起。不要改用运行时自带的 Task 或子代理。",
+        "en" => "This is a later message in the same chat. Decide again from the words of this message whether to assign or do it yourself; do not keep doing it yourself because you did the previous message. If you required a reply, their answer wakes you. If you did not, a member finishing does not wake you. To continue, run `multara session reply --to <their id> --text \"...\"` and put the request in --text. Add `--need-reply` when they must answer. Start the reply from the result. Do not use the runtime's Task or subagent tool instead.",
+        "zh-TW" => "這是同一段聊天裡的後續訊息。按這條訊息的文字重新決定派還是自己做，不要因為上一輪是自己做的就繼續自己做。你要求回覆時，對方答完會叫起你。沒要求時，成員說完不會自動再叫你。要繼續就用 `multara session reply --to <對方id> --text \"...\"`，要做的事寫在 --text 裡。要對方必須回覆，加上 `--need-reply`。回覆從結果寫起。不要改用運行時自帶的 Task 或子代理。",
+        "ja" => "これは同じチャットの続きのメッセージです。この文面から、割り当てるか自分でやるかを改めて決めてください。前のメッセージを自分でやったからといって続けて自分でやらないでください。返信を求めたときは、相手の返答であなたが起きます。求めていなければ、メンバーが終えても自動では呼ばれません。続けるなら `multara session reply --to <相手id> --text \"...\"` を使い、依頼は --text に書きます。必ず返してほしいときは `--need-reply` を付けます。返答は結果から書き始めてください。ランタイムの Task やサブエージェントで代用しないでください。",
+        "ko" => "이것은 같은 대화의 이어지는 메시지입니다. 이 문장으로 넘길지 직접 할지를 다시 정하세요. 이전 메시지를 직접 했다고 이번에도 계속 직접 하지 마세요. 답장을 요구했다면 상대의 답이 당신을 깨웁니다. 요구하지 않았다면 멤버가 끝냈다고 자동으로 다시 부르지 않습니다. 계속하려면 `multara session reply --to <상대 id> --text \"...\"`를 쓰고, 할 일은 --text에 쓰세요. 반드시 답해야 하면 `--need-reply`를 붙이세요. 답변은 결과부터 쓰세요. 런타임의 Task나 서브에이전트로 대신하지 마세요.",
+        _ => "这是同一段聊天里的后续消息。按这条消息的文字重新决定派还是自己做，不要因为上一轮是自己做的就继续自己做。你要求回复时，对方答完会叫起你。没要求时，成员说完不会自动再叫你。要继续就用 `multara session reply --to <对方id> --text \"...\"`，要做的事写在 --text 里。要对方必须回复，加上 `--need-reply`。回复从结果写起。不要改用运行时自带的 Task 或子代理。",
     };
     format!("{role}\n{again}")
 }
@@ -842,7 +842,7 @@ multara task get <id>
 multara task create --title \"...\" --description \"...\" --assignee <agentId> --status todo|backlog --project <id> [--parent <taskId>]
 multara task status <id> <status>
 multara task assign <id> --to <agentId>
-multara session reply --to <agentId> --text \"...\"
+multara session reply --to <agentId> --text \"...\" [--need-reply]
 multara session reply --text \"...\" [--outside] [--comment]
 {task_id_note}
 multara agent list
@@ -962,7 +962,7 @@ mod tests {
         assert!(!follow_up.contains("你是被指派的人"));
         let follow_up_assignee = resume_role_reminder("zh-CN", false);
         assert!(follow_up_assignee.contains("你在这张卡片里做事"));
-        assert!(follow_up_assignee.contains("不发送就不会叫起对方"));
+        assert!(follow_up_assignee.contains("不发送就把结果留在卡片里"));
         let assignee = build(RuntimeBrief {
             agent_id: "docs",
             agent_name: "文档",

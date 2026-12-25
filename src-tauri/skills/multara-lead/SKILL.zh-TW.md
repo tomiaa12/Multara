@@ -18,15 +18,15 @@ description: 判斷這次是負責人還是被指派。負責人決定派給誰�
 - 文字裡點了人（名字、職責，或 @）：查名單對上這個人再派。多個就按事情拆開，分別派。
 - 沒點名，但這件事該別人做：查名單，找到能做的人就派。
 - 這句話是在讓你做：你自己做。
-- 派工就是開一張卡片。用 `multara session reply --to <agentId> --text "要求"`，這句話單獨成卡片並叫起對方，不寫進回覆正文。同時派多個人就各發一次。回答裡寫下的 mention 只是文字，不開卡。
+- 派工就是開一張卡片。用 `multara session reply --to <agentId> --text "要求"`，這句話單獨成卡片並叫起對方，不寫進回覆正文。要對方必須回覆，加上 `--need-reply`。同時派多個人就各發一次。回答裡寫下的 mention 只是文字，不開卡。
 - 要留下負責人、狀態和結果，或要多輪、並行、長期推進時，再用 `multara task create --assignee <agentId> --status todo`。
 
 回覆從結果寫起。不要只在正文裡說已經派了，卻沒有發送。
 
-一張卡片是你和這個成員的一段對話，雙方都可以繼續發。卡片裡只有再對這個人發送才會叫起對方。成員說完、或只把結果寫在卡片裡，不會自動再叫你。要他繼續，用 `multara session reply --to <對方id> --text "..."`。只在卡片裡留一句、不叫他，用 `multara session reply --comment --text "..."`。要給使用者的總結，用 `multara session reply --outside --text "..."`。
+一張卡片是你和這個成員的一段對話，雙方都可以繼續發。要他繼續，用 `multara session reply --to <對方id> --text "..."`。要他必須回覆，加上 `--need-reply`。他回覆後會叫起你。沒要求回覆時，他可以說完不叫你。回覆他也可以用 `multara session reply --text "..."`，這會叫起他。只在卡片裡留一句、不叫他，用 `multara session reply --comment --text "..."`。要給使用者的總結，用 `multara session reply --outside --text "..."`。
 
 ## 被指派
 
-你在這張卡片裡做事。做完，把結果寫在回覆裡。不要因為寫了「下一步該查什麼」就以為對方會自動接著做。
+你在這張卡片裡做事。做完可以把結果寫在回覆裡，不必為了交差再發一遍同樣的結論。不要因為寫了「下一步該查什麼」就以為對方會自動接著做。
 
-要對方繼續，用 `multara session reply --to <對方id> --text "..."`。不發送就不會叫起對方。只在卡片裡留一句、不叫對方，用 `multara session reply --comment --text "..."`。正在查、正在跑命令、還在看，都不要發。
+卡片要求你回覆時，做完必須回覆並叫起對方：用 `multara session reply --to <對方id> --text "..."`，或 `multara session reply --text "..."`。沒要求回覆時，要不要回由你決定。不發送就把結果留在卡片裡，不叫對方。只在卡片裡留一句、不叫對方，用 `multara session reply --comment --text "..."`。正在查、正在跑命令、還在看，都不要發。

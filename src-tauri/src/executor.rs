@@ -4366,6 +4366,7 @@ fn finish(
     let completed_at = Utc::now();
     let mut elapsed_ms = None;
     let mut parent_followups: Vec<crate::ops::task::ParentFollowup> = Vec::new();
+    let mut card_wake: Option<crate::ops::session::CardWake> = None;
     let mut plan_item = None;
     if let Ok(db) = state.lock_db() {
         elapsed_ms = db
@@ -4543,6 +4544,14 @@ fn finish(
             status,
             &completed_at.to_rfc3339(),
         );
+        if status == "completed" {
+            let now = completed_at.to_rfc3339();
+            if let Ok(Some(wake)) =
+                crate::ops::session::wake_required_reply(&db, &run.id, output, &now)
+            {
+                card_wake = Some(wake);
+            }
+        }
         if status == "completed" || status == "failed" {
             let now = completed_at.to_rfc3339();
             if let Ok(Some(followup)) =
@@ -4589,6 +4598,12 @@ fn finish(
                 &followup.parent_agent_id,
                 "queued",
             );
+        }
+    }
+    if let Some(wake) = &card_wake {
+        let _ = app.emit("session-messages-changed", &wake.session_id);
+        if wake.enqueued {
+            notify_run(app, &wake.run_id, &wake.session_id, &wake.agent_id, "queued");
         }
     }
     crate::channel::outbound::on_run_finished(app, &run.session_id);
@@ -4809,30 +4824,39 @@ fn save_terminal_message(
         return;
     }
     let quick_actions_json = "[]".to_string();
-    let parents: Option<(String, Option<String>)> = db
+    let parents: Option<String> = db
         .query_row(
-            "SELECT parent.agent_id, grand.agent_id
+            "SELECT parent.agent_id
              FROM agent_runs child
              JOIN agent_runs parent ON parent.id = child.parent_run_id
-             LEFT JOIN agent_runs grand ON grand.id = parent.parent_run_id
              WHERE child.id = ?1",
             [&run.id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| row.get(0),
         )
         .ok();
-    // 负责人接队员的中途进展：话回到这张卡片。空正文表示他决定不回复。
-    let card_reply = parents
-        .as_ref()
-        .and_then(|(_, grand)| grand.as_ref())
-        .is_some_and(|grand| grand == &run.agent_id);
-    let (content, message_kind) = if card_reply && status == "completed" {
-        match classify_card_reply(&final_text) {
-            CardReply::Silent => {
-                let _ = db.execute("DELETE FROM messages WHERE id=?1", [&message_id]);
-                return;
+    // 卡片里的收口：只有真正回复并叫起对方时才写成 message，界面才画 @。
+    let required_reply = status == "completed"
+        && crate::ops::session::card_close_is_required_reply(db, &run.id, final_text);
+    let (content, message_kind) = if parents.is_some() {
+        if required_reply {
+            (final_text.to_string(), "message")
+        } else if status == "completed" {
+            match classify_card_reply(&final_text) {
+                CardReply::Silent => {
+                    let _ = db.execute("DELETE FROM messages WHERE id=?1", [&message_id]);
+                    return;
+                }
+                CardReply::Note(text) => (text, "card_note"),
+                CardReply::Reply(text) => (text, "card_note"),
             }
-            CardReply::Note(text) => (text, "card_note"),
-            CardReply::Reply(text) => (text, "message"),
+        } else {
+            let content = match status {
+                "stopped" if !final_text.is_empty() => final_text.to_string(),
+                "stopped" => prior.clone().unwrap_or_else(|| "运行已停止。".to_string()),
+                _ if !final_text.is_empty() => final_text.to_string(),
+                _ => tr!("这次运行没有成功完成。"),
+            };
+            (content, "card_note")
         }
     } else {
         let message_kind = if status == "completed" && final_text.is_empty() {
@@ -4850,7 +4874,7 @@ fn save_terminal_message(
         };
         (content, message_kind)
     };
-    let parent_agent_id = parents.as_ref().map(|(agent, _)| agent.clone());
+    let parent_agent_id = parents.clone();
     let (audience_type, audience_id) = if parent_agent_id.is_some() {
         ("agent", parent_agent_id)
     } else {
@@ -5032,7 +5056,7 @@ pub(crate) fn assignment_text_is_declination(text: &str) -> bool {
     is_declination(text)
 }
 
-/// 负责人接中途进展时的正文：空着或「不回复」套话都不展示；「评论：」留在卡片里但不 @；其余才会 @ 回去。
+/// 卡片收口正文：空着或「不回复」套话都不展示；「评论：」留在卡片里；其余在没有叫起对方时也留在卡片里。
 fn classify_card_reply(text: &str) -> CardReply {
     let trimmed = text.trim();
     if trimmed.is_empty() || is_declination(trimmed) {
@@ -8447,5 +8471,80 @@ mod tests {
             )
             .unwrap();
         assert!(extra.contains("后端分支"));
+    }
+
+    #[test]
+    fn child_close_without_a_reply_stays_on_the_card() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        crate::database::migrate(&db).unwrap();
+        db.execute_batch(
+            "INSERT INTO agents
+               (id, name, avatar, description, instructions, runtime_id, model, max_concurrent_tasks)
+             VALUES
+               ('lead', 'Lead', '', '', '', 'cursor', 'auto', 1),
+               ('member', 'Member', '', '', '', 'cursor', 'auto', 1);
+             INSERT INTO chat_sessions
+               (id, title, target_type, target_id, created_at, updated_at)
+             VALUES ('s', 'c', 'agent', 'lead', 't', 't');
+             INSERT INTO agent_runs
+               (id, session_id, agent_id, runtime_id, assignment, status, created_at, mode)
+             VALUES
+               ('parent', 's', 'lead', 'cursor', 'ask', 'completed', 't', 'auto'),
+               ('child', 's', 'member', 'cursor', 'do', 'running', 't', 'agent');
+             UPDATE agent_runs SET parent_run_id='parent' WHERE id='child';",
+        )
+        .unwrap();
+        let run = super::QueuedRun {
+            id: "child".into(),
+            session_id: "s".into(),
+            turn_id: None,
+            agent_id: "member".into(),
+            runtime_id: "cursor".into(),
+            assignment: String::new(),
+            instructions: String::new(),
+            model: String::new(),
+            user_message_id: None,
+            agent_name: "Member".into(),
+            system_key: None,
+            mode: crate::models::RunMode::Agent,
+        };
+        super::save_terminal_message(
+            &db,
+            &run,
+            "completed",
+            "SIT 库状态满足接口准入",
+            None,
+            None,
+            "t2",
+        );
+        let (kind, audience): (String, String) = db
+            .query_row(
+                "SELECT message_kind, audience_id FROM messages WHERE id='run:child'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(kind, "card_note");
+        assert_eq!(audience, "lead");
+
+        db.execute("UPDATE agent_runs SET need_reply=1 WHERE id='child'", [])
+            .unwrap();
+        super::save_terminal_message(
+            &db,
+            &run,
+            "completed",
+            "SIT 库状态满足接口准入",
+            None,
+            None,
+            "t3",
+        );
+        let kind: String = db
+            .query_row(
+                "SELECT message_kind FROM messages WHERE id='run:child'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(kind, "message");
     }
 }

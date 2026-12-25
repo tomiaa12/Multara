@@ -706,5 +706,47 @@
     "zh-TW": "同一個專案合到多個分支時，上面每個衝突都是一個臨時工作區，源碼管理會同時列出。全部提交並推送後再執行 `multara workspace merge-leave`。倉庫沒有遠端時，提交乾淨即可。",
     "ja": "同じプロジェクトを複数ブランチへマージするとき、上の衝突はそれぞれ一時ワークスペースで、ソース管理が同時に一覧します。すべてコミットして push してから `multara workspace merge-leave` を実行してください。リモートがないリポジトリは、コミットがきれいになれば十分です。",
     "ko": "같은 프로젝트를 여러 브랜치로 병합하면 위의 충돌마다 임시 작업 영역이 생기고, 소스 제어가 함께 보여 줍니다. 모두 커밋하고 푸시한 뒤 `multara workspace merge-leave`를 실행하세요. 원격이 없는 저장소는 커밋만 깨끗하면 됩니다."
+  },
+  "--need-reply 只能和 --to 一起用": {
+    "en": "--need-reply can only be used together with --to",
+    "zh-TW": "--need-reply 只能和 --to 一起用",
+    "ja": "--need-reply は --to と一緒にだけ使えます",
+    "ko": "--need-reply 는 --to 와 함께만 쓸 수 있습니다"
+  },
+  "你在这张卡片里接手这件事。按下面的要求做。": {
+    "en": "You are taking this on inside the card. Do what is asked below.",
+    "zh-TW": "你在這張卡片裡接手這件事。按下面的要求做。",
+    "ja": "このカードの中でこの仕事を引き受けます。下の依頼どおりに行ってください。",
+    "ko": "이 카드 안에서 이 일을 맡습니다. 아래 요청대로 하세요."
+  },
+  "对方要求你回复。做完必须回复并叫起对方：用 `multara session reply --to <对方id> --text \"…\"`，或 `multara session reply --text \"…\"`。只把结果写在收口正文里、没有发送时，系统会把这段正文当作回复并叫起对方。`--comment` 不算回复。": {
+    "en": "The other party asked you to reply. When you finish you must answer and wake them: run `multara session reply --to <their id> --text \"…\"`, or `multara session reply --text \"…\"`. If you only put the result in the closing text and do not send, the system treats that text as the reply and wakes them. `--comment` is not a reply.",
+    "zh-TW": "對方要求你回覆。做完必須回覆並叫起對方：用 `multara session reply --to <對方id> --text \"…\"`，或 `multara session reply --text \"…\"`。只把結果寫在收口正文裡、沒有發送時，系統會把這段正文當作回覆並叫起對方。`--comment` 不算回覆。",
+    "ja": "相手は返信を求めています。終わったら必ず返して相手を起こしてください。`multara session reply --to <相手id> --text \"…\"`、または `multara session reply --text \"…\"` を使います。結果を締めの本文に書いただけで送らなかった場合、システムはその本文を返信として扱い、相手を起こします。`--comment` は返信ではありません。",
+    "ko": "상대가 답장을 요구했습니다. 끝나면 반드시 답하고 상대를 깨우세요. `multara session reply --to <상대 id> --text \"…\"` 또는 `multara session reply --text \"…\"`를 쓰세요. 결과를 마무리 본문에만 쓰고 보내지 않으면, 시스템이 그 본문을 답장으로 보고 상대를 깨웁니다. `--comment` 는 답장이 아닙니다."
+  },
+  "要不要回复对方由你决定。要回复并叫起对方，用 `multara session reply --to <对方id> --text \"…\"`，或 `multara session reply --text \"…\"`。不回复就把结果留在卡片里，不要发送。": {
+    "en": "You decide whether to reply. To answer and wake the other party, run `multara session reply --to <their id> --text \"…\"`, or `multara session reply --text \"…\"`. If you do not reply, leave the result on the card and do not send.",
+    "zh-TW": "要不要回覆對方由你決定。要回覆並叫起對方，用 `multara session reply --to <對方id> --text \"…\"`，或 `multara session reply --text \"…\"`。不回覆就把結果留在卡片裡，不要發送。",
+    "ja": "返すかどうかは自分で決めます。返して相手を起こすなら `multara session reply --to <相手id> --text \"…\"`、または `multara session reply --text \"…\"` を使います。返さないなら結果はカードに残し、送らないでください。",
+    "ko": "답할지는 당신이 정합니다. 답하고 상대를 깨우려면 `multara session reply --to <상대 id> --text \"…\"` 또는 `multara session reply --text \"…\"`를 쓰세요. 답하지 않으면 결과를 카드에 남기고 보내지 마세요."
+  },
+  "这张卡片是你和对方的一段对话。要对方继续，用 `multara session reply --to <对方id> --text \"…\"`，或 `multara session reply --text \"…\"`。要对方必须回复，加上 `--need-reply`。不发送就不会叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、还在看，都不要发。": {
+    "en": "This card is a conversation between you and the other party. To have them continue, run `multara session reply --to <their id> --text \"…\"`, or `multara session reply --text \"…\"`. Add `--need-reply` when they must answer. Without a send they are not woken. To leave one note without waking them, use `multara session reply --comment --text \"…\"`. Do not send while you are still looking, running a command, or reading.",
+    "zh-TW": "這張卡片是你和對方的一段對話。要對方繼續，用 `multara session reply --to <對方id> --text \"…\"`，或 `multara session reply --text \"…\"`。要對方必須回覆，加上 `--need-reply`。不發送就不會叫起對方。只在卡片裡留一句、不叫對方，用 `multara session reply --comment --text \"…\"`。正在查、正在跑命令、還在看，都不要發。",
+    "ja": "このカードは相手との会話です。続けてほしいときは `multara session reply --to <相手id> --text \"…\"`、または `multara session reply --text \"…\"` を使います。必ず返してほしいときは `--need-reply` を付けます。送らなければ相手は起きません。起こさずに一言残すだけなら `multara session reply --comment --text \"…\"` を使います。調べている途中、コマンド実行中、読んでいる最中は送らないでください。",
+    "ko": "이 카드는 상대와의 대화입니다. 상대가 계속해야 하면 `multara session reply --to <상대 id> --text \"…\"` 또는 `multara session reply --text \"…\"`를 쓰세요. 반드시 답해야 하면 `--need-reply`를 붙이세요. 보내지 않으면 상대는 깨지 않습니다. 깨우지 않고 한 줄만 남기려면 `multara session reply --comment --text \"…\"`를 쓰세요. 조회 중, 명령 실행 중, 읽는 중에는 보내지 마세요."
+  },
+  "这是同一张卡片里的下一条消息。对方发给你：\n\n{instruction}\n\n要对方继续，用 `multara session reply --to <对方id> --text \"…\"`。要对方必须回复，加上 `--need-reply`。不发送就不会再叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。要给用户的话，调用 `multara session reply --outside --text \"...\"`。": {
+    "en": "This is the next message on the same card. They sent you:\n\n{instruction}\n\nTo have them continue, run `multara session reply --to <their id> --text \"…\"`. Add `--need-reply` when they must answer. Without that send they are not woken. To leave one note without waking them, use `multara session reply --comment --text \"…\"`. For the user, run `multara session reply --outside --text \"...\"`.",
+    "zh-TW": "這是同一張卡片裡的下一條訊息。對方發給你：\n\n{instruction}\n\n要對方繼續，用 `multara session reply --to <對方id> --text \"…\"`。要對方必須回覆，加上 `--need-reply`。不發送就不會再叫起對方。只在卡片裡留一句、不叫對方，用 `multara session reply --comment --text \"…\"`。要給使用者的話，呼叫 `multara session reply --outside --text \"...\"`。",
+    "ja": "これは同じカードの次のメッセージです。相手からの依頼：\n\n{instruction}\n\n相手に続けてほしいときは `multara session reply --to <相手id> --text \"…\"` を使います。必ず返してほしいときは `--need-reply` を付けます。送らなければ相手は起きません。起こさずに一言残すだけなら `multara session reply --comment --text \"…\"` を使います。ユーザーへの言葉は `multara session reply --outside --text \"...\"` を呼びます。",
+    "ko": "같은 카드의 다음 메시지입니다. 상대가 보낸 내용:\n\n{instruction}\n\n상대가 계속해야 하면 `multara session reply --to <상대 id> --text \"…\"`를 쓰세요. 반드시 답해야 하면 `--need-reply`를 붙이세요. 보내지 않으면 상대는 깨지 않습니다. 깨우지 않고 한 줄만 남기려면 `multara session reply --comment --text \"…\"`를 쓰세요. 사용자에게 할 말은 `multara session reply --outside --text \"...\"`를 호출하세요."
+  },
+  "这是同一张卡片里的下一条消息。对方回复了你：\n\n{text}\n\n要对方继续，用 `multara session reply --to <对方id> --text \"…\"`。要对方必须回复，加上 `--need-reply`。不发送就不会再叫起对方。只在卡片里留一句、不叫对方，用 `multara session reply --comment --text \"…\"`。要给用户的话，调用 `multara session reply --outside --text \"...\"`。": {
+    "en": "This is the next message on the same card. They replied to you:\n\n{text}\n\nTo have them continue, run `multara session reply --to <their id> --text \"…\"`. Add `--need-reply` when they must answer. Without that send they are not woken. To leave one note without waking them, use `multara session reply --comment --text \"…\"`. For the user, run `multara session reply --outside --text \"...\"`.",
+    "zh-TW": "這是同一張卡片裡的下一條訊息。對方回覆了你：\n\n{text}\n\n要對方繼續，用 `multara session reply --to <對方id> --text \"…\"`。要對方必須回覆，加上 `--need-reply`。不發送就不會再叫起對方。只在卡片裡留一句、不叫對方，用 `multara session reply --comment --text \"…\"`。要給使用者的話，呼叫 `multara session reply --outside --text \"...\"`。",
+    "ja": "これは同じカードの次のメッセージです。相手からの返信：\n\n{text}\n\n相手に続けてほしいときは `multara session reply --to <相手id> --text \"…\"` を使います。必ず返してほしいときは `--need-reply` を付けます。送らなければ相手は起きません。起こさずに一言残すだけなら `multara session reply --comment --text \"…\"` を使います。ユーザーへの言葉は `multara session reply --outside --text \"...\"` を呼びます。",
+    "ko": "같은 카드의 다음 메시지입니다. 상대가 답한 내용:\n\n{text}\n\n상대가 계속해야 하면 `multara session reply --to <상대 id> --text \"…\"`를 쓰세요. 반드시 답해야 하면 `--need-reply`를 붙이세요. 보내지 않으면 상대는 깨지 않습니다. 깨우지 않고 한 줄만 남기려면 `multara session reply --comment --text \"…\"`를 쓰세요. 사용자에게 할 말은 `multara session reply --outside --text \"...\"`를 호출하세요."
   }
 }
