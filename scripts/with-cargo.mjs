@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -66,17 +66,24 @@ for (const name of Object.keys(env)) {
 }
 env[key] = pathValue;
 
-const child = spawn("tauri", process.argv.slice(2), {
-  stdio: "inherit",
-  shell: true,
-  env,
-  windowsHide: false,
-});
+const tauriJs = join(projectRoot, "node_modules", "@tauri-apps", "cli", "tauri.js");
+const child = existsSync(tauriJs)
+  ? spawn(process.execPath, [tauriJs, ...process.argv.slice(2)], {
+      stdio: "inherit",
+      env,
+      windowsHide: false,
+    })
+  : spawn("tauri", process.argv.slice(2), {
+      stdio: "inherit",
+      shell: true,
+      env,
+      windowsHide: false,
+    });
 
-function stopChild() {
-  if (child.exitCode != null || child.signalCode) return;
-  if (process.platform === "win32" && child.pid) {
-    spawn("taskkill", ["/PID", String(child.pid), "/T"], {
+function killTree() {
+  if (!child.pid) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
       stdio: "ignore",
       windowsHide: true,
     });
@@ -85,9 +92,23 @@ function stopChild() {
   child.kill("SIGTERM");
 }
 
+let stopping = false;
+function stopChild() {
+  if (stopping) {
+    killTree();
+    process.exit(0);
+  }
+  stopping = true;
+  killTree();
+}
+
 process.on("SIGINT", stopChild);
 process.on("SIGTERM", stopChild);
+if (process.platform === "win32") {
+  process.on("SIGBREAK", stopChild);
+}
 
 child.on("exit", (code, signal) => {
+  if (process.platform === "win32") killTree();
   process.exit(signal ? 0 : code ?? 0);
 });
