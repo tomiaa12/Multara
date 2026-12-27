@@ -5,6 +5,7 @@ pub mod chat;
 pub mod inbox;
 pub mod message_queue;
 pub mod project;
+pub mod delegation;
 pub mod run;
 pub mod session;
 pub mod skill;

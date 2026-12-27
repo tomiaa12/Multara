@@ -190,16 +190,15 @@ pub fn create(db: &mut Connection, input: CreateTaskInput<'_>) -> Result<Created
         };
         super::run::enqueue(
             &transaction,
-            super::run::Enqueue {
-                session_id: &session_id,
-                turn_id: None,
-                agent_id: input.agent_id,
-                parent_run_id: None,
+            super::run::Enqueue::user(
+                &session_id,
+                None,
+                input.agent_id,
                 assignment,
-                status: "queued",
-                now: &now,
-                mode: input.requested_mode,
-            },
+                "queued",
+                &now,
+                input.requested_mode,
+            ),
         )?;
     }
     // 派活卡片：父任务写回父会话，普通会话写回来源会话；两处都显示为「负责人 @ 被派 agent + 子任务链接」。
@@ -808,16 +807,15 @@ fn resume_followup(
 
     match super::run::enqueue(
         db,
-        super::run::Enqueue {
-            session_id: target_session,
-            turn_id: None,
-            agent_id: target_agent,
-            parent_run_id: None,
-            assignment: &assignment,
-            status: "queued",
+        super::run::Enqueue::user(
+            target_session,
+            None,
+            target_agent,
+            &assignment,
+            "queued",
             now,
-            mode: RunMode::Auto,
-        },
+            RunMode::Auto,
+        ),
     ) {
         Ok(run_id) => Ok(Some(run_id)),
         Err(error) => {
@@ -1127,16 +1125,15 @@ pub fn start_if_idle(db: &Connection, task_id: &str) -> Result<bool, String> {
     let now = Utc::now().to_rfc3339();
     super::run::enqueue(
         db,
-        super::run::Enqueue {
-            session_id: &session_id,
-            turn_id: None,
-            agent_id: &agent_id,
-            parent_run_id: None,
+        super::run::Enqueue::user(
+            &session_id,
+            None,
+            &agent_id,
             assignment,
-            status: "queued",
-            now: &now,
-            mode: default_mode.parse().unwrap_or(RunMode::Auto),
-        },
+            "queued",
+            &now,
+            default_mode.parse().unwrap_or(RunMode::Auto),
+        ),
     )?;
     Ok(true)
 }
@@ -2263,7 +2260,7 @@ mod tests {
             .unwrap();
         assert!(
             parent_run.is_none(),
-            "task run must stay a root run so assign_to can open a card"
+            "task run must stay a root run so the assignee can delegate"
         );
     }
 }

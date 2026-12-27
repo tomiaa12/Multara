@@ -2500,6 +2500,7 @@ export async function sendMessage(
   requestedMode?: RunMode,
   source?: MessageSourceInput,
   feishuRecipients?: FeishuRecipientInput[],
+  mentions?: { kind: string; id: string; intent: string }[],
 ): Promise<ChatMessage[]> {
   if (!hasBackend()) {
     const createdAt = new Date().toISOString();
@@ -2534,7 +2535,34 @@ export async function sendMessage(
     requestedMode,
     source: source ?? null,
     feishuRecipients: feishuRecipients ?? [],
+    mentions: mentions ?? [],
   });
+}
+
+export type SessionDelegation = {
+  id: string;
+  sessionId: string;
+  kind: string;
+  fromAgentId: string;
+  toAgentId: string | null;
+  brief: string;
+  status: string;
+  result: string | null;
+  afterId: string | null;
+  createdAt: string;
+  participants?: string[];
+  nextAgentId?: string | null;
+  transcript?: string | null;
+};
+
+export async function listSessionDelegations(sessionId: string): Promise<SessionDelegation[]> {
+  if (!hasBackend()) return [];
+  return invoke<SessionDelegation[]>("list_session_delegations", { sessionId });
+}
+
+export async function cancelDelegation(delegationId: string): Promise<void> {
+  if (!hasBackend()) return;
+  await invoke("cancel_delegation", { delegationId });
 }
 
 export async function listMessageQueue(): Promise<PersistedQueuedMessage[]> {

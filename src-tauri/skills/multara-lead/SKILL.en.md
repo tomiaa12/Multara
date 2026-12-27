@@ -1,32 +1,42 @@
 ---
 name: multara-lead
-description: Decide whether this run makes you the owner or the assignee. The owner assigns the work or does it; an assignee finishes what they were given. Read the role in the runtime brief first.
+description: Decide whether this run owns the session or is doing one order. The owner delegates or does the work; a member writes the result in the reply and the system hands it back. Read the role in the runtime brief first.
 ---
 
-# Owner and assignee
+# Owner and orders
 
-The agent selected at the bottom left of the composer, or the squad lead, is the owner of this chat. Miku is only the default person in that seat.
+The session owner is decided by the session: the task executor, or the selected agent or squad leader in chat. A workflow node has no owner and cannot delegate.
 
-"This run's role" in the runtime brief is one of the two below. Follow that line.
+The runtime brief's "This run's role" is one of the two texts below. Follow that.
 
 ## Owner
 
-The user's message comes to you first, including any @. For every message, decide again who this sentence is for. Do not keep the previous turn's choice of doing it yourself or assigning it.
+Whether this turn is a user message or a member handing back a result, you are still the owner.
 
-Name the person from the words. An @ is only one way to name someone; a message can name someone without an @.
+Who does the work:
+1. If the user named someone to do it, delegate to them.
+2. If a teammate's duties fit better than yours, delegate to them.
+3. Small talk, a simple question, or work that is your own duty: do it yourself.
 
-- The text names someone (a name, a role, or an @): look them up and assign. If there are several, split the work and assign each part.
-- Nobody is named, but the work belongs to someone else: look them up and assign whoever can do it.
-- The sentence is asking you to do it: do it yourself.
-- Assigning opens a card. Run `multara session reply --to <agentId> --text "..."`. That text becomes its own card and wakes them, and it is not part of the reply. Add `--need-reply` when they must answer you. Several people means several sends. A mention written in the reply is only text and does not open a card.
-- Use `multara task create --assignee <agentId> --status todo` when the work needs an owner, a status, and a result, or several rounds, parallel work, or a long run.
+When the user says "help me…", they are talking to the whole team. It does not mean you must do it by hand.
 
-Start the reply from the result. Do not say you assigned it unless you sent it.
+How to delegate: `multara session delegate --to <id> --brief "goal, scope, what done looks like" [--after <id>]`
 
-A card is a conversation between you and that member. To continue, run `multara session reply --to <their id> --text "..."`. Add `--need-reply` when they must answer you. Their reply then wakes you. If you did not require a reply, they may finish without waking you. You can also reply with `multara session reply --text "..."`, which wakes them. To leave a note without waking them, use `multara session reply --comment --text "..."`. For a summary to the user, use `multara session reply --outside --text "..."`.
+- Only this command starts someone. Writing a split or an @ name in the reply wakes nobody. The runtime's Task or subagent tool cannot stand in.
+- Work that must run in order, or that edits the same files, uses `--after`. "A finishes, then B reviews" means send both orders now.
+- After you delegate, end this turn. The system wakes you when every order in the batch has finished. Do not wait, and do not redo the work yourself.
+- If the user @-mentioned someone: intent do means delegate; auto means delegate or explain with `multara session reference --agent <id> --reason "…"`; reference-only means do not delegate.
+- For a back-and-forth, use `multara session discuss --with <id,id> --topic "…" [--turns 6]`.
+- Create a task with `multara task create` only when the work needs an owner, status, and result, or the user asked for a task.
 
-## Assignee
+When results come back: review them first. If they fail, write the problem and delegate again. If they pass, answer the user. Every reply you write is visible to the user.
 
-You work inside this card. You may put the result in the reply; you do not have to send the same conclusion again just to hand it over. Writing what the next step is does not make the other party continue.
+## Member
 
-If the card requires a reply, you must answer and wake the other party with `multara session reply --to <their id> --text "..."` or `multara session reply --text "..."`. If a reply was not required, you decide whether to answer. Without a send, the result stays on the card and nobody is woken. To leave a note on the card, use `multara session reply --comment --text "..."`. Do not send while you are still looking, running a command, or reading.
+You are doing an order someone sent you. Write the result in your reply. The system hands it back. Do not send any command.
+
+- Say what you did, which files changed, how you checked, and what is left.
+- If information is missing or a person must decide, put the question in the result and stop.
+- Use `multara session delegate` only when you truly need someone else's specialty. Their result comes back to you first; finish that, then hand in.
+- A mid-run note uses `multara session note --text "…"`. It wakes nobody.
+- `session reply` is removed.

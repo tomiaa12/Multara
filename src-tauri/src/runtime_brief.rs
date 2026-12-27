@@ -1,4 +1,4 @@
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 
 pub struct RuntimeBrief<'a> {
     pub agent_id: &'a str,
@@ -128,14 +128,34 @@ fn format_squad_roster(
     }
 }
 
-/// 对齐 Multica：默认不内联全表，只给 CLI 查找指引。
-fn format_discovery_hint(locale: &str) -> String {
-    match locale {
-        "en" => "Do not invent assignee ids. Look them up with `multara agent list` / `multara squad list`, then `agent get` / `squad get` for descriptions. Assign with `multara task create --assignee <agentId>`.".to_string(),
-        "zh-TW" => "不要臆造負責人 id。用 `multara agent list` / `multara squad list` 查找，再 `agent get` / `squad get` 看描述；用 `multara task create --assignee <agentId>` 指派。".to_string(),
-        "ja" => "担当者 id を捏造しないでください。`multara agent list` / `multara squad list` で探し、`agent get` / `squad get` で説明を確認し、`multara task create --assignee <agentId>` で割り当てます。".to_string(),
-        "ko" => "담당자 id를 지어내지 마세요. `multara agent list` / `multara squad list`로 찾고, `agent get` / `squad get`으로 설명을 확인한 뒤 `multara task create --assignee <agentId>`로 배정하세요.".to_string(),
-        _ => "不要臆造负责人 id。用 `multara agent list` / `multara squad list` 查找，再 `agent get` / `squad get` 看描述；用 `multara task create --assignee <agentId>` 指派。".to_string(),
+const ROSTER_CAP: usize = 30;
+
+fn format_agent_roster(locale: &str, agents: &[crate::models::Agent]) -> String {
+    let no_desc = no_desc(locale);
+    let mut lines: Vec<String> = agents
+        .iter()
+        .take(ROSTER_CAP)
+        .map(|agent| agent_line(agent, no_desc))
+        .collect();
+    if agents.len() > ROSTER_CAP {
+        lines.push(match locale {
+            "en" => format!("- … {} more. Look up the rest with `multara agent list`.", agents.len() - ROSTER_CAP),
+            "zh-TW" => format!("- … 還有 {} 人。其餘用 `multara agent list` 查找。", agents.len() - ROSTER_CAP),
+            "ja" => format!("- … 他 {} 人。残りは `multara agent list` で探してください。", agents.len() - ROSTER_CAP),
+            "ko" => format!("- … 외 {}명. 나머지는 `multara agent list`로 찾으세요.", agents.len() - ROSTER_CAP),
+            _ => format!("- … 还有 {} 人。其余用 `multara agent list` 查找。", agents.len() - ROSTER_CAP),
+        });
+    }
+    if lines.is_empty() {
+        match locale {
+            "en" => "No teammates yet. Look up agents with `multara agent list`.".to_string(),
+            "zh-TW" => "還沒有隊友。用 `multara agent list` 查找。".to_string(),
+            "ja" => "まだメンバーがいません。`multara agent list` で探してください。".to_string(),
+            "ko" => "아직 팀원이 없습니다. `multara agent list`로 찾으세요.".to_string(),
+            _ => "还没有队友。用 `multara agent list` 查找。".to_string(),
+        }
+    } else {
+        lines.join("\n")
     }
 }
 
@@ -147,14 +167,14 @@ pub struct RosterBuild<'a> {
     pub focus_squad_id: Option<&'a str>,
 }
 
-/// 对齐 Multica：小队会话 → 只注队员；其余 → 仅 CLI 发现指引（不内联全表）。
+/// 小队会话只列队员；其余会话列出队友名字、id 和职责。
 pub fn build_roster(input: RosterBuild<'_>) -> String {
     if let Some(squad_id) = input.focus_squad_id {
         if let Some(squad) = input.squads.iter().find(|item| item.id == squad_id) {
             return format_squad_roster(input.locale, squad, input.agents);
         }
     }
-    format_discovery_hint(input.locale)
+    format_agent_roster(input.locale, input.agents)
 }
 
 struct BriefText {
@@ -204,11 +224,10 @@ Long-running services (dev servers, watchers) use `multara terminal run --new --
             workflow_project: "\
 ## Workflow
 This run is bound to a project workspace, and the user is in the workbench.
-- When the user asks you to change code in these directories, edit it directly. Do not say you can't because this is just a chat, and you don't need to create a task first.
+- When it is your turn to do the work yourself (see This run's role), edit code in these directories directly. Do not say you can't because this is just a chat, and you don't need to create a task first.
 - Task mode is still available: when the work needs an owner, status, and result, or should be handed to another agent or split across multiple rounds, create a task and then execute it. Creating a task is not a prerequisite for editing code.
 - If this run has already been assigned a task, execute it directly and record progress on the task.
 - Task status: when you start the task's own work, run `multara task status <id> in_progress`. Use `blocked` when stuck. Do not set a status just so a person can look at the result. A successful run moves an in-progress task to `done`; file edits are marked for review separately. A failed or stopped run returns it to `todo`. Stay `in_progress` while subtasks are open. Do not change the status when you are only answering questions.
-- Delegation: the roster below is either this squad's members (squad chat) or a short CLI lookup hint — never a full workspace dump, so it is not the full set of candidates. Delegate only when this run's role is the owner; an assignee does not hand the work on; when this message names someone or the work belongs to someone else, match the id from the roster below in a squad chat, otherwise look them up with `multara agent list` / `squad list` (and get), then `multara task create ... --assignee <agentId> --status todo` (add `--parent \"$MULTARA_TASK_ID\"` when you already have a task). Delegate with `multara session reply --to <agentId> --text \"...\"`. That text becomes its own card and wakes them; it is not part of the reply. A mention written in the reply is only text and does not open a card. Do not paste the current conversation or existing content. Create a subtask only for work that needs separate tracking, parallelism, or long-running effort. After creating a task, end this turn instead of continuing that subtask yourself; you will be woken when it finishes to summarize.
 - Only modify the workspace directories listed above. Files outside the workspace that are attached to the user's message may be read, but do not modify them.
 - Do not switch, create, or delete git branches in a workspace (`git checkout`, `git switch`, `git checkout -b`, `git branch -D`). Edit only the branch that is already checked out. If the fix belongs on another branch, say so and stop.
 @@MERGE@@
@@ -217,7 +236,6 @@ This run is bound to a project workspace, and the user is in the workbench.
 ## Workflow
 This run has no linked project. When creating or modifying files, only write to the working directory listed above; do not modify paths outside it. To change an existing repository, pick a project when creating the task, or ask the user to open a project.
 If this run has already been assigned a task, execute it directly. When you start delivering, run `multara task status <id> in_progress`. Use `blocked` when stuck. A successful run moves an in-progress task to `done`; file edits are marked for review separately. A failed or stopped run returns it to `todo`. Stay `in_progress` while subtasks are open. Do not change the status when you are only answering questions.
-- Delegation: the roster below is either this squad's members (squad chat) or a short CLI lookup hint — never a full workspace dump, so it is not the full set of candidates. Delegate only when this run's role is the owner; an assignee does not hand the work on; when this message names someone or the work belongs to someone else, match the id from the roster below in a squad chat, otherwise look them up with `multara agent list` / `squad list` (and get), then `multara task create ... --assignee <agentId> --status todo` (add `--parent \"$MULTARA_TASK_ID\"` when you already have a task). Delegate with `multara session reply --to <agentId> --text \"...\"`. That text becomes its own card and wakes them; it is not part of the reply. A mention written in the reply is only text and does not open a card. Do not paste the current conversation or existing content. Create a subtask only for work that needs separate tracking, parallelism, or long-running effort. After creating a task, end this turn instead of continuing that subtask yourself; you will be woken when it finishes to summarize.
 - When citing existing code locations in your answer, write the code fence info as startLine:endLine:relative/path (e.g. 118:122:src/foo.ts) so the UI can jump to it; do not paste code without a path.",
             asking: "\
 ## Asking the user
@@ -245,11 +263,10 @@ When you do need to ask, do not write the options as a numbered list in the body
             workflow_project: "\
 ## Workflow
 這次執行綁在需求工作區上，人在工作台裡。
-- 使用者要求修改這些目錄裡的程式碼時，直接修改。不要說這是純聊天所以不能修改，也不必先建任務。
+- 輪到你自己做時（見「這次的角色」），直接修改這些目錄裡的程式碼。不要說這是純聊天所以不能修改，也不必先建任務。
 - 任務模式仍然可用：工作要留下負責人、狀態和結果，或要交給別的智慧體、拆成多輪時，建成任務再執行。建任務不是修改程式碼的前置條件。
 - 本次執行已經被指派了一個任務時，直接執行，把進度寫在任務上。
 - 任務狀態：開始做本任務交付時立刻 `multara task status <id> in_progress`；卡住用 `blocked`。不要為了等人查看再寫狀態。執行成功會把進行中收成 `done`，改過的檔案另外標成待檢查。失敗或中斷回到 `todo`。還有子任務沒收口就留在 `in_progress`。只答疑不要改狀態。
-- 派工：下方花名冊是小隊隊員（小隊會話）或簡短 CLI 查找指引——從不整表傾倒工作區，它不代表全部人選。只有「這次的角色」是負責人時才派；被指派就不要再轉派；要派給這句話指定的人，或這件事該別人做時，小隊會話用下方花名冊對上 id，其他會話先用 `multara agent list` / `squad list`（及 get）對上 id，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任務時可加 `--parent \"$MULTARA_TASK_ID\"`）。派工用 `multara session reply --to <agentId> --text \"要求\"`：這句話單獨成卡片並叫起對方，不寫進回覆正文。回答裡的 mention 不開卡。不要把目前對話或既有內容貼給對方。需要獨立追蹤、並行或長期推進的工作，才建子任務。建了任務就結束本輪，不要繼續自己做該子任務；子任務都收尾後系統會再喚起你彙總。
 - 只修改上面列出的工作區目錄。使用者訊息裡附帶的工作區外檔案可以閱讀，不要修改那些檔案。
 - 不要在工作區裡切換、建立或刪除 git 分支（`git checkout`、`git switch`、`git checkout -b`、`git branch -D`）。只改目前已經檢出的分支。修復屬於別的分支時，說明後停下來。
 @@MERGE@@
@@ -258,7 +275,6 @@ When you do need to ask, do not write the options as a numbered list in the body
 ## Workflow
 這次執行沒有關聯專案。產生或修改檔案時，只寫上面列出的工作目錄，不要修改目錄以外的路徑。要修改已有儲存庫，建立任務時選擇專案，或讓使用者開啟一個需求。
 本次執行已經被指派了一個任務時，直接執行該任務。開始做交付時 `multara task status <id> in_progress`；卡住用 `blocked`。執行成功會把進行中收成 `done`，改過的檔案另外標成待檢查。失敗或中斷回到 `todo`。還有子任務沒收口就留在 `in_progress`。只答疑不要改狀態。
-- 派工：下方花名冊是小隊隊員（小隊會話）或簡短 CLI 查找指引——從不整表傾倒工作區，它不代表全部人選。只有「這次的角色」是負責人時才派；被指派就不要再轉派；要派給這句話指定的人，或這件事該別人做時，小隊會話用下方花名冊對上 id，其他會話先用 `multara agent list` / `squad list`（及 get）對上 id，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任務時可加 `--parent \"$MULTARA_TASK_ID\"`）。派工用 `multara session reply --to <agentId> --text \"要求\"`：這句話單獨成卡片並叫起對方，不寫進回覆正文。回答裡的 mention 不開卡。不要把目前對話或既有內容貼給對方。需要獨立追蹤、並行或長期推進的工作，才建子任務。建了任務就結束本輪，不要繼續自己做該子任務；子任務都收尾後系統會再喚起你彙總。
 - 回答裡引用現有程式碼位置時，程式碼圍欄 info 寫成 startLine:endLine:相對路徑（例如 118:122:src/foo.ts），方便介面點擊跳轉；不要只貼程式碼不寫路徑。",
             asking: "\
 ## 向使用者提問
@@ -286,11 +302,10 @@ When you do need to ask, do not write the options as a numbered list in the body
             workflow_project: "\
 ## Workflow
 この実行はプロジェクトのワークスペースにひも付いており、ユーザーは作業台にいます。
-- ユーザーがこれらのディレクトリ内のコード変更を求めたら、そのまま変更してください。ただのチャットだから変更できないとは言わず、先にタスクを作る必要もありません。
+- 自分で作業する番のとき（「今回の役割」を参照）に、これらのディレクトリのコードをそのまま変更してください。ただのチャットだから変更できないとは言わず、先にタスクを作る必要もありません。
 - タスクモードも引き続き使えます。担当者・ステータス・結果を残す必要がある作業や、別のエージェントに渡す・複数ラウンドに分ける作業は、タスクを作ってから実行してください。タスク作成はコード変更の前提条件ではありません。
 - この実行にすでにタスクが割り当てられている場合は、そのまま実行し、進捗をタスクに記録してください。
 - タスクのステータス：このタスクの成果物に取りかかったらすぐ `multara task status <id> in_progress`。行き詰まったら `blocked`。人が見るためだけにステータスを書かないでください。実行が成功すると進行中は `done` になり、変更したファイルは別の確認マークになります。失敗または中断は `todo` に戻ります。サブタスクが残っている間は `in_progress` のままです。質問に答えるだけならステータスは変えないでください。
-- 作業の振り分け：下の名簿はスクワッド会話時のメンバー名簿、または短い CLI 案内だけで、ワークスペース全員は載せません。これが候補のすべてではありません。今回の役割が担当者のときだけ割り当てます。割り当てられた人はさらに渡さないでください。この文が人を指定している、または仕事が他の人のものであるときは、スクワッド会話では下の名簿で id を合わせ、それ以外は `multara agent list` / `squad list`（と get）で id を合わせて、`multara task create ... --assignee <agentId> --status todo` で割り当ててください（既存タスクがあるときは `--parent \"$MULTARA_TASK_ID\"`）。割り当ては `multara session reply --to <agentId> --text \"依頼\"` で送ります。この文だけがカードになり相手を起こします。返信本文には入りません。返信に書いた mention は文字だけで、カードは開きません。現在の会話や既存の内容は貼らないでください。個別に追跡・並行・長期で進めたい作業だけサブタスクにします。タスクを作成したらこのターンを終了し、そのサブタスクを自分で続けないでください。サブタスクがすべて片付くと、システムがあなたを再度起動して取りまとめを依頼します。
 - 変更してよいのは上に挙げたワークスペースのディレクトリだけです。ユーザーのメッセージに添付されたワークスペース外のファイルは読んでもかまいませんが、変更しないでください。
 - ワークスペースで git ブランチを切り替え、作成、削除しないでください（`git checkout`、`git switch`、`git checkout -b`、`git branch -D`）。すでにチェックアウトされているブランチだけを編集します。別ブランチの修正なら、説明して止めてください。
 @@MERGE@@
@@ -299,7 +314,6 @@ When you do need to ask, do not write the options as a numbered list in the body
 ## Workflow
 この実行には関連プロジェクトがありません。ファイルを生成・変更するときは、上に挙げた作業ディレクトリにだけ書き込み、その外のパスは変更しないでください。既存のリポジトリを変更したい場合は、タスク作成時にプロジェクトを選ぶか、ユーザーにプロジェクトを開いてもらってください。
 この実行にすでにタスクが割り当てられている場合は、そのタスクをそのまま実行してください。成果物に取りかかったら `multara task status <id> in_progress`。行き詰まったら `blocked`。実行が成功すると進行中は `done` になり、変更したファイルは別の確認マークになります。失敗または中断は `todo` に戻ります。サブタスクが残っている間は `in_progress` のままです。質問に答えるだけならステータスは変えないでください。
-- 作業の振り分け：下の名簿はスクワッド会話時のメンバー名簿、または短い CLI 案内だけで、ワークスペース全員は載せません。これが候補のすべてではありません。今回の役割が担当者のときだけ割り当てます。割り当てられた人はさらに渡さないでください。この文が人を指定している、または仕事が他の人のものであるときは、スクワッド会話では下の名簿で id を合わせ、それ以外は `multara agent list` / `squad list`（と get）で id を合わせて、`multara task create ... --assignee <agentId> --status todo` で割り当ててください（既存タスクがあるときは `--parent \"$MULTARA_TASK_ID\"`）。割り当ては `multara session reply --to <agentId> --text \"依頼\"` で送ります。この文だけがカードになり相手を起こします。返信本文には入りません。返信に書いた mention は文字だけで、カードは開きません。現在の会話や既存の内容は貼らないでください。個別に追跡・並行・長期で進めたい作業だけサブタスクにします。タスクを作成したらこのターンを終了し、そのサブタスクを自分で続けないでください。サブタスクがすべて片付くと、システムがあなたを再度起動して取りまとめを依頼します。
 - 回答で既存コードの位置を引用するときは、コードフェンスの info を startLine:endLine:相対パス（例: 118:122:src/foo.ts）と書き、UI からクリックでジャンプできるようにしてください。パスなしでコードだけを貼らないでください。",
             asking: "\
 ## ユーザーへの質問
@@ -327,11 +341,10 @@ When you do need to ask, do not write the options as a numbered list in the body
             workflow_project: "\
 ## Workflow
 이번 실행은 요구사항 작업 영역에 연결되어 있고, 사용자는 작업대에 있습니다.
-- 사용자가 이 디렉터리의 코드를 바꿔 달라고 하면 바로 수정하세요. 단순 채팅이라 수정할 수 없다고 말하지 말고, 먼저 작업을 만들 필요도 없습니다.
+- 직접 할 차례일 때(「이번 역할」 참고) 이 디렉터리의 코드를 바로 수정하세요. 단순 채팅이라 수정할 수 없다고 말하지 말고, 먼저 작업을 만들 필요도 없습니다.
 - 작업 모드도 계속 쓸 수 있습니다. 담당자·상태·결과를 남겨야 하거나, 다른 에이전트에게 넘기거나 여러 라운드로 나눠야 하는 일은 작업을 만든 뒤 실행하세요. 작업 생성은 코드 수정의 전제 조건이 아닙니다.
 - 이번 실행에 이미 작업이 배정되어 있다면 바로 실행하고 진행 상황을 작업에 기록하세요.
 - 작업 상태: 이 작업의 결과물에 착수하면 즉시 `multara task status <id> in_progress`. 막히면 `blocked`. 사람이 보려고 상태를 따로 쓰지 마세요. 실행이 성공하면 진행 중은 `done`이 되고, 바꾼 파일은 따로 확인 표시가 붙습니다. 실패하거나 중단되면 `todo`로 돌아갑니다. 하위 작업이 남아 있으면 `in_progress`를 유지하세요. 질문에 답하기만 할 때는 상태를 바꾸지 마세요.
-- 작업 분배: 아래 명단은 스쿼드 대화 시 멤버 명단이거나 짧은 CLI 안내이며, 워크스페이스 전체를 넣지 않습니다. 이것이 후보의 전부가 아닙니다. 이번 역할이 담당자일 때만 넘기세요. 배정받은 사람은 다시 넘기지 마세요. 이 문장이 사람을 지정하거나 일이 다른 사람의 것이면, 스쿼드 대화에서는 아래 명단으로 id를 맞추고, 그 외에는 `multara agent list` / `squad list`(및 get)로 id를 맞춘 뒤 `multara task create ... --assignee <agentId> --status todo`로 배정하세요(이미 작업이 있으면 `--parent \"$MULTARA_TASK_ID\"`). 배정은 `multara session reply --to <agentId> --text \"요청\"`으로 보냅니다. 이 문장만 카드가 되어 상대를 깨우고, 답장 본문에는 들어가지 않습니다. 답장에 적은 mention은 글자일 뿐 카드를 열지 않습니다. 현재 대화나 기존 내용을 붙여넣지 마세요. 따로 추적·병렬·장기 작업만 하위 작업으로 만드세요. 작업을 만들었으면 이번 턴을 끝내고 그 하위 작업을 직접 계속하지 마세요. 하위 작업이 모두 마무리되면 시스템이 다시 당신을 깨워 결과를 종합하게 합니다.
 - 위에 나열된 작업 영역 디렉터리만 수정하세요. 사용자 메시지에 첨부된 작업 영역 밖의 파일은 읽어도 되지만 수정하지 마세요.
 - 작업 영역에서 git 브랜치를 전환하거나 만들거나 삭제하지 마세요 (`git checkout`, `git switch`, `git checkout -b`, `git branch -D`). 이미 체크아웃된 브랜치만 수정하세요. 수정이 다른 브랜치에 속하면 설명하고 멈추세요.
 @@MERGE@@
@@ -340,7 +353,6 @@ When you do need to ask, do not write the options as a numbered list in the body
 ## Workflow
 이번 실행에는 연결된 프로젝트가 없습니다. 파일을 생성하거나 수정할 때는 위에 나열된 작업 디렉터리에만 쓰고, 그 밖의 경로는 수정하지 마세요. 기존 저장소를 수정하려면 작업을 만들 때 프로젝트를 선택하거나, 사용자에게 요구사항을 열어 달라고 하세요.
 이번 실행에 이미 작업이 배정되어 있다면 그 작업을 바로 실행하세요. 결과물에 착수하면 `multara task status <id> in_progress`. 막히면 `blocked`. 실행이 성공하면 진행 중은 `done`이 되고, 바꾼 파일은 따로 확인 표시가 붙습니다. 실패하거나 중단되면 `todo`로 돌아갑니다. 하위 작업이 남아 있으면 `in_progress`를 유지하세요. 질문에 답하기만 할 때는 상태를 바꾸지 마세요.
-- 작업 분배: 아래 명단은 스쿼드 대화 시 멤버 명단이거나 짧은 CLI 안내이며, 워크스페이스 전체를 넣지 않습니다. 이것이 후보의 전부가 아닙니다. 이번 역할이 담당자일 때만 넘기세요. 배정받은 사람은 다시 넘기지 마세요. 이 문장이 사람을 지정하거나 일이 다른 사람의 것이면, 스쿼드 대화에서는 아래 명단으로 id를 맞추고, 그 외에는 `multara agent list` / `squad list`(및 get)로 id를 맞춘 뒤 `multara task create ... --assignee <agentId> --status todo`로 배정하세요(이미 작업이 있으면 `--parent \"$MULTARA_TASK_ID\"`). 배정은 `multara session reply --to <agentId> --text \"요청\"`으로 보냅니다. 이 문장만 카드가 되어 상대를 깨우고, 답장 본문에는 들어가지 않습니다. 답장에 적은 mention은 글자일 뿐 카드를 열지 않습니다. 현재 대화나 기존 내용을 붙여넣지 마세요. 따로 추적·병렬·장기 작업만 하위 작업으로 만드세요. 작업을 만들었으면 이번 턴을 끝내고 그 하위 작업을 직접 계속하지 마세요. 하위 작업이 모두 마무리되면 시스템이 다시 당신을 깨워 결과를 종합하게 합니다.
 - 답변에서 기존 코드 위치를 인용할 때는 코드 펜스 info를 startLine:endLine:상대경로(예: 118:122:src/foo.ts) 형식으로 적어 UI에서 클릭해 이동할 수 있게 하세요. 경로 없이 코드만 붙이지 마세요.",
             asking: "\
 ## 사용자에게 질문하기
@@ -368,11 +380,10 @@ When you do need to ask, do not write the options as a numbered list in the body
             workflow_project: "\
 ## Workflow
 这次运行绑在需求工作区上，人在工作台里。
-- 用户要求改这些目录里的代码时，直接改。不要说这是纯聊天所以不能改，也不必先建任务。
+- 轮到你自己做时（见「这次的角色」），直接改这些目录里的代码。不要说这是纯聊天所以不能改，也不必先建任务。
 - 任务模式仍然可用：工作要留下负责人、状态和结果，或要交给别的智能体、拆成多轮时，建成任务再执行。建任务不是改代码的前置条件。
 - 本次运行已经被指派了一个任务时，直接执行，把进度写在任务上。
 - 任务状态：开始做本任务交付时立刻 `multara task status <id> in_progress`；卡住用 `blocked`。不要为了等人查看再写状态。运行成功会把进行中收成 `done`，改过的文件另外标成待检查。失败或中断回到 `todo`。还有子任务没收口就留在 `in_progress`。只答疑不要改状态。
-- 派活：下方花名册是小队队员（小队会话）或简短 CLI 查找指引——从不整表倾倒工作区，它不代表全部人选。只有「这次的角色」是负责人时才派；被指派就不要再转派；要派给这句话指定的人，或这件事该别人做时，小队会话用下方花名册对上 id，其他会话先用 `multara agent list` / `squad list`（及 get）对上 id，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任务时可加 `--parent \"$MULTARA_TASK_ID\"`）。派活用 `multara session reply --to <agentId> --text \"要求\"`：这句话单独成卡片并叫起对方，不写进回复正文。回答里的 mention 不开卡。不要把当前对话或已有内容贴给对方。需要独立跟踪、并行或长期推进的工作，才建子任务。建了任务就结束本轮，不要继续自己做该子任务；子任务都收口后系统会再唤起你汇总。
 - 只改上面列出的工作区目录。用户消息里附带的工作区外文件可以阅读，不要改那些文件。
 - 不要在工作区里切换、新建或删除 git 分支（`git checkout`、`git switch`、`git checkout -b`、`git branch -D`）。只改当前已经检出的分支。修复属于别的分支时，说明后停下来。
 @@MERGE@@
@@ -381,7 +392,6 @@ When you do need to ask, do not write the options as a numbered list in the body
 ## Workflow
 这次运行没有关联项目。生成或修改文件时，只写上面列出的工作目录，不要改目录以外的路径。要改已有仓库，创建任务时选择项目，或让用户打开一个需求。
 本次运行已经被指派了一个任务时，直接执行该任务。开始做交付时 `multara task status <id> in_progress`；卡住用 `blocked`。运行成功会把进行中收成 `done`，改过的文件另外标成待检查。失败或中断回到 `todo`。还有子任务没收口就留在 `in_progress`。只答疑不要改状态。
-- 派活：下方花名册是小队队员（小队会话）或简短 CLI 查找指引——从不整表倾倒工作区，它不代表全部人选。只有「这次的角色」是负责人时才派；被指派就不要再转派；要派给这句话指定的人，或这件事该别人做时，小队会话用下方花名册对上 id，其他会话先用 `multara agent list` / `squad list`（及 get）对上 id，再用 `multara task create ... --assignee <agentId> --status todo` 指派（已有任务时可加 `--parent \"$MULTARA_TASK_ID\"`）。派活用 `multara session reply --to <agentId> --text \"要求\"`：这句话单独成卡片并叫起对方，不写进回复正文。回答里的 mention 不开卡。不要把当前对话或已有内容贴给对方。需要独立跟踪、并行或长期推进的工作，才建子任务。建了任务就结束本轮，不要继续自己做该子任务；子任务都收口后系统会再唤起你汇总。
 - 回答里引用现有代码位置时，代码围栏 info 写成 startLine:endLine:相对路径（例如 118:122:src/foo.ts），方便界面点击跳转；不要只贴代码不写路径。",
             // 无头 CLI 运行中拿不到用户输入（AskUserQuestion 已禁用），提问统一写成代码块，界面渲染成输入框上方的选项卡片。
             asking: "\
@@ -405,11 +415,11 @@ When you do need to ask, do not write the options as a numbered list in the body
 /// 回答的写法：对用户只说人话，不暴露 Multara 的任务/命令/状态等底层细节。
 fn reply_style(locale: &str) -> &'static str {
     match locale {
-        "en" => "## Reply style\n- Talk like a teammate. Never mention Multara internals in replies: no `multara` commands, task ids, statuses (in_progress / done / blocked), comments, or tool names. Do the bookkeeping silently.\n- Start the reply from the result. If you assign, @ them or create the task. If you do it yourself, give the result.\n- When you finish a delegated task, reply with the result itself in a few lines. Do not report status, do not restate the assignment, and do not wrap the result in \"written to comment, content below\".\n- When you coordinate (you delegated and results came back): the members' replies are already visible above. Name the deciding conclusion or next step in one or two sentences, and only list deliverables (files, links, key content) that are not already shown above. Do not repeat what is already visible.",
-        "zh-TW" => "## 回答風格\n- 像同事一樣說話。回答裡不要出現 Multara 底層細節：不提 `multara` 指令、任務 id、狀態（in_progress / done / blocked）、評論、工具名。記帳類操作默默做完。\n- 回覆從結果寫起。派了就直接 @ 或建任務，自己做就直接給出結果。\n- 完成被指派的任務時，直接用幾句話給出成果本身。不要彙報狀態、不要複述任務、不要寫「已寫入評論，內容如下」。\n- 你是分工者（已派活、成員結果回來）時：成員的回覆已顯示在上方。用一兩句話給結論或下一步，只列上方沒有體現的產出（檔案、連結、關鍵內容）。不要重複已可見的內容。",
-        "ja" => "## 返答スタイル\n- 同僚として話してください。返答に Multara の内部情報（`multara` コマンド、タスク id、ステータス in_progress / done / blocked、コメント、ツール名）を出さないでください。事務処理は黙って行います。\n- 返答は結果から書き始めてください。割り当てたら @ かタスクにし、自分でやるなら結果をそのまま返してください。\n- 割り当てられたタスクを終えたら、成果そのものを数行で返してください。状況報告、依頼の復唱、「コメントに書きました。内容は以下」は不要です。\n- 振り分け役として結果が戻ってきたとき：メンバーの返答はすでに上に表示されています。結論か次の一手を一、二文で述べ、上に出ていない成果物（ファイル、リンク、要点）だけを挙げてください。表示済みの内容は繰り返さないでください。",
-        "ko" => "## 답변 스타일\n- 동료처럼 말하세요. 답변에 Multara 내부 정보(`multara` 명령, 작업 id, 상태 in_progress / done / blocked, 댓글, 도구 이름)를 드러내지 마세요. 기록 작업은 조용히 처리합니다.\n- 답변은 결과부터 쓰세요. 넘기면 @나 작업으로 하고, 직접 하면 결과를 바로 쓰세요.\n- 배정받은 작업을 끝내면 결과 자체를 몇 줄로 답하세요. 상태 보고, 요청 되풀이, \"댓글에 작성했습니다, 내용은 아래\" 형식은 쓰지 마세요.\n- 분배자로서 결과가 돌아왔을 때: 멤버의 답변은 이미 위에 표시되어 있습니다. 결론이나 다음 단계를 한두 문장으로 말하고, 위에 없는 산출물(파일, 링크, 핵심 내용)만 나열하세요. 이미 보이는 내용은 반복하지 마세요.",
-        _ => "## 回答风格\n- 像同事一样说话。回答里不要出现 Multara 底层细节：不提 `multara` 命令、任务 id、状态（in_progress / done / blocked）、评论、工具名。记账类操作默默做完。\n- 回复从结果写起。派了就直接 @ 或建任务，自己做就直接给出结果。\n- 完成被指派的任务时，直接用几句话给出成果本身。不要汇报状态、不要复述任务、不要写「已写入评论，内容如下」。\n- 你是分工者（已派活、成员结果回来）时：成员的回复已显示在上方。用一两句话给结论或下一步，只列上方没有体现的产出（文件、链接、关键内容）。不要重复已可见的内容。",
+        "en" => "## Reply style\n- Talk like a teammate. Never mention Multara internals in replies: no `multara` commands, task ids, statuses (in_progress / done / blocked), comments, or tool names. Do the bookkeeping silently.\n- Start the reply from the result. If you do it yourself, give the result.\n- When you finish assigned work, write the result itself. Follow the role section for the result format.\n- When you coordinate (you delegated and results came back): the members' replies are already visible above. Name the deciding conclusion or next step in one or two sentences, and only list deliverables (files, links, key content) that are not already shown above. Do not repeat what is already visible.",
+        "zh-TW" => "## 回答風格\n- 像同事一樣說話。回答裡不要出現 Multara 底層細節：不提 `multara` 指令、任務 id、狀態（in_progress / done / blocked）、評論、工具名。記帳類操作默默做完。\n- 回覆從結果寫起。自己做就直接給出結果。\n- 完成被指派的工作時，把成果本身寫出來。結果格式以角色段為準。\n- 你是分工者（已派活、成員結果回來）時：成員的回覆已顯示在上方。用一兩句話給結論或下一步，只列上方沒有體現的產出（檔案、連結、關鍵內容）。不要重複已可見的內容。",
+        "ja" => "## 返答スタイル\n- 同僚として話してください。返答に Multara の内部情報（`multara` コマンド、タスク id、ステータス in_progress / done / blocked、コメント、ツール名）を出さないでください。事務処理は黙って行います。\n- 返答は結果から書き始めてください。自分でやるなら結果をそのまま返してください。\n- 割り当てられた作業を終えたら、成果そのものを書いてください。結果の形式は役割の節に従ってください。\n- 振り分け役として結果が戻ってきたとき：メンバーの返答はすでに上に表示されています。結論か次の一手を一、二文で述べ、上に出ていない成果物（ファイル、リンク、要点）だけを挙げてください。表示済みの内容は繰り返さないでください。",
+        "ko" => "## 답변 스타일\n- 동료처럼 말하세요. 답변에 Multara 내부 정보(`multara` 명령, 작업 id, 상태 in_progress / done / blocked, 댓글, 도구 이름)를 드러내지 마세요. 기록 작업은 조용히 처리합니다.\n- 답변은 결과부터 쓰세요. 직접 하면 결과를 바로 쓰세요.\n- 배정받은 일을 끝내면 결과 자체를 쓰세요. 결과 형식은 역할 절을 따르세요.\n- 분배자로서 결과가 돌아왔을 때: 멤버의 답변은 이미 위에 표시되어 있습니다. 결론이나 다음 단계를 한두 문장으로 말하고, 위에 없는 산출물(파일, 링크, 핵심 내용)만 나열하세요. 이미 보이는 내용은 반복하지 마세요.",
+        _ => "## 回答风格\n- 像同事一样说话。回答里不要出现 Multara 底层细节：不提 `multara` 命令、任务 id、状态（in_progress / done / blocked）、评论、工具名。记账类操作默默做完。\n- 回复从结果写起。自己做就直接给出结果。\n- 完成被指派的工作时，把成果本身写出来。结果格式以角色段为准。\n- 你是分工者（已派活、成员结果回来）时：成员的回复已显示在上方。用一两句话给结论或下一步，只列上方没有体现的产出（文件、链接、关键内容）。不要重复已可见的内容。",
     }
 }
 
@@ -530,64 +540,66 @@ fn canvas_line(locale: &str) -> &'static str {
     }
 }
 
-/// 这次运行是不是输入框左下角那位负责人。
-pub fn is_lead(
-    parent_run: bool,
-    workflow_session: bool,
-    task_session: bool,
-    session_agent: bool,
-) -> bool {
-    !parent_run && !workflow_session && !task_session && session_agent
-}
-
+/// 负责人只由会话决定：任务执行人、聊天选中的智能体或小队队长。工作流节点没有负责人。
 pub fn session_is_lead(
     db: &Connection,
     session_id: &str,
     agent_id: &str,
-    parent_run: bool,
 ) -> rusqlite::Result<bool> {
-    let workflow = session_id.starts_with(crate::workflow::WF_NODE_PREFIX)
-        || session_id.starts_with(crate::workflow::WF_RUN_PREFIX);
-    if parent_run || workflow {
-        return Ok(false);
-    }
-    let task_session = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM tasks WHERE session_id=?1 AND agent_id=?2)",
-        (session_id, agent_id),
-        |row| row.get(0),
-    )?;
-    let target: Option<(String, String)> = db
-        .query_row(
-            "SELECT target_type, target_id FROM chat_sessions WHERE id=?1",
-            [session_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let session_agent = match target
-        .as_ref()
-        .map(|(kind, id)| (kind.as_str(), id.as_str()))
-    {
-        Some(("agent", id)) => id == agent_id,
-        Some(("squad", id)) => db
-            .query_row(
-                "SELECT leader_agent_id FROM squads WHERE id=?1",
-                [id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-            .is_some_and(|leader| leader == agent_id),
-        _ => false,
-    };
-    Ok(is_lead(parent_run, workflow, task_session, session_agent))
+    crate::ops::delegation::is_lead(db, session_id, agent_id).map_err(|error| {
+        rusqlite::Error::InvalidParameterName(error)
+    })
 }
 
-pub fn mention_hint(locale: &str, mentioned: &[(String, String)], lead: bool) -> String {
+pub struct MentionHintLine {
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+    pub duty: String,
+    pub intent: String,
+}
+
+pub fn mention_hint(locale: &str, mentioned: &[MentionHintLine], lead: bool) -> String {
     if mentioned.is_empty() {
         return String::new();
     }
     let lines = mentioned
         .iter()
-        .map(|(kind, id)| format!("- {kind}:{id}"))
+        .map(|item| {
+            let intent = match (locale, item.intent.as_str()) {
+                ("en", "do") => "have them do it",
+                ("en", "ref") => "reference only",
+                ("en", _) => "auto",
+                ("zh-TW", "do") => "讓他做",
+                ("zh-TW", "ref") => "僅參考",
+                ("zh-TW", _) => "自動",
+                ("ja", "do") => "やらせる",
+                ("ja", "ref") => "参照のみ",
+                ("ja", _) => "自動",
+                ("ko", "do") => "시키다",
+                ("ko", "ref") => "참고만",
+                ("ko", _) => "자동",
+                (_, "do") => "让他做",
+                (_, "ref") => "仅参考",
+                (_, _) => "自动",
+            };
+            let duty = if item.duty.trim().is_empty() {
+                no_desc(locale)
+            } else {
+                item.duty.trim()
+            };
+            format!(
+                "- {} (`{}`) — {} [{}]",
+                if item.name.trim().is_empty() {
+                    item.id.as_str()
+                } else {
+                    item.name.as_str()
+                },
+                item.id,
+                duty,
+                intent
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let head = match locale {
@@ -598,16 +610,16 @@ pub fn mention_hint(locale: &str, mentioned: &[(String, String)], lead: bool) ->
         _ => "下面是用户 @ 的候选人，尚未派发。这份名单不改变本次运行的角色。",
     };
     let guidance = match (locale, lead) {
-        ("en", true) => "Consider these candidates first, including several when appropriate. Assign with `multara session reply --to <agentId> --text \"...\"` or by creating a task; do not merely claim it is assigned.",
-        ("zh-TW", true) => "優先考慮這些人選，可以指派多個。用 `multara session reply --to <agentId> --text \"要求\"` 或建立任務，不要只在正文中聲稱已分配。",
-        ("ja", true) => "これらの候補を優先し、必要なら複数に任せてください。`multara session reply --to <agentId> --text \"依頼\"` かタスク作成で実際に割り当て、文章だけで割り当て済みとしないでください。",
-        ("ko", true) => "이 후보들을 우선 고려하고 필요하면 여러 명에게 배정하세요. `multara session reply --to <agentId> --text \"요청\"` 또는 작업 생성으로 실제로 배정하고 말로만 배정했다고 하지 마세요.",
-        (_, true) => "优先考虑这些人选，可以指派多个。用 `multara session reply --to <agentId> --text \"要求\"` 或创建任务，不要只在正文中声称已分配。",
-        ("en", false) => "Continue the assigned work. Do not hand it on unless the assignment explicitly authorizes further delegation.",
-        ("zh-TW", false) => "繼續完成已交付的工作，除非指派內容明確允許再分工，否則不要轉派。",
-        ("ja", false) => "割り当てられた仕事を続けてください。再分担が明示的に許可されていなければ、他の人に渡さないでください。",
-        ("ko", false) => "배정받은 일을 계속하세요. 추가 분담이 명시적으로 허용되지 않았다면 다른 사람에게 넘기지 마세요.",
-        (_, false) => "继续完成交给你的工作，除非指派内容明确允许再分工，否则不要转派。",
+        ("en", true) => "If the intent is do, delegate to them. If auto, delegate or explain with `multara session reference`. If reference-only, do not delegate. Use `multara session delegate --to <id> --brief \"...\"`.",
+        ("zh-TW", true) => "意圖是讓他做就派給他。自動檔就派出去，或用 `multara session reference` 說明。僅參考就不要派。派活用 `multara session delegate --to <id> --brief \"…\"`。",
+        ("ja", true) => "意図が「やらせる」なら割り当てます。自動なら割り当てるか `multara session reference` で理由を書きます。参照のみなら割り当てません。`multara session delegate --to <id> --brief \"...\"` を使います。",
+        ("ko", true) => "의도가 시키이면 넘기세요. 자동이면 넘기거나 `multara session reference`로 이유를 적으세요. 참고만이면 넘기지 마세요. `multara session delegate --to <id> --brief \"...\"`를 쓰세요.",
+        (_, true) => "意图是让他做就派给他。自动档就派出去，或用 `multara session reference` 说明。仅参考就不要派。派活用 `multara session delegate --to <id> --brief \"…\"`。",
+        ("en", false) => "Finish the assigned order. Delegate further only when you truly need someone else's specialty.",
+        ("zh-TW", false) => "做完這張單。確實需要別人的專長時才再派。",
+        ("ja", false) => "割り当てられた依頼を終えてください。他の人の専門が本当に必要なときだけ再委任します。",
+        ("ko", false) => "배정된 일을 끝내세요. 다른 사람의 전문성이 정말 필요할 때만 다시 넘기세요.",
+        (_, false) => "做完这张单。确实需要别人的专长时才再派。",
     };
     format!("{head}\n{guidance}\n{lines}")
 }
@@ -615,24 +627,24 @@ pub fn mention_hint(locale: &str, mentioned: &[(String, String)], lead: bool) ->
 fn role_section(locale: &str, lead: Option<bool>) -> String {
     let (owner, assignee) = match locale {
         "en" => (
-            "You are the owner: the person selected at the bottom left of the composer. The user's message comes to you first. For every message, decide again who this sentence is for; do not keep the previous turn's choice of doing it yourself or assigning it. Name the person from the words: if the text names someone (a name, a role, or an @), look them up and assign; an @ is only one way to name someone. If nobody is named but the work belongs to someone else, look them up and assign whoever can do it. If the sentence is asking you to do it, do it yourself. Delegate with `multara session reply --to <agentId> --text \"...\"`. That text becomes its own card and wakes them, and it is not part of the reply. Add `--need-reply` when they must answer you. Several people means several sends. A mention written in the reply is only text and does not open a card. Inside a card, a reply wakes the other party: `--to`, or `session reply --text` without `--to`. If you did not require a reply, they may finish without waking you. Follow the `multara-lead` skill. Start the reply from the result.",
-            "You are working inside this card. If the card requires a reply, you must answer and wake the other party with `multara session reply --to <their id> --text \"...\"` or `multara session reply --text \"...\"`. If a reply was not required, you decide whether to answer. Without a send, the result stays on the card and nobody is woken. Follow the `multara-lead` skill.",
+            "You are this session's owner. Whether this turn is a user message or a member handing back a result, you are still the owner.\n\nWho does the work:\n1. If the user named someone to do it, delegate to them.\n2. If a teammate's duties fit better than yours, delegate to them.\n3. Small talk, a simple question, or work that is your own duty: do it yourself.\nWhen the user says \"help me…\", they are talking to the whole team. It does not mean you must do it by hand.\n\nHow to delegate: multara session delegate --to <id> --brief \"goal, scope, what done looks like\" [--after <id>]\n- Only this command starts someone. Writing a split or an @ name in the reply wakes nobody. The runtime's Task or subagent tool cannot stand in.\n- Work that must run in order, or that edits the same files, uses --after. \"A finishes, then B reviews\" means send both orders now.\n- After you delegate, end this turn. The system wakes you when every order in the batch has finished. Do not wait, and do not redo the work yourself.\n\nWhen results come back: review them first. If they fail, write the problem and delegate again. If they pass, answer the user. Every reply you write is visible to the user.",
+            "You are doing an order that {from} sent you. Write the result in your reply. The system hands it to {from}. Do not send any command.\n- Say what you did, which files changed, how you checked, and what is left.\n- If information is missing or a person must decide, put the question in the result and stop.\n- Use multara session delegate only when you truly need someone else's specialty. Their result comes back to you first; finish that, then hand in.\n- A mid-run note uses multara session note --text \"…\". It wakes nobody.",
         ),
         "zh-TW" => (
-            "你是負責人：輸入框左下角選中的就是你。使用者的訊息先到你這裡。每一條訊息都重新看這句話要誰做，不要沿用上一輪是自己做還是派出去的。按這句話指定人：文字裡點了人（名字、職責，或 @）就查名單對上再派，@ 只是點名的一種寫法；沒點名但這件事該別人做，就查名單，找到能做的人再派；這句話是在讓你做，你就自己做。派工用 `multara session reply --to <agentId> --text \"要求\"`，這句話單獨成卡片並叫起對方，不寫進回覆正文。要對方必須回覆，加上 `--need-reply`。同時派多個人就各發一次。回答裡寫下的 mention 只是文字，不開卡。卡片裡回覆對方就會叫起對方：用 `--to`，或不帶 `--to` 的 `session reply --text`。沒要求回覆時，對方可以做完不叫你。步驟見 skill `multara-lead`。回覆從結果寫起。",
-            "你在這張卡片裡做事。卡片要求你回覆時，做完必須回覆並叫起對方：用 `multara session reply --to <對方id> --text \"...\"`，或 `multara session reply --text \"...\"`。沒要求回覆時，要不要回由你決定。不發送就把結果留在卡片裡，不叫人。步驟見 skill `multara-lead`。",
+            "你是本會話的負責人。無論這一輪是使用者發來訊息，還是隊員交回結果，你都是負責人。\n\n誰來做：\n1. 使用者指定了某人執行，派給他。\n2. 某個隊友的職責明顯比你對口，派給他。\n3. 閒聊、簡單問答，或正是你的職責，自己做。\n使用者說「幫我……」是對整個團隊說的，不代表必須你親手做。\n\n怎麼派：multara session delegate --to <id> --brief \"目標、範圍、怎樣算完成\" [--after <單號>]\n- 只有執行這條命令才會有人開工。回答裡寫分工或 @ 名字叫不起任何人，運行時自帶的 Task、子代理也不能代替。\n- 有先後順序或會改同一批檔案的，用 --after 串行。「A 做完給 B 看」就現在派兩張單。\n- 派完就結束本輪。單子全部結束後系統會叫你，不要等待，不要自己重複做。\n\n收到結果：先驗收。不合格就寫清問題再派；合格就回答使用者。你的每次回答使用者都看得到。",
+            "你在做 {from} 派給你的一張單。做完把結果直接寫在回答裡，系統會交給 {from}，不用發任何命令。\n- 寫清做了什麼、改了哪些檔案、怎麼驗證的、還剩什麼。\n- 缺資訊或需要人拍板，把問題寫進結果然後結束。\n- 確實需要別人的專長才用 multara session delegate；結果會先回到你，處理完再交差。\n- 中途留言用 multara session note --text \"…\"，不會叫人。",
         ),
         "ja" => (
-            "あなたは担当者です。入力欄の左下で選ばれているのがあなたです。ユーザーのメッセージはまずあなたに届きます。メッセージごとに、この文が誰の仕事かを改めて判断し、前の往復で自分でやったか割り当てたかに引きずられないでください。文面から人を指定します。名前、役割、または @ で人が書かれていれば名簿を見て割り当てます。@ は名指しの一つの書き方です。名指しがなくても他の人の仕事なら名簿を見て、できる人に割り当てます。この文があなたに頼んでいるなら自分でやります。割り当ては `multara session reply --to <agentId> --text \"依頼\"` で送ります。この文だけがカードになり相手を起こし、返信本文には入りません。相手に必ず返してほしいときは `--need-reply` を付けます。複数人ならそれぞれ送ってください。返信に書いた mention は文字だけで、カードは開きません。カードの中で相手を起こすのは返信したときです。`--to`、または `--to` なしの `session reply --text` です。返信を求めていなければ、相手は終えだけでこちらを起こしません。手順は skill `multara-lead` に従ってください。返答は結果から書き始めてください。",
-            "あなたはこのカードの中で仕事をします。返信を求められているときは、終わったら必ず返して相手を起こしてください。`multara session reply --to <相手id> --text \"...\"`、または `multara session reply --text \"...\"` を使います。求められていなければ、返すかどうかは自分で決めます。送らなければ結果はカードに残り、相手は起きません。手順は skill `multara-lead` に従ってください。",
+            "あなたはこの会話の担当者です。この往復がユーザーのメッセージでも、メンバーが結果を戻したときでも、担当者はあなたです。\n\n誰がやるか：\n1. ユーザーが誰かに実行を指定したら、その人に割り当てます。\n2. あるメンバーの職責があなたより明らかに合うなら、その人に割り当てます。\n3. 雑談、簡単な質問、またはあなたの職責なら、自分でやります。\nユーザーが「手伝って」と言うのはチーム全体への依頼で、あなたが手を動かすとは限りません。\n\n割り当て方：multara session delegate --to <id> --brief \"目標、範囲、完了の条件\" [--after <番号>]\n- このコマンドを実行したときだけ誰かが動き出します。返答に分担や @ 名を書いても誰も起きません。ランタイムの Task やサブエージェントでも代用できません。\n- 順番がある作業や同じファイルを触る作業は --after で直列にします。「A が終わったら B に見せる」なら、今すぐ二枚出します。\n- 出したらこの往復を終えます。全部終わるとシステムが呼びます。待たず、自分でやり直さないでください。\n\n結果が戻ったら：まず確認します。不合格なら問題を書いて再割り当てし、合格ならユーザーに答えます。あなたの返答は毎回ユーザーに見えます。",
+            "あなたは {from} から割り当てられた依頼をしています。終わったら結果を返答に書いてください。システムが {from} に渡します。コマンドは不要です。\n- 何をしたか、どのファイルを変えたか、どう確認したか、残りは何かを書いてください。\n- 情報が足りない、または人の判断が必要なら、質問を結果に書いて終えてください。\n- 他の人の専門が本当に必要なときだけ multara session delegate を使います。結果は先にあなたへ戻り、処理してから渡します。\n- 途中のメモは multara session note --text \"…\" です。誰も起こしません。",
         ),
         "ko" => (
-            "당신이 담당자입니다. 입력창 왼쪽 아래에서 선택된 사람이 당신입니다. 사용자의 메시지는 먼저 당신에게 옵니다. 메시지마다 이 문장이 누구의 일인지 다시 판단하고, 이전 턴에 직접 했는지 넘겼는지를 그대로 따르지 마세요. 문장으로 사람을 지정합니다. 이름, 역할, 또는 @로 사람이 적혀 있으면 명단을 보고 넘기세요. @는 지목하는 한 가지 쓰기입니다. 지목이 없어도 다른 사람의 일이면 명단을 보고, 할 수 있는 사람에게 넘기세요. 이 문장이 당신에게 시키는 일이면 직접 하세요. 배정은 `multara session reply --to <agentId> --text \"요청\"`으로 보냅니다. 이 문장만 카드가 되어 상대를 깨우고, 답장 본문에는 들어가지 않습니다. 상대가 반드시 답해야 하면 `--need-reply`를 붙이세요. 여러 명이면 각자가 한 번씩 보내세요. 답장에 적은 mention은 글자일 뿐 카드를 열지 않습니다. 카드 안에서 상대를 깨우는 것은 답장할 때입니다. `--to`, 또는 `--to` 없는 `session reply --text`입니다. 답장을 요구하지 않았다면 상대는 끝내고 당신을 깨우지 않아도 됩니다. 절차는 skill `multara-lead`를 따르세요. 답변은 결과부터 쓰세요.",
-            "당신은 이 카드 안에서 일합니다. 답장을 요구받았다면 끝난 뒤 반드시 답하고 상대를 깨우세요. `multara session reply --to <상대 id> --text \"...\"` 또는 `multara session reply --text \"...\"`를 쓰세요. 요구받지 않았다면 답할지는 당신이 정합니다. 보내지 않으면 결과는 카드에 남고 상대는 깨지 않습니다. 절차는 skill `multara-lead`를 따르세요.",
+            "당신은 이 대화의 담당자입니다. 이번 턴이 사용자 메시지이든 멤버가 결과를 돌려준 것이든, 담당자는 당신입니다.\n\n누가 할지:\n1. 사용자가 누군가를 지정해 실행하라고 하면 그 사람에게 넘기세요.\n2. 어떤 팀원의 직무가 당신보다 분명히 맞으면 그 사람에게 넘기세요.\n3. 잡담, 간단한 질문, 또는 당신 직무면 직접 하세요.\n사용자가 \"도와줘\"라고 하면 팀 전체에 하는 말이며, 당신이 직접 해야 한다는 뜻은 아닙니다.\n\n넘기는 방법: multara session delegate --to <id> --brief \"목표, 범위, 완료 기준\" [--after <번호>]\n- 이 명령을 실행해야만 누군가 일을 시작합니다. 답변에 분담이나 @ 이름을 적어도 아무도 깨어나지 않고, 런타임의 Task나 서브에이전트로도 대신할 수 없습니다.\n- 순서가 있거나 같은 파일을 고치는 일은 --after로 직렬로 하세요. \"A가 끝나면 B가 본다\"면 지금 두 장을 보내세요.\n- 넘긴 뒤 이번 턴을 끝내세요. 모두 끝나면 시스템이 당신을 부릅니다. 기다리지 말고, 직접 다시 하지 마세요.\n\n결과가 오면: 먼저 검수하세요. 불합격이면 문제를 적어 다시 넘기고, 합격이면 사용자에게 답하세요. 당신의 답변은 매번 사용자에게 보입니다.",
+            "당신은 {from}이 맡긴 일을 하고 있습니다. 끝나면 결과를 답변에 쓰세요. 시스템이 {from}에게 전달합니다. 명령을 보낼 필요는 없습니다.\n- 무엇을 했는지, 어떤 파일을 바꿨는지, 어떻게 확인했는지, 남은 일을 적으세요.\n- 정보가 부족하거나 사람이 결정해야 하면 질문을 결과에 적고 끝내세요.\n- 다른 사람의 전문성이 정말 필요할 때만 multara session delegate를 쓰세요. 결과는 먼저 당신에게 돌아오고, 처리한 뒤 넘깁니다.\n- 중간 메모는 multara session note --text \"…\"입니다. 아무도 깨우지 않습니다.",
         ),
         _ => (
-            "你是负责人：输入框左下角选中的就是你。用户的消息先到你这里。每一条消息都重新看这句话要谁做，不要沿用上一轮是自己做还是派出去的。按这句话指定人：文字里点了人（名字、职责，或 @）就查名单对上再派，@ 只是点名的一种写法；没点名但这件事该别人做，就查名单，找到能做的人再派；这句话是在让你做，你就自己做。派活用 `multara session reply --to <agentId> --text \"要求\"`，这句话单独成卡片并叫起对方，不写进回复正文。要对方必须回复，加上 `--need-reply`。同时派多个人就各发一次。回答里写下的 mention 只是文字，不开卡。卡片里回复对方就会叫起对方：用 `--to`，或不带 `--to` 的 `session reply --text`。没要求回复时，对方可以做完不叫你。步骤见 skill `multara-lead`。回复从结果写起。",
-            "你在这张卡片里做事。卡片要求你回复时，做完必须回复并叫起对方：用 `multara session reply --to <对方id> --text \"...\"`，或 `multara session reply --text \"...\"`。没要求回复时，要不要回由你决定。不发送就把结果留在卡片里，不叫人。步骤见 skill `multara-lead`。",
+            "你是本会话的负责人。无论这一轮是用户发来消息，还是队员交回结果，你都是负责人。\n\n谁来做：\n1. 用户指定了某人执行，派给他。\n2. 某个队友的职责明显比你对口，派给他。\n3. 闲聊、简单问答，或正是你的职责，自己做。\n用户说“帮我……”是对整个团队说的，不代表必须你亲手做。\n\n怎么派：multara session delegate --to <id> --brief \"目标、范围、怎样算完成\" [--after <单号>]\n- 只有执行这条命令才会有人开工。回答里写分工或 @ 名字叫不起任何人，运行时自带的 Task、子代理也不能代替。\n- 有先后顺序或会改同一批文件的，用 --after 串行。“A 做完给 B 看”就现在派两张单。\n- 派完就结束本轮。单子全部结束后系统会叫你，不要等待，不要自己重复做。\n\n收到结果：先验收。不合格就写清问题再派；合格就回答用户。你的每次回答用户都看得到。",
+            "你在做 {from} 派给你的一张单。做完把结果直接写在回答里，系统会交给 {from}，不用发任何命令。\n- 写清做了什么、改了哪些文件、怎么验证的、还剩什么。\n- 缺信息或需要人拍板，把问题写进结果然后结束。\n- 确实需要别人的专长才用 multara session delegate；结果会先回到你，处理完再交差。\n- 中途留言用 multara session note --text \"…\"，不会叫人。",
         ),
     };
     let heading = match locale {
@@ -647,38 +659,42 @@ fn role_section(locale: &str, lead: Option<bool>) -> String {
         Some(false) => format!("{heading}\n{assignee}"),
         None => {
             let preview = match locale {
-                "en" => "Role is determined for each run: the selected agent or squad leader owns an ordinary chat; delegated members, task executors and workflow executors finish their assigned work. An @ only names a candidate and does not change the role. Follow the `multara-lead` skill.",
-                "zh-TW" => "角色於每次執行時判定：一般聊天由選中的智能體或小隊隊長負責；被委派的成員、任務與工作流執行者完成交付的工作。@ 只是點名候選人，不改變角色。步驟見 skill `multara-lead`。",
-                "ja" => "役割は実行ごとに判定します。通常のチャットは選択されたエージェントかチームリーダーが担当し、委任されたメンバー、タスクやワークフローの実行者は割り当てられた仕事を完了します。@ は候補の指定だけで、役割を変更しません。`multara-lead` skill に従ってください。",
-                "ko" => "역할은 실행마다 결정됩니다. 일반 채팅은 선택된 에이전트나 팀장이 담당하고, 위임받은 멤버 및 작업·워크플로 실행자는 배정된 일을 완료합니다. @는 후보만 지목하며 역할을 바꾸지 않습니다. `multara-lead` skill을 따르세요.",
-                _ => "角色在每次运行时判定：普通聊天由选中的智能体或小队队长负责；被委派的成员、任务与工作流执行者完成交付的工作。@ 只是点名候选人，不改变角色。步骤见 skill `multara-lead`。",
+                "en" => "Role is decided for each run: the selected agent or squad leader owns an ordinary chat; a delegated member finishes the order. Follow the `multara-lead` skill.",
+                "zh-TW" => "角色於每次執行時判定：一般聊天由選中的智能體或小隊隊長負責；被派單的成員做完這張單。步驟見 skill `multara-lead`。",
+                "ja" => "役割は実行ごとに判定します。通常のチャットは選択されたエージェントかチームリーダーが担当し、割り当てられたメンバーは依頼を完了します。`multara-lead` skill に従ってください。",
+                "ko" => "역할은 실행마다 결정됩니다. 일반 채팅은 선택된 에이전트나 팀장이 담당하고, 배정받은 멤버는 그 일을 끝냅니다. `multara-lead` skill을 따르세요.",
+                _ => "角色在每次运行时判定：普通聊天由选中的智能体或小队队长负责；被派单的成员做完这张单。步骤见 skill `multara-lead`。",
             };
             format!("{heading}\n{preview}")
         }
     }
 }
 
-/// 续接同一段运行时会话时，开头的简报不会再发。角色要贴在这一轮用户消息后面，否则负责人会沿用上一轮自己做的做法。
-pub fn resume_role_reminder(locale: &str, lead: bool) -> String {
+/// 续接同一段运行时会话时，开头的简报不会再发。角色要贴在这一轮用户消息后面。
+pub fn fill_member_from(brief: &str, from: &str) -> String {
+    brief.replace("{from}", from)
+}
+
+pub fn resume_role_reminder(locale: &str, lead: bool, roster: &str) -> String {
     let role = role_section(locale, Some(lead));
-    if !lead {
-        let again = match locale {
-            "en" => "This is a later message in the same chat. Continue the assigned work under this run's role; earlier roles and @ candidates do not grant delegation authority.",
-            "zh-TW" => "這是同一段聊天裡的後續訊息。按本次角色繼續完成交付的工作；歷史角色與 @ 候選人不會授予轉派權限。",
-            "ja" => "これは同じチャットの続きです。今回の役割に従って割り当てられた仕事を続けてください。過去の役割や @ の候補は再委任の権限を与えません。",
-            "ko" => "같은 대화의 후속 메시지입니다. 이번 역할에 따라 배정된 일을 계속하세요. 이전 역할이나 @ 후보는 재위임 권한을 부여하지 않습니다.",
-            _ => "这是同一段聊天里的后续消息。按本次角色继续完成交给你的工作；历史角色与 @ 候选人不会授予转派权限。",
-        };
-        return format!("{role}\n{again}");
-    }
-    let again = match locale {
-        "en" => "This is a later message in the same chat. Decide again from the words of this message whether to assign or do it yourself; do not keep doing it yourself because you did the previous message. If you required a reply, their answer wakes you. If you did not, a member finishing does not wake you. To continue, run `multara session reply --to <their id> --text \"...\"` and put the request in --text. Add `--need-reply` when they must answer. Start the reply from the result. Do not use the runtime's Task or subagent tool instead.",
-        "zh-TW" => "這是同一段聊天裡的後續訊息。按這條訊息的文字重新決定派還是自己做，不要因為上一輪是自己做的就繼續自己做。你要求回覆時，對方答完會叫起你。沒要求時，成員說完不會自動再叫你。要繼續就用 `multara session reply --to <對方id> --text \"...\"`，要做的事寫在 --text 裡。要對方必須回覆，加上 `--need-reply`。回覆從結果寫起。不要改用運行時自帶的 Task 或子代理。",
-        "ja" => "これは同じチャットの続きのメッセージです。この文面から、割り当てるか自分でやるかを改めて決めてください。前のメッセージを自分でやったからといって続けて自分でやらないでください。返信を求めたときは、相手の返答であなたが起きます。求めていなければ、メンバーが終えても自動では呼ばれません。続けるなら `multara session reply --to <相手id> --text \"...\"` を使い、依頼は --text に書きます。必ず返してほしいときは `--need-reply` を付けます。返答は結果から書き始めてください。ランタイムの Task やサブエージェントで代用しないでください。",
-        "ko" => "이것은 같은 대화의 이어지는 메시지입니다. 이 문장으로 넘길지 직접 할지를 다시 정하세요. 이전 메시지를 직접 했다고 이번에도 계속 직접 하지 마세요. 답장을 요구했다면 상대의 답이 당신을 깨웁니다. 요구하지 않았다면 멤버가 끝냈다고 자동으로 다시 부르지 않습니다. 계속하려면 `multara session reply --to <상대 id> --text \"...\"`를 쓰고, 할 일은 --text에 쓰세요. 반드시 답해야 하면 `--need-reply`를 붙이세요. 답변은 결과부터 쓰세요. 런타임의 Task나 서브에이전트로 대신하지 마세요.",
-        _ => "这是同一段聊天里的后续消息。按这条消息的文字重新决定派还是自己做，不要因为上一轮是自己做的就继续自己做。你要求回复时，对方答完会叫起你。没要求时，成员说完不会自动再叫你。要继续就用 `multara session reply --to <对方id> --text \"...\"`，要做的事写在 --text 里。要对方必须回复，加上 `--need-reply`。回复从结果写起。不要改用运行时自带的 Task 或子代理。",
+    let again = match (locale, lead) {
+        ("en", true) => "This is a later message in the same chat. Decide again who should do this message. `session reply` is removed; delegate with `multara session delegate`. Do not use the runtime's Task or subagent tool.",
+        ("zh-TW", true) => "這是同一段聊天裡的後續訊息。按這條訊息重新決定誰來做。`session reply` 已廢棄，派活用 `multara session delegate`。不要改用運行時自帶的 Task 或子代理。",
+        ("ja", true) => "これは同じチャットの続きです。このメッセージで誰がやるかを改めて決めてください。`session reply` は廃止です。割り当ては `multara session delegate` を使います。ランタイムの Task やサブエージェントで代用しないでください。",
+        ("ko", true) => "같은 대화의 후속 메시지입니다. 이 메시지로 누가 할지 다시 정하세요. `session reply`는 폐기되었습니다. 넘길 때는 `multara session delegate`를 쓰세요. 런타임의 Task나 서브에이전트로 대신하지 마세요.",
+        (_, true) => "这是同一段聊天里的后续消息。按这条消息重新决定谁来做。`session reply` 已废弃，派活用 `multara session delegate`。不要改用运行时自带的 Task 或子代理。",
+        ("en", false) => "This is a later message in the same chat. Finish the order under this run's role. Write the result in the reply; the system hands it back.",
+        ("zh-TW", false) => "這是同一段聊天裡的後續訊息。按本次角色做完這張單。結果寫在回答裡，系統會交回。",
+        ("ja", false) => "これは同じチャットの続きです。今回の役割で依頼を終えてください。結果は返答に書き、システムが戻します。",
+        ("ko", false) => "같은 대화의 후속 메시지입니다. 이번 역할로 맡은 일을 끝내세요. 결과는 답변에 쓰고, 시스템이 돌려줍니다.",
+        (_, false) => "这是同一段聊天里的后续消息。按本次角色做完这张单。结果写在回答里，系统会交回。",
     };
-    format!("{role}\n{again}")
+    let roster = roster.trim();
+    if roster.is_empty() {
+        format!("{role}\n{again}")
+    } else {
+        format!("{role}\n{again}\n{roster}")
+    }
 }
 
 fn ui_commands(locale: &str, _workflow_node: bool, terminal: bool) -> String {
@@ -842,8 +858,12 @@ multara task get <id>
 multara task create --title \"...\" --description \"...\" --assignee <agentId> --status todo|backlog --project <id> [--parent <taskId>]
 multara task status <id> <status>
 multara task assign <id> --to <agentId>
-multara session reply --to <agentId> --text \"...\" [--need-reply]
-multara session reply --text \"...\" [--outside] [--comment]
+multara session delegate --to <id|name> --brief \"...\" [--after <delegationId>]
+multara session reference --agent <id> --reason \"...\"
+multara session cancel --delegation <id>
+multara session discuss --with <id,id> --topic \"...\" [--turns 6]
+multara session next --to <id>
+multara session note --text \"...\"
 {task_id_note}
 multara agent list
 multara agent get <id>
@@ -923,10 +943,6 @@ mod tests {
 
     #[test]
     fn role_follows_the_selected_owner() {
-        assert!(is_lead(false, false, false, true));
-        assert!(!is_lead(true, false, false, true));
-        assert!(!is_lead(false, true, false, true));
-        assert!(!is_lead(false, false, true, true));
         let owner = build(RuntimeBrief {
             agent_id: "docs",
             agent_name: "文档",
@@ -946,23 +962,23 @@ mod tests {
             memory_dir: "/tmp/multara-agent-memories/docs",
             memory_excerpt: "prefers tabs",
         });
-        assert!(owner.contains("你是负责人"));
+        assert!(owner.contains("你是本会话的负责人"));
         assert!(owner.contains("/tmp/multara-agent-memories/docs"));
         assert!(owner.contains("prefers tabs"));
-        assert!(owner.contains("按这句话指定人"));
-        assert!(owner.contains("回复从结果写起"));
-        assert!(!owner.contains("先查名单再决定"));
+        assert!(owner.contains("session delegate"));
+        assert!(owner.contains("队友"));
+        assert!(!owner.contains("直接 @"));
         assert!(!owner.contains("你是被指派的人"));
-        let follow_up = resume_role_reminder("zh-CN", true);
-        assert!(follow_up.contains("按这条消息的文字重新决定"));
+        let follow_up = resume_role_reminder("zh-CN", true, "- **文档** (`docs`) — 写说明");
+        assert!(follow_up.contains("重新决定谁来做"));
         assert!(follow_up.contains("后续消息"));
-        assert!(follow_up.contains("回复从结果写起"));
-        assert!(!follow_up.contains("先查名单再派"));
-        assert!(follow_up.contains("session reply --to"));
+        assert!(follow_up.contains("session reply"));
+        assert!(follow_up.contains("session delegate"));
+        assert!(follow_up.contains("文档"));
         assert!(!follow_up.contains("你是被指派的人"));
-        let follow_up_assignee = resume_role_reminder("zh-CN", false);
-        assert!(follow_up_assignee.contains("你在这张卡片里做事"));
-        assert!(follow_up_assignee.contains("不发送就把结果留在卡片里"));
+        let follow_up_assignee = resume_role_reminder("zh-CN", false, "");
+        assert!(follow_up_assignee.contains("你在做 {from} 派给你的一张单"));
+        assert!(follow_up_assignee.contains("系统会交给"));
         let assignee = build(RuntimeBrief {
             agent_id: "docs",
             agent_name: "文档",
@@ -982,19 +998,33 @@ mod tests {
             memory_dir: "",
             memory_excerpt: "",
         });
-        assert!(assignee.contains("你在这张卡片里做事"));
-        assert!(!assignee.contains("你是负责人"));
+        assert!(assignee.contains("你在做 {from} 派给你的一张单"));
+        assert!(!assignee.contains("你是本会话的负责人"));
         assert!(!assignee.contains("优先指派"));
         let hint = mention_hint(
             "zh-CN",
             &[
-                ("agent".into(), "docs".into()),
-                ("agent".into(), "qa".into()),
+                MentionHintLine {
+                    kind: "agent".into(),
+                    id: "docs".into(),
+                    name: "文档".into(),
+                    duty: "写说明".into(),
+                    intent: "do".into(),
+                },
+                MentionHintLine {
+                    kind: "agent".into(),
+                    id: "qa".into(),
+                    name: "测试".into(),
+                    duty: "验收".into(),
+                    intent: "auto".into(),
+                },
             ],
             true,
         );
-        assert!(hint.contains("agent:docs"));
-        assert!(hint.contains("agent:qa"));
+        assert!(hint.contains("docs"));
+        assert!(hint.contains("qa"));
+        assert!(hint.contains("写说明"));
+        assert!(hint.contains("让他做"));
     }
 
     #[test]
@@ -1014,13 +1044,12 @@ mod tests {
              INSERT INTO tasks (id, session_id, title, description, agent_id, status, created_at, updated_at)
                VALUES ('task-id', 'task', '任务', '', 'docs', 'todo', 'now', 'now');",
         ).unwrap();
-        assert!(session_is_lead(&db, "chat", "miku", false).unwrap());
-        assert!(!session_is_lead(&db, "chat", "docs", false).unwrap());
-        assert!(!session_is_lead(&db, "chat", "miku", true).unwrap());
-        assert!(session_is_lead(&db, "squad", "docs", false).unwrap());
-        assert!(!session_is_lead(&db, "squad", "miku", false).unwrap());
-        assert!(!session_is_lead(&db, "task", "docs", false).unwrap());
-        assert!(!session_is_lead(&db, "missing", "miku", false).unwrap());
+        assert!(session_is_lead(&db, "chat", "miku").unwrap());
+        assert!(!session_is_lead(&db, "chat", "docs").unwrap());
+        assert!(session_is_lead(&db, "squad", "docs").unwrap());
+        assert!(!session_is_lead(&db, "squad", "miku").unwrap());
+        assert!(session_is_lead(&db, "task", "docs").unwrap());
+        assert!(!session_is_lead(&db, "missing", "miku").unwrap());
         for prefix in [
             crate::workflow::WF_NODE_PREFIX,
             crate::workflow::WF_RUN_PREFIX,
@@ -1031,23 +1060,34 @@ mod tests {
                  VALUES (?1, '工作流', 'agent', 'miku', 'now', 'now')",
                 [&session],
             ).unwrap();
-            assert!(!session_is_lead(&db, &session, "miku", false).unwrap());
+            assert!(!session_is_lead(&db, &session, "miku").unwrap());
         }
         db.execute(
             "UPDATE chat_sessions SET target_id='docs' WHERE id='chat'",
             [],
         )
         .unwrap();
-        assert!(session_is_lead(&db, "chat", "docs", false).unwrap());
-        assert!(!session_is_lead(&db, "chat", "miku", false).unwrap());
-        assert!(!session_is_lead(&db, "chat", "docs", true).unwrap());
+        assert!(session_is_lead(&db, "chat", "docs").unwrap());
+        assert!(!session_is_lead(&db, "chat", "miku").unwrap());
     }
 
     #[test]
     fn mention_and_resume_prompts_do_not_override_the_run_role() {
         let mentioned = [
-            ("agent".into(), "docs".into()),
-            ("agent".into(), "qa".into()),
+            MentionHintLine {
+                kind: "agent".into(),
+                id: "docs".into(),
+                name: "文档".into(),
+                duty: "写说明".into(),
+                intent: "auto".into(),
+            },
+            MentionHintLine {
+                kind: "agent".into(),
+                id: "qa".into(),
+                name: "测试".into(),
+                duty: "验收".into(),
+                intent: "ref".into(),
+            },
         ];
         for locale in ["zh-CN", "zh-TW", "en", "ja", "ko"] {
             let owner = role_section(locale, Some(true));
@@ -1059,9 +1099,9 @@ mod tests {
             assert!(!preview.contains(assignee_body));
             for lead in [true, false] {
                 let hint = mention_hint(locale, &mentioned, lead);
-                assert!(hint.contains("agent:docs") && hint.contains("agent:qa"));
+                assert!(hint.contains("docs") && hint.contains("qa"));
                 assert!(!hint.contains(owner_body));
-                let resumed = resume_role_reminder(locale, lead);
+                let resumed = resume_role_reminder(locale, lead, "");
                 assert!(resumed.starts_with(if lead { &owner } else { &assignee }));
                 if !lead {
                     assert!(!resumed.contains(owner_body));
@@ -1074,9 +1114,9 @@ mod tests {
         let assigned = format!(
             "{}\n{}",
             mention_hint("zh-CN", &mentioned, false),
-            resume_role_reminder("zh-CN", false),
+            resume_role_reminder("zh-CN", false, ""),
         );
-        assert!(!assigned.contains("你是负责人"));
+        assert!(!assigned.contains("你是本会话的负责人"));
         assert!(!assigned.contains("优先指派"));
         assert!(!assigned.contains("先查名单再派"));
     }
@@ -1148,8 +1188,8 @@ mod tests {
         assert!(!brief.contains("@@MERGE@@"));
         assert!(brief.contains("工作区花名册"));
         assert!(brief.contains("审稿"));
-        assert!(brief.contains("只有「这次的角色」是负责人时才派；被指派就不要再转派"));
-        assert!(brief.contains("回复从结果写起"));
+        assert!(brief.contains("轮到你自己做时"));
+        assert!(!brief.contains("直接 @"));
         assert!(!brief.contains("不要说「没有适合做这件事的人」"));
         assert!(!brief.contains("自己能做完就不必指派"));
         assert!(!brief.contains("不要访问列表外路径"));
@@ -1181,7 +1221,7 @@ mod tests {
                 });
                 assert!(brief.contains("```multara-questions"), "{locale}");
                 assert!(brief.contains("```multara-ui"), "{locale}");
-                assert!(brief.contains("$MULTARA_TASK_ID"), "{locale}");
+                assert!(brief.contains("MULTARA_TASK_ID"), "{locale}");
                 assert!(
                     brief.contains("/tmp/multara-builtin-skills/<name>/SKILL.md"),
                     "{locale}"
@@ -1263,10 +1303,36 @@ mod tests {
             squads: &[],
             focus_squad_id: None,
         });
-        assert!(text.contains("multara agent list"));
-        assert!(text.contains("不要臆造"));
-        assert!(!text.contains("审稿"));
+        assert!(text.contains("审稿"));
+        assert!(text.contains("a1"));
+        assert!(text.contains("审稿 does work") || text.contains("does work"));
         assert!(!text.contains("### 智能体"));
+    }
+
+    #[test]
+    fn lead_brief_lists_delegate_and_teammates_without_direct_at() {
+        let brief = build(RuntimeBrief {
+            agent_id: "miku",
+            agent_name: "Miku",
+            identity_block: "你是 Miku。",
+            workspace: "",
+            skill_names: &["multara-lead"],
+            skill_root: "/tmp/multara-builtin-skills",
+            user_skill_context: "",
+            roster: "- **前端** (`fe`) — 改界面",
+            has_project_workspace: false,
+            genui_enabled: false,
+            canvas_enabled: false,
+            terminal_enabled: false,
+            workflow_node: false,
+            locale: "zh-CN",
+            lead: Some(true),
+            memory_dir: "",
+            memory_excerpt: "",
+        });
+        assert!(brief.contains("session delegate"));
+        assert!(brief.contains("前端"));
+        assert!(!brief.contains("直接 @"));
     }
 
     #[test]

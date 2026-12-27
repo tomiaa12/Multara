@@ -25,6 +25,7 @@ const CATALOGS: &[(&str, &str)] = &[
     ),
     ("canvas", include_str!("../locales/canvas.json")),
     ("workflow", include_str!("../locales/workflow.json")),
+    ("delegation", include_str!("../locales/delegation.json")),
 ];
 
 type Catalog = HashMap<String, HashMap<String, String>>;

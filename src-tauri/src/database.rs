@@ -71,7 +71,7 @@ pub fn open_file_light(path: &Path) -> Result<Connection, String> {
 }
 
 /// 每次给 `migrate` 加了结构变化都要加一，否则 CLI 的轻量打开会跳过新迁移。
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// 负数表示 KiB。
 const CACHE_SIZE_KIB: i64 = 16 * 1024;
@@ -101,6 +101,7 @@ impl AppState {
 }
 
 pub(crate) fn migrate(db: &Connection) -> rusqlite::Result<()> {
+    let previous_version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
     db.execute_batch(
         "
         PRAGMA foreign_keys = ON;
@@ -616,6 +617,67 @@ pub(crate) fn migrate(db: &Connection) -> rusqlite::Result<()> {
     ensure_column(&columns, "agent_runs", "turn_id", "TEXT")?;
     ensure_column(
         &columns,
+        "agent_runs",
+        "kind",
+        "TEXT NOT NULL DEFAULT 'user'",
+    )?;
+    ensure_column(&columns, "agent_runs", "delegation_id", "TEXT")?;
+    ensure_column(&columns, "agent_runs", "root_run_id", "TEXT")?;
+    ensure_column(&columns, "agent_runs", "batch_id", "TEXT")?;
+    db.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS delegations (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          turn_id TEXT,
+          root_run_id TEXT NOT NULL,
+          batch_id TEXT NOT NULL,
+          parent_id TEXT,
+          kind TEXT NOT NULL DEFAULT 'task',
+          from_agent_id TEXT NOT NULL,
+          to_agent_id TEXT,
+          brief TEXT NOT NULL,
+          after_id TEXT,
+          status TEXT NOT NULL,
+          result TEXT,
+          delivered_run_id TEXT,
+          participants TEXT,
+          max_turns INTEGER,
+          turns_used INTEGER NOT NULL DEFAULT 0,
+          next_agent_id TEXT,
+          created_at TEXT NOT NULL,
+          finished_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_delegations_batch ON delegations(batch_id, status);
+        CREATE TABLE IF NOT EXISTS message_mentions (
+          message_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          target_id TEXT NOT NULL,
+          intent TEXT NOT NULL DEFAULT 'auto',
+          outcome TEXT,
+          reason TEXT,
+          PRIMARY KEY (message_id, kind, target_id)
+        );
+        ",
+    )?;
+    db.execute(
+        "UPDATE agent_runs SET root_run_id=id WHERE root_run_id IS NULL OR root_run_id=''",
+        [],
+    )?;
+    db.execute(
+        "UPDATE agent_runs SET batch_id=id WHERE batch_id IS NULL OR batch_id=''",
+        [],
+    )?;
+    if previous_version < 10 {
+        // 旧派活链无法迁到新模型：未结束的旧 run 直接取消，历史消息仍可显示。
+        db.execute(
+            "UPDATE agent_runs SET status='cancelled', completed_at=COALESCE(completed_at, created_at)
+             WHERE status IN ('queued', 'running')",
+            [],
+        )?;
+    }
+    ensure_column(
+        &columns,
         "chat_sessions",
         "project_id",
         "TEXT REFERENCES projects(id) ON DELETE CASCADE",
@@ -993,6 +1055,14 @@ pub(crate) fn recover_interrupted_runs(db: &Connection) -> rusqlite::Result<()> 
              WHERE id=?2 AND status='running'",
             params![now, run_id],
         )?;
+        let _ = crate::ops::delegation::on_run_finished(
+            db,
+            &run_id,
+            "failed",
+            &content,
+            Some(&reason),
+            &now,
+        );
         let _ = crate::ops::task::sync_from_run(db, &session_id, "failed", &now);
     }
     db.execute(

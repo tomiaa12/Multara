@@ -72,14 +72,7 @@ fn session_lead(app: &AppHandle, run: &QueuedRun) -> bool {
     let Ok(db) = state.lock_db() else {
         return false;
     };
-    let parent_run: bool = db
-        .query_row(
-            "SELECT parent_run_id IS NOT NULL FROM agent_runs WHERE id=?1",
-            [&run.id],
-            |row| row.get(0),
-        )
-        .unwrap_or(true);
-    runtime_brief::session_is_lead(&db, &run.session_id, &run.agent_id, parent_run).unwrap_or(false)
+    runtime_brief::session_is_lead(&db, &run.session_id, &run.agent_id).unwrap_or(false)
 }
 
 pub fn dispatch(app: AppHandle) {
@@ -1206,10 +1199,12 @@ pub fn stop(app: &AppHandle, run_id: &str) -> Result<(), String> {
     if status != "queued" && status != "running" {
         return Err(tr!("任务已经结束"));
     }
-    // 先标 stopped，让 spawn 收尾时带着已流式输出的正文 finish；不要在这里用空内容覆盖气泡。
+    // 先取消本会话未结束的派单，再标 stopped。收尾时不再叫醒任何人。
     {
         let state = app.state::<AppState>();
         let db = state.lock_db()?;
+        let now = chrono::Utc::now().to_rfc3339();
+        let _ = crate::ops::delegation::cancel_session(&db, &run.session_id, &now);
         let _ = db.execute(
             "UPDATE agent_runs SET status = 'stopped'
              WHERE id = ?1 AND status IN ('queued', 'running')",
@@ -1520,6 +1515,12 @@ fn dispatch_pending(app: AppHandle) {
                           WHERE settings.runtime_id = r.runtime_id),
                          6
                        )
+                   AND NOT EXISTS (
+                     SELECT 1 FROM agent_runs busy
+                     WHERE busy.session_id = r.session_id
+                       AND busy.agent_id = r.agent_id
+                       AND busy.status = 'running'
+                   )
                  ORDER BY r.created_at, r.id
                  LIMIT 1",
             ) {
@@ -1690,15 +1691,10 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                         .and_then(|(target_type, target_id)| {
                             (target_type == "squad").then_some(target_id)
                         });
-                    // 对齐 Multica：非小队会话不拉全表进 prompt，只给 CLI 指引。
-                    let (agents, squads) = if focus_squad_id.is_some() {
-                        (
-                            crate::ops::agent::list(&db).unwrap_or_default(),
-                            crate::ops::squad::list(&db).unwrap_or_default(),
-                        )
-                    } else {
-                        (Vec::new(), Vec::new())
-                    };
+                    let (agents, squads) = (
+                        crate::ops::agent::list(&db).unwrap_or_default(),
+                        crate::ops::squad::list(&db).unwrap_or_default(),
+                    );
                     runtime_brief::build_roster(runtime_brief::RosterBuild {
                         locale,
                         agents: &agents,
@@ -1720,7 +1716,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             } else {
                 crate::agent_memory::excerpt(std::path::Path::new(&memory_dir))
             };
-            let brief = runtime_brief::build(runtime_brief::RuntimeBrief {
+            let mut brief = runtime_brief::build(runtime_brief::RuntimeBrief {
                 agent_id: &run.agent_id,
                 agent_name: &run.agent_name,
                 identity_block: &identity,
@@ -1744,7 +1740,30 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 memory_dir: &memory_dir,
                 memory_excerpt: &memory_excerpt,
             });
+            if !lead {
+                if let Some(from) = app
+                    .state::<AppState>()
+                    .lock_db()
+                    .ok()
+                    .and_then(|db| crate::ops::delegation::run_from_name(&db, &run.id))
+                {
+                    brief = runtime_brief::fill_member_from(&brief, &from);
+                }
+            }
             let assignment = {
+                let prepared = app
+                    .state::<AppState>()
+                    .lock_db()
+                    .ok()
+                    .and_then(|db| {
+                        crate::ops::delegation::prepare_run_start(
+                            &db,
+                            &run.id,
+                            &chrono::Utc::now().to_rfc3339(),
+                        )
+                        .ok()
+                    })
+                    .unwrap_or_else(|| run.assignment.clone());
                 let extra = app
                     .state::<AppState>()
                     .lock_db()
@@ -1752,8 +1771,8 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                     .and_then(|db| crate::channel::feishu_send::prompt_for_run(&db, &run.id).ok())
                     .filter(|text| !text.is_empty());
                 match extra {
-                    Some(extra) => format!("{}\n\n{extra}", run.assignment),
-                    None => run.assignment.clone(),
+                    Some(extra) => format!("{prepared}\n\n{extra}"),
+                    None => prepared,
                 }
             };
             let prompt = conversation::build_prompt(
@@ -1765,7 +1784,17 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             );
             // 续接时简报被丢掉，负责人角色和分支合并方向要跟这一轮走。
             let prompt = if resume_id.is_some() && conversation::resumes_via_cli(&launch_provider) {
-                let mut extra = runtime_brief::resume_role_reminder(locale, lead);
+                let mut extra = runtime_brief::resume_role_reminder(locale, lead, &roster);
+                if !lead {
+                    if let Some(from) = app
+                        .state::<AppState>()
+                        .lock_db()
+                        .ok()
+                        .and_then(|db| crate::ops::delegation::run_from_name(&db, &run.id))
+                    {
+                        extra = runtime_brief::fill_member_from(&extra, &from);
+                    }
+                }
                 if workspace_context.2 {
                     extra.push('\n');
                     extra.push_str(&runtime_brief::merge_directive(locale, &skill_root_text));
@@ -1829,6 +1858,10 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             .unwrap_or(run.runtime_id.as_str())
             .to_string();
         let mut launch_args = args;
+        if session_lead(&app, &run) && matches!(launch_provider.as_str(), "claude" | "codebuddy") {
+            // Claude Code 用 --disallowedTools 关掉内置 Task/子代理，负责人必须走 session delegate。
+            launch_args.extend(["--disallowedTools".into(), "Task".into()]);
+        }
         if let Some(gateway) = &gateway {
             let insertion = launch_args
                 .iter()
@@ -4366,7 +4399,7 @@ fn finish(
     let completed_at = Utc::now();
     let mut elapsed_ms = None;
     let mut parent_followups: Vec<crate::ops::task::ParentFollowup> = Vec::new();
-    let mut card_wake: Option<crate::ops::session::CardWake> = None;
+    let mut delegation_wake: Vec<(String, String)> = Vec::new();
     let mut plan_item = None;
     if let Ok(db) = state.lock_db() {
         elapsed_ms = db
@@ -4544,13 +4577,16 @@ fn finish(
             status,
             &completed_at.to_rfc3339(),
         );
-        if status == "completed" {
-            let now = completed_at.to_rfc3339();
-            if let Ok(Some(wake)) =
-                crate::ops::session::wake_required_reply(&db, &run.id, output, &now)
-            {
-                card_wake = Some(wake);
-            }
+        let now = completed_at.to_rfc3339();
+        if let Ok(outcome) = crate::ops::delegation::on_run_finished(
+            &db,
+            &run.id,
+            status,
+            output,
+            error.as_deref(),
+            &now,
+        ) {
+            delegation_wake = outcome.queued;
         }
         if status == "completed" || status == "failed" {
             let now = completed_at.to_rfc3339();
@@ -4600,10 +4636,10 @@ fn finish(
             );
         }
     }
-    if let Some(wake) = &card_wake {
-        let _ = app.emit("session-messages-changed", &wake.session_id);
-        if wake.enqueued {
-            notify_run(app, &wake.run_id, &wake.session_id, &wake.agent_id, "queued");
+    if !delegation_wake.is_empty() {
+        let _ = app.emit("session-messages-changed", &run.session_id);
+        for (run_id, agent_id) in &delegation_wake {
+            notify_run(app, run_id, &run.session_id, agent_id, "queued");
         }
     }
     crate::channel::outbound::on_run_finished(app, &run.session_id);
@@ -4826,17 +4862,15 @@ fn save_terminal_message(
     let quick_actions_json = "[]".to_string();
     let parents: Option<String> = db
         .query_row(
-            "SELECT parent.agent_id
-             FROM agent_runs child
-             JOIN agent_runs parent ON parent.id = child.parent_run_id
-             WHERE child.id = ?1",
+            "SELECT d.from_agent_id
+             FROM agent_runs r
+             JOIN delegations d ON d.id = r.delegation_id
+             WHERE r.id = ?1",
             [&run.id],
             |row| row.get(0),
         )
         .ok();
-    // 卡片里的收口：只有真正回复并叫起对方时才写成 message，界面才画 @。
-    let required_reply = status == "completed"
-        && crate::ops::session::card_close_is_required_reply(db, &run.id, final_text);
+    let required_reply = false;
     let (content, message_kind) = if parents.is_some() {
         if required_reply {
             (final_text.to_string(), "message")
@@ -5050,10 +5084,6 @@ fn is_declination(text: &str) -> bool {
 /// 收口时会故意不落消息的正文：空着，或整段都是「不回复」套话。
 pub(crate) fn terminal_text_is_silent(text: &str) -> bool {
     matches!(classify_card_reply(text), CardReply::Silent)
-}
-
-pub(crate) fn assignment_text_is_declination(text: &str) -> bool {
-    is_declination(text)
 }
 
 /// 卡片收口正文：空着或「不回复」套话都不展示；「评论：」留在卡片里；其余在没有叫起对方时也留在卡片里。
@@ -5805,13 +5835,27 @@ fn replace_assignment(mut args: Vec<String>, assignment: &str, prompt: &str) -> 
     args
 }
 
+fn run_launch_mode(app: &AppHandle, run: &QueuedRun) -> RunMode {
+    let readonly = app
+        .state::<AppState>()
+        .lock_db()
+        .ok()
+        .is_some_and(|db| crate::ops::delegation::run_readonly(&db, &run.id));
+    if readonly {
+        RunMode::Plan
+    } else {
+        run.mode
+    }
+}
+
 fn execution_for(
     app: &AppHandle,
     run: &QueuedRun,
     assignment: &str,
 ) -> Result<(std::path::PathBuf, Vec<String>, u8), String> {
+    let mode = run_launch_mode(app, run);
     if !run.runtime_id.starts_with("custom:") {
-        return runtime::execution(&run.runtime_id, assignment, run.mode);
+        return runtime::execution(&run.runtime_id, assignment, mode);
     }
     let launch = custom_runtime_launch(app, &run.runtime_id)?;
     let detected = runtime::detect_custom(
@@ -5841,7 +5885,7 @@ fn execution_for(
         "",
         "",
         &launch.wire_api,
-        run.mode,
+        mode,
     );
     Ok((path, args, launch.limit.clamp(1, 6)))
 }
@@ -8491,7 +8535,10 @@ mod tests {
              VALUES
                ('parent', 's', 'lead', 'cursor', 'ask', 'completed', 't', 'auto'),
                ('child', 's', 'member', 'cursor', 'do', 'running', 't', 'agent');
-             UPDATE agent_runs SET parent_run_id='parent' WHERE id='child';",
+             UPDATE agent_runs SET parent_run_id='parent', delegation_id='d1' WHERE id='child';
+             INSERT INTO delegations
+               (id, session_id, root_run_id, batch_id, kind, from_agent_id, to_agent_id, brief, status, created_at)
+             VALUES ('d1', 's', 'parent', 'parent', 'task', 'lead', 'member', 'do', 'running', 't');",
         )
         .unwrap();
         let run = super::QueuedRun {
@@ -8526,25 +8573,5 @@ mod tests {
             .unwrap();
         assert_eq!(kind, "card_note");
         assert_eq!(audience, "lead");
-
-        db.execute("UPDATE agent_runs SET need_reply=1 WHERE id='child'", [])
-            .unwrap();
-        super::save_terminal_message(
-            &db,
-            &run,
-            "completed",
-            "SIT 库状态满足接口准入",
-            None,
-            None,
-            "t3",
-        );
-        let kind: String = db
-            .query_row(
-                "SELECT message_kind FROM messages WHERE id='run:child'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(kind, "message");
     }
 }

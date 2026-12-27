@@ -73,6 +73,7 @@ export type WorkspacePrepJob = {
 export const useAppStore = defineStore("app", () => {
   const data = ref<BootstrapData | null>(null);
   const messages = ref<Record<string, ChatMessage[]>>({});
+  const delegations = ref<Record<string, backend.SessionDelegation[]>>({});
   const loading = ref(false);
   /** 运行时列表在首屏后后台探测；为 false 时 `data.runtimes` 还不可信，界面显示「检测中」。 */
   const runtimesReady = ref(false);
@@ -115,6 +116,7 @@ export const useAppStore = defineStore("app", () => {
     immediate?: boolean;
     source?: MessageSourceInput;
     feishuRecipients?: FeishuRecipientInput[];
+    mentions?: { kind: string; id: string; intent: string }[];
     createdAt: string;
   };
   const queuedMessages = ref<QueuedMessage[]>([]);
@@ -1397,13 +1399,26 @@ export const useAppStore = defineStore("app", () => {
       const status = runStates.value[message.runId]?.status;
       return status === "queued" || status === "running";
     });
-    if (hasLive) return;
-    if (current?.length) return;
+    if (hasLive) {
+      delegations.value[sessionId] = await backend.listSessionDelegations(sessionId);
+      return;
+    }
+    if (current?.length) {
+      delegations.value[sessionId] = await backend.listSessionDelegations(sessionId);
+      return;
+    }
     messages.value[sessionId] = await backend.listChatMessages(sessionId);
+    delegations.value[sessionId] = await backend.listSessionDelegations(sessionId);
   }
 
   async function refreshMessages(sessionId: string) {
     messages.value[sessionId] = await backend.listChatMessages(sessionId);
+    delegations.value[sessionId] = await backend.listSessionDelegations(sessionId);
+  }
+
+  async function cancelDelegation(sessionId: string, delegationId: string) {
+    await backend.cancelDelegation(delegationId);
+    await refreshMessages(sessionId);
   }
 
   function persistOpenSessionTabs() {
@@ -1766,7 +1781,7 @@ export const useAppStore = defineStore("app", () => {
     content: string,
     sessionId = activeSessionId.value,
     attachments: MessageAttachmentInput[] = [],
-    options: { priority?: boolean; mode?: RunMode; source?: MessageSourceInput; feishuRecipients?: FeishuRecipientInput[] } = {},
+    options: { priority?: boolean; mode?: RunMode; source?: MessageSourceInput; feishuRecipients?: FeishuRecipientInput[]; mentions?: { kind: string; id: string; intent: string }[] } = {},
   ) {
     const text = content.trim();
     if (!text && !attachments.length) return;
@@ -1781,6 +1796,7 @@ export const useAppStore = defineStore("app", () => {
       createdAt: new Date().toISOString(),
       ...(options.source ? { source: options.source } : {}),
       ...(options.feishuRecipients?.length ? { feishuRecipients: options.feishuRecipients } : {}),
+      ...(options.mentions?.length ? { mentions: options.mentions } : {}),
     };
     if (options.priority) queuedMessages.value.unshift(item);
     else queuedMessages.value.push(item);
@@ -2203,20 +2219,15 @@ export const useAppStore = defineStore("app", () => {
   }
 
   function sendQueued(next: QueuedMessage) {
-    if (next.feishuRecipients?.length) {
-      return backend.sendMessage(
-        next.sessionId,
-        next.content,
-        next.attachments,
-        next.requestedMode,
-        next.source,
-        next.feishuRecipients,
-      );
-    }
-    if (next.source) {
-      return backend.sendMessage(next.sessionId, next.content, next.attachments, next.requestedMode, next.source);
-    }
-    return backend.sendMessage(next.sessionId, next.content, next.attachments, next.requestedMode);
+    return backend.sendMessage(
+      next.sessionId,
+      next.content,
+      next.attachments,
+      next.requestedMode,
+      next.source,
+      next.feishuRecipients,
+      next.mentions,
+    );
   }
 
   async function sendQueuedMessage(next: QueuedMessage) {
@@ -2521,6 +2532,8 @@ export const useAppStore = defineStore("app", () => {
     abortMergeSession,
     leaveMergeSession,
     stopActiveRun,
+    delegations,
+    cancelDelegation,
     stopSessionRuns,
     withdrawUnansweredPrompt,
   };

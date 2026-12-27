@@ -2,12 +2,15 @@
 import { describe, expect, test } from "vitest";
 import {
   chipLabel,
+  collectMentions,
   feishuRecipients,
   formatAgentPrompt,
   locatedChipPath,
   isOversizedInlineSelection,
   isPastedImage,
   MAX_INLINE_SELECTION_LINES,
+  mentionIntentOf,
+  nextMentionIntent,
   nodesWithPlanApproveChip,
   parseUserPromptNodes,
   titleSeedText,
@@ -298,10 +301,29 @@ describe("parseUserPromptNodes", () => {
       expect(content).not.toContain("你是负责人");
       expect(parseUserPromptNodes(content)).toEqual(nodes);
       if (!directMentions) {
-        expect(content).toContain("尚未派发，不改变本轮角色");
-        expect(content).toContain("不因这份候选名单获得转派权限");
+        expect(content).toContain("尚未派发");
+        expect(content).toContain("仅参考就不要派");
       }
     }
+  });
+
+  test("round-trips a squad mention", () => {
+    const nodes: ComposerNode[] = [
+      { type: "text", value: "请 " },
+      {
+        type: "chip",
+        id: "squad:sq-1",
+        referenceId: "sq-1",
+        referenceKind: "squad",
+        label: "审查小队",
+      },
+      { type: "text", value: " 看一下" },
+    ];
+    const content = formatAgentPrompt(nodes, { directMentions: true });
+    expect(content).toContain("[实体引用] squad sq-1 ");
+    expect(parseUserPromptNodes(content)).toEqual(nodes);
+    expect(visiblePromptText(content)).toBe("请 @审查小队 看一下");
+    expect(collectMentions(nodes)).toEqual([{ kind: "squad", id: "sq-1", intent: "auto" }]);
   });
 
   test("round-trips a workflow mention", () => {
@@ -336,6 +358,81 @@ describe("parseUserPromptNodes", () => {
     expect(content).toContain("[实体引用] automation auto-1 ");
     expect(parseUserPromptNodes(content)).toEqual(nodes);
     expect(visiblePromptText(content)).toContain("日报");
+  });
+});
+
+describe("mention intent", () => {
+  test("cycles auto, do, and ref", () => {
+    expect(nextMentionIntent("auto")).toBe("do");
+    expect(nextMentionIntent("do")).toBe("ref");
+    expect(nextMentionIntent("ref")).toBe("auto");
+  });
+
+  test("defaults missing or unknown intent to auto", () => {
+    expect(mentionIntentOf({
+      type: "chip",
+      id: "agent:a1",
+      referenceId: "a1",
+      referenceKind: "agent",
+      label: "甲",
+    })).toBe("auto");
+    expect(mentionIntentOf({
+      type: "chip",
+      id: "agent:a1",
+      referenceId: "a1",
+      referenceKind: "agent",
+      label: "甲",
+      intent: "do",
+    })).toBe("do");
+  });
+
+  test("collects only agent and squad mentions with their intent", () => {
+    const nodes: ComposerNode[] = [
+      { type: "text", value: "请 " },
+      {
+        type: "chip",
+        id: "agent:a1",
+        referenceId: "a1",
+        referenceKind: "agent",
+        label: "甲",
+        intent: "do",
+      },
+      {
+        type: "chip",
+        id: "squad:s1",
+        referenceId: "s1",
+        referenceKind: "squad",
+        label: "小队",
+      },
+      {
+        type: "chip",
+        id: "skill:k1",
+        referenceId: "k1",
+        referenceKind: "skill",
+        label: "技能",
+      },
+    ];
+    expect(collectMentions(nodes)).toEqual([
+      { kind: "agent", id: "a1", intent: "do" },
+      { kind: "squad", id: "s1", intent: "auto" },
+    ]);
+  });
+
+  test("keeps the assignment block when mentions are not sent as structured payload", () => {
+    const nodes: ComposerNode[] = [
+      {
+        type: "chip",
+        id: "agent:a1",
+        referenceId: "a1",
+        referenceKind: "agent",
+        label: "甲",
+        intent: "ref",
+      },
+    ];
+    const content = formatAgentPrompt(nodes);
+    expect(content).toContain("[指派要求]");
+    expect(content).toContain("agent:a1:甲");
+    expect(formatAgentPrompt(nodes, { directMentions: true })).not.toContain("[指派要求]");
   });
 });
 

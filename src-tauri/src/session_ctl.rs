@@ -1,4 +1,4 @@
-//! 智能体经 `MULTARA_CTL` 在运行中回报一条中途进展（`session.reply`）。
+//! 智能体经 `MULTARA_CTL` 在运行中派单、讨论、取消或留言。
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
@@ -24,14 +24,6 @@ impl SessionCtlError {
     }
 }
 
-fn flag_bool(args: &Value, key: &str) -> bool {
-    match args.get(key) {
-        Some(Value::Bool(value)) => *value,
-        Some(Value::String(value)) => value == "true" || value == "1",
-        _ => false,
-    }
-}
-
 fn text(args: &Value, key: &str) -> Option<String> {
     args.get(key)
         .and_then(Value::as_str)
@@ -40,101 +32,177 @@ fn text(args: &Value, key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+fn session_id_of(app: &AppHandle, run_id: &str) -> Option<String> {
+    let state = app.state::<AppState>();
+    let db = state.lock_db().ok()?;
+    db.query_row(
+        "SELECT session_id FROM agent_runs WHERE id=?1",
+        [run_id],
+        |row| row.get(0),
+    )
+    .ok()
+}
+
+fn fail_visible(app: &AppHandle, run_id: &str, message: &str) {
+    if let Some(session_id) = session_id_of(app, run_id) {
+        if let Ok(db) = app.state::<AppState>().lock_db() {
+            crate::ops::delegation::user_visible_error(
+                &db,
+                &session_id,
+                message,
+                &chrono::Utc::now().to_rfc3339(),
+            );
+        }
+        let _ = app.emit("session-messages-changed", session_id);
+    }
+}
+
 pub fn dispatch(
     app: &AppHandle,
     ctx: &RunCtx,
     method: &str,
     args: &Value,
 ) -> Result<Value, SessionCtlError> {
-    if method != "reply" {
-        return Err(SessionCtlError::new(
+    let now = chrono::Utc::now().to_rfc3339();
+    match method {
+        "reply" => Err(SessionCtlError::new(
+            "session.removed",
+            tr!("session reply 已废弃。派活用 multara session delegate --to <id> --brief \"…\"；中途留言用 multara session note --text \"…\"。"),
+        )),
+        "delegate" => {
+            let target = text(args, "to")
+                .ok_or_else(|| SessionCtlError::new("session.invalid_args", tr!("缺少 --to")))?;
+            let brief = text(args, "brief")
+                .ok_or_else(|| SessionCtlError::new("session.invalid_args", tr!("缺少 --brief")))?;
+            let after = text(args, "after");
+            let sent = {
+                let state = app.state::<AppState>();
+                let db = state
+                    .lock_db()
+                    .map_err(|error| SessionCtlError::new("session.internal", error))?;
+                crate::ops::delegation::delegate(
+                    &db,
+                    &ctx.run_id,
+                    &target,
+                    &brief,
+                    after.as_deref(),
+                    &now,
+                )
+                .map_err(|error| {
+                    fail_visible(app, &ctx.run_id, &error);
+                    SessionCtlError::new("session.failed", error)
+                })?
+            };
+            let _ = app.emit("session-messages-changed", sent.session_id.clone());
+            executor::dispatch(app.clone());
+            Ok(json!({
+                "ok": true,
+                "delegationId": sent.id,
+                "status": sent.status,
+                "hint": "结果回来会叫你，现在可以结束本轮",
+            }))
+        }
+        "reference" => {
+            let agent = text(args, "agent")
+                .ok_or_else(|| SessionCtlError::new("session.invalid_args", tr!("缺少 --agent")))?;
+            let reason = text(args, "reason")
+                .ok_or_else(|| SessionCtlError::new("session.invalid_args", tr!("缺少 --reason")))?;
+            let state = app.state::<AppState>();
+            let db = state
+                .lock_db()
+                .map_err(|error| SessionCtlError::new("session.internal", error))?;
+            crate::ops::delegation::reference(&db, &ctx.run_id, &agent, &reason, &now).map_err(
+                |error| {
+                    fail_visible(app, &ctx.run_id, &error);
+                    SessionCtlError::new("session.failed", error)
+                },
+            )?;
+            Ok(json!({ "ok": true }))
+        }
+        "cancel" => {
+            let id = text(args, "delegation").ok_or_else(|| {
+                SessionCtlError::new("session.invalid_args", tr!("缺少 --delegation"))
+            })?;
+            let outcome = {
+                let state = app.state::<AppState>();
+                let db = state
+                    .lock_db()
+                    .map_err(|error| SessionCtlError::new("session.internal", error))?;
+                crate::ops::delegation::cancel(&db, &id, &now).map_err(|error| {
+                    fail_visible(app, &ctx.run_id, &error);
+                    SessionCtlError::new("session.failed", error)
+                })?
+            };
+            let _ = app.emit("session-messages-changed", outcome.session_id.clone());
+            for (run_id, agent_id) in &outcome.queued {
+                executor::notify_run(app, run_id, &outcome.session_id, agent_id, "queued");
+            }
+            executor::dispatch(app.clone());
+            Ok(json!({ "ok": true }))
+        }
+        "discuss" => {
+            let with = text(args, "with")
+                .ok_or_else(|| SessionCtlError::new("session.invalid_args", tr!("缺少 --with")))?;
+            let topic = text(args, "topic")
+                .ok_or_else(|| SessionCtlError::new("session.invalid_args", tr!("缺少 --topic")))?;
+            let turns = args.get("turns").and_then(Value::as_i64);
+            let sent = {
+                let state = app.state::<AppState>();
+                let db = state
+                    .lock_db()
+                    .map_err(|error| SessionCtlError::new("session.internal", error))?;
+                crate::ops::delegation::discuss(&db, &ctx.run_id, &with, &topic, turns, &now)
+                    .map_err(|error| {
+                        fail_visible(app, &ctx.run_id, &error);
+                        SessionCtlError::new("session.failed", error)
+                    })?
+            };
+            let _ = app.emit("session-messages-changed", sent.session_id.clone());
+            executor::dispatch(app.clone());
+            Ok(json!({
+                "ok": true,
+                "delegationId": sent.id,
+                "status": sent.status,
+            }))
+        }
+        "next" => {
+            let target = text(args, "to")
+                .ok_or_else(|| SessionCtlError::new("session.invalid_args", tr!("缺少 --to")))?;
+            let state = app.state::<AppState>();
+            let db = state
+                .lock_db()
+                .map_err(|error| SessionCtlError::new("session.internal", error))?;
+            crate::ops::delegation::next_speaker(&db, &ctx.run_id, &target).map_err(|error| {
+                fail_visible(app, &ctx.run_id, &error);
+                SessionCtlError::new("session.failed", error)
+            })?;
+            Ok(json!({ "ok": true }))
+        }
+        "note" => {
+            let body = text(args, "text")
+                .ok_or_else(|| SessionCtlError::new("session.invalid_args", tr!("缺少 --text")))?;
+            let message_id = {
+                let state = app.state::<AppState>();
+                let db = state
+                    .lock_db()
+                    .map_err(|error| SessionCtlError::new("session.internal", error))?;
+                crate::ops::delegation::note(&db, &ctx.run_id, &body, &now).map_err(|error| {
+                    fail_visible(app, &ctx.run_id, &error);
+                    SessionCtlError::new("session.failed", error)
+                })?
+            };
+            if let Some(session_id) = session_id_of(app, &ctx.run_id) {
+                let _ = app.emit("session-messages-changed", session_id);
+            }
+            Ok(json!({ "ok": true, "messageId": message_id }))
+        }
+        _ => Err(SessionCtlError::new(
             "session.unknown_method",
             tr!(
                 "未知命令：multara {resource} {verb}",
                 resource = "session",
                 verb = method
             ),
-        ));
+        )),
     }
-    let target = text(args, "to");
-    let text = text(args, "text")
-        .ok_or_else(|| SessionCtlError::new("session.invalid_args", tr!("缺少 --text")))?;
-    let outside = flag_bool(args, "outside");
-    let comment = flag_bool(args, "comment");
-    let need_reply = flag_bool(args, "needReply") || flag_bool(args, "need-reply");
-    if outside && comment {
-        return Err(SessionCtlError::new(
-            "session.invalid_args",
-            tr!("不能同时使用 --outside 和 --comment"),
-        ));
-    }
-    if target.is_some() && (outside || comment) {
-        return Err(SessionCtlError::new(
-            "session.invalid_args",
-            tr!("--to 不能和 --outside 或 --comment 一起用"),
-        ));
-    }
-    if need_reply && target.is_none() {
-        return Err(SessionCtlError::new(
-            "session.invalid_args",
-            tr!("--need-reply 只能和 --to 一起用"),
-        ));
-    }
-    let delivery = if comment {
-        crate::ops::session::ReplyDelivery::Comment
-    } else if outside {
-        crate::ops::session::ReplyDelivery::Outside
-    } else {
-        crate::ops::session::ReplyDelivery::Notify
-    };
-    let now = chrono::Utc::now().to_rfc3339();
-    if let Some(target) = target {
-        let sent = {
-            let state = app.state::<AppState>();
-            let db = state
-                .lock_db()
-                .map_err(|error| SessionCtlError::new("session.internal", error))?;
-            crate::ops::session::assign_to(&db, &ctx.run_id, &target, &text, need_reply, &now)
-                .map_err(|error| SessionCtlError::new("session.failed", error))?
-        };
-        let _ = app.emit("session-messages-changed", sent.session_id.clone());
-        let _ = app.emit("inbox-changed", ());
-        executor::notify_run(
-            app,
-            &sent.run_id,
-            &sent.session_id,
-            &sent.agent_id,
-            "queued",
-        );
-        executor::dispatch(app.clone());
-        return Ok(json!({
-            "ok": true,
-            "messageId": sent.message_id,
-            "runId": sent.run_id,
-            "agentId": sent.agent_id,
-        }));
-    }
-    let result = {
-        let state = app.state::<AppState>();
-        let db = state
-            .lock_db()
-            .map_err(|error| SessionCtlError::new("session.internal", error))?;
-        crate::ops::session::reply(&db, &ctx.run_id, &text, &now, delivery)
-            .map_err(|error| SessionCtlError::new("session.failed", error))?
-    };
-    let _ = app.emit("session-messages-changed", result.session_id.clone());
-    let _ = app.emit("inbox-changed", ());
-    if result.enqueued {
-        if let (Some(run_id), Some(agent_id)) =
-            (result.leader_run_id.as_deref(), result.leader_agent_id.as_deref())
-        {
-            executor::notify_run(app, run_id, &result.session_id, agent_id, "queued");
-            executor::dispatch(app.clone());
-        }
-    }
-    Ok(json!({
-        "ok": true,
-        "messageId": result.message_id,
-        "leaderRunId": result.leader_run_id,
-    }))
 }

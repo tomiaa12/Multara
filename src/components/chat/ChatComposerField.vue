@@ -207,7 +207,24 @@ function createChip(item: ComposerNode & { type: "chip" } | EditorSelectionConte
     chip.dataset.referenceKind = reference.referenceKind;
     chip.dataset.referenceLabel = reference.label;
     chip.dataset.chipKind = reference.referenceKind;
-    chip.title = reference.label;
+    if (reference.referenceKind === "agent" || reference.referenceKind === "squad") {
+      const intent = reference.intent === "do" || reference.intent === "ref" ? reference.intent : "auto";
+      chip.dataset.mentionIntent = intent;
+      chip.title = `${reference.label} · ${t(`chat.mentionIntent.${intent}`)}`;
+      chip.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const current = chip.dataset.mentionIntent === "do" || chip.dataset.mentionIntent === "ref"
+          ? chip.dataset.mentionIntent
+          : "auto";
+        const next = current === "auto" ? "do" : current === "do" ? "ref" : "auto";
+        chip.dataset.mentionIntent = next;
+        chip.title = `${reference.label} · ${t(`chat.mentionIntent.${next}`)}`;
+        chip.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    } else {
+      chip.title = reference.label;
+    }
   } else {
     if (!file) return chip;
     chipText.set(file.id, file.text);
@@ -305,12 +322,14 @@ function contextFromChip(chip: HTMLElement): ComposerNode & { type: "chip" } {
   }
   const referenceKind = chip.dataset.referenceKind;
   if (referenceKind && ["agent", "squad", "skill", "mcp", "task", "requirement", "session", "workflow", "automation"].includes(referenceKind)) {
+    const intent = chip.dataset.mentionIntent;
     return {
       type: "chip",
       id,
       referenceId: chip.dataset.referenceId ?? "",
       referenceKind: referenceKind as ComposerEntityKind,
       label: chip.dataset.referenceLabel ?? "",
+      ...(intent === "do" || intent === "ref" || intent === "auto" ? { intent } : {}),
     };
   }
   const stored = contextById.value.get(id);

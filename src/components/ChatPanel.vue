@@ -22,7 +22,7 @@ import ComposerPasteImages from "./chat/ComposerPasteImages.vue";
 import { buildChatTargetOptions, defaultChatTargetValue } from "./chat/chat-target-options";
 import type { ComposerNode } from "./chat/composer-content";
 import { readComposerDraft, sealComposerDraft, writeComposerDraft } from "../stores/composer-drafts";
-import { feishuRecipients, formatAgentPrompt, isPastedImage, parseUserPromptNodes, visiblePromptText } from "./chat/composer-content";
+import { collectMentions, feishuRecipients, formatAgentPrompt, isPastedImage, parseUserPromptNodes, visiblePromptText } from "./chat/composer-content";
 import ReshuffleModal from "./chat/ReshuffleModal.vue";
 import { countMessagesFrom, reaskTouchesFiles } from "../stores/reask";
 import { useDiffStore } from "../stores/diff";
@@ -33,6 +33,7 @@ import {
 import ChatMessageItem from "./ChatMessageItem.vue";
 import AgentLiveStatus from "./AgentLiveStatus.vue";
 import AssignmentStack from "./chat/AssignmentStack.vue";
+import DelegationCard from "./chat/DelegationCard.vue";
 import {
   assignmentReplies,
   cardLiveAgentId,
@@ -1037,6 +1038,7 @@ async function submit() {
   store.send(content, sessionId, selectedAttachments, {
     ...replyPriority(),
     ...(recipients.length ? { feishuRecipients: recipients } : {}),
+    mentions: collectMentions(serialized.nodes),
   });
 }
 
@@ -2176,6 +2178,12 @@ defineExpose({
         </section>
         </template>
       </ChatThreadList>
+      <DelegationCard
+        v-for="item in store.delegations[session?.id ?? ''] ?? []"
+        :key="item.id"
+        :item="item"
+        @cancel="(id) => session?.id && store.cancelDelegation(session.id, id)"
+      />
       <div v-if="pendingFailure" class="chat-send-failure vs-scroll">
         <div class="chat-queue-heading">
           <span>{{ t("chat.sendNotDelivered") }}</span>

@@ -205,6 +205,11 @@ pub fn save(
     if name.is_empty() {
         return Err(tr!("智能体名称不能为空"));
     }
+    if input.description.trim().is_empty()
+        && input.id.as_deref() != Some(crate::builtin_agents::MIKU_ID)
+    {
+        return Err(tr!("职责描述不能为空"));
+    }
     if !(1..=6).contains(&input.max_concurrent_tasks) {
         return Err(tr!("智能体并发必须在 1 到 6 之间"));
     }
@@ -629,7 +634,7 @@ mod tests {
                 id: Some("spec".into()),
                 name: "前端".into(),
                 avatar: "🤖".into(),
-                description: String::new(),
+                description: "前端实现".into(),
                 instructions: String::new(),
                 runtime_id: "cursor".into(),
                 model: "auto".into(),
@@ -674,7 +679,7 @@ mod tests {
                 id: Some("specialist".into()),
                 name: "Specialist".into(),
                 avatar: "🤖".into(),
-                description: String::new(),
+                description: "专项".into(),
                 instructions: String::new(),
                 runtime_id: "custom:test".into(),
                 model: "auto".into(),

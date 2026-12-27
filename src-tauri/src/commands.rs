@@ -5017,6 +5017,45 @@ fn explicit_chat_targets(content: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+fn mention_hint_lines(
+    db: &rusqlite::Connection,
+    mentioned: &[(String, String)],
+    mentions: &[crate::ops::delegation::MentionInput],
+) -> Vec<crate::runtime_brief::MentionHintLine> {
+    mentioned
+        .iter()
+        .map(|(kind, id)| {
+            let intent = mentions
+                .iter()
+                .find(|item| item.kind == *kind && item.id == *id)
+                .map(|item| item.intent.clone())
+                .unwrap_or_else(|| "auto".into());
+            let (name, duty) = if kind == "squad" {
+                db.query_row(
+                    "SELECT name, description FROM squads WHERE id=?1",
+                    [id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .unwrap_or_else(|_| (id.clone(), String::new()))
+            } else {
+                db.query_row(
+                    "SELECT name, description FROM agents WHERE id=?1",
+                    [id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .unwrap_or_else(|_| (id.clone(), String::new()))
+            };
+            crate::runtime_brief::MentionHintLine {
+                kind: kind.clone(),
+                id: id.clone(),
+                name,
+                duty,
+                intent,
+            }
+        })
+        .collect()
+}
+
 /// 消息里 @ 点名的需求（`[实体引用] requirement <id> …`），按出现顺序去重。
 pub(crate) fn referenced_requirement_ids(content: &str) -> Vec<String> {
     let mut seen = HashSet::new();
@@ -5109,6 +5148,7 @@ pub async fn send_message(
     requested_mode: Option<RunMode>,
     source: Option<MessageSourceInput>,
     feishu_recipients: Option<Vec<crate::channel::feishu_send::FeishuRecipientInput>>,
+    mentions: Option<Vec<crate::ops::delegation::MentionInput>>,
     app: AppHandle,
 ) -> Result<Vec<ChatMessage>, String> {
     let _span = crate::diag::span("send_message");
@@ -5123,6 +5163,7 @@ pub async fn send_message(
             source,
             None,
             feishu_recipients.unwrap_or_default(),
+            mentions.unwrap_or_default(),
         )?;
         Ok(messages)
     })
@@ -5222,6 +5263,7 @@ pub(crate) fn send_channel_message(
         Some(source),
         None,
         Vec::new(),
+        Vec::new(),
     )?;
     Ok(ChannelSendOutcome { run_ids, steered })
 }
@@ -5235,6 +5277,7 @@ fn send_message_inner_ext(
     mut source: Option<MessageSource>,
     assignment_override: Option<String>,
     feishu_recipients: Vec<crate::channel::feishu_send::FeishuRecipientInput>,
+    mentions: Vec<crate::ops::delegation::MentionInput>,
 ) -> Result<(Vec<ChatMessage>, Vec<String>, bool), String> {
     let state = app.state::<AppState>();
     let content = content.trim();
@@ -5341,12 +5384,14 @@ fn send_message_inner_ext(
         let lead = recipient
             .as_deref()
             .map(|agent_id| {
-                crate::runtime_brief::session_is_lead(&db, &session_id, agent_id, false)
+                crate::runtime_brief::session_is_lead(&db, &session_id, agent_id)
             })
             .transpose()
             .map_err(|error| error.to_string())?
             .unwrap_or(false);
-        crate::runtime_brief::mention_hint(crate::app_locale::from_db(&db), &mentioned, lead)
+        let locale = crate::app_locale::from_db(&db);
+        let lines = mention_hint_lines(&db, &mentioned, &mentions);
+        crate::runtime_brief::mention_hint(locale, &lines, lead)
     };
     let can_steer = match steer_agent_id.as_deref() {
         Some(agent_id) => {
@@ -5538,6 +5583,19 @@ fn send_message_inner_ext(
         &user.id,
         &feishu_recipients,
     )?;
+    let recorded = if mentions.is_empty() {
+        mentioned
+            .iter()
+            .map(|(kind, id)| crate::ops::delegation::MentionInput {
+                kind: kind.clone(),
+                id: id.clone(),
+                intent: "auto".into(),
+            })
+            .collect::<Vec<_>>()
+    } else {
+        mentions
+    };
+    crate::ops::delegation::record_mentions(&transaction, &user.id, &recorded)?;
 
     let mut user = user;
     for saved in attachments {
@@ -5888,6 +5946,7 @@ pub(crate) fn plan_action_inner(
         app.clone(),
         source,
         Some(assignment),
+        Vec::new(),
         Vec::new(),
     )?;
     Ok(PlanActionResult {
@@ -6425,6 +6484,33 @@ fn load_session_attachments(
 }
 
 #[tauri::command]
+pub fn list_session_delegations(
+    session_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::ops::delegation::DelegationView>, String> {
+    let db = state.lock_db()?;
+    crate::ops::delegation::list_session(&db, &session_id)
+}
+
+#[tauri::command]
+pub fn cancel_delegation(
+    delegation_id: String,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let now = Utc::now().to_rfc3339();
+    let outcome = {
+        let db = state.lock_db()?;
+        crate::ops::delegation::cancel(&db, &delegation_id, &now)?
+    };
+    for (run_id, agent_id) in outcome.queued {
+        executor::notify_run(&app, &run_id, &outcome.session_id, &agent_id, "queued");
+    }
+    executor::dispatch(app);
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn stop_run(run_id: String, app: AppHandle) -> Result<(), String> {
     let _span = crate::diag::span("stop_run");
     tauri::async_runtime::spawn_blocking(move || executor::stop(&app, &run_id))
@@ -6469,13 +6555,13 @@ pub(crate) fn dispatch(
             let leader_assignment = if guidance.is_empty() {
                 format!(
                     "{}\n\n{}\n{assignment}",
-                    tr!("你是小队队长。先向用户说明任务怎么拆、谁做什么。队员稍后会按你的说明执行，不要假装队员已经做完。"),
+                    tr!("你是小队队长。先向用户说明任务怎么拆、谁做什么。"),
                     tr!("用户需求：")
                 )
             } else {
                 format!(
                     "{}\n\n{}\n{guidance}\n\n{}\n{assignment}",
-                    tr!("你是小队队长。先向用户说明任务怎么拆、谁做什么。队员稍后会按你的说明执行，不要假装队员已经做完。"),
+                    tr!("你是小队队长。先向用户说明任务怎么拆、谁做什么。"),
                     tr!("小队指引："),
                     tr!("用户需求：")
                 )
@@ -6535,6 +6621,10 @@ fn create_run(db: &Connection, run: NewRun<'_>) -> Result<String, String> {
             status: run.status,
             now: run.now,
             mode: run.mode,
+            kind: "user",
+            delegation_id: None,
+            root_run_id: None,
+            batch_id: None,
         },
     )
 }
@@ -8451,8 +8541,9 @@ mod tests {
                 .unwrap()
                 .unwrap();
             let lead =
-                crate::runtime_brief::session_is_lead(&db, "session", &owner, false).unwrap();
-            let hint = crate::runtime_brief::mention_hint("zh-CN", &mentioned, lead);
+                crate::runtime_brief::session_is_lead(&db, "session", &owner).unwrap();
+            let lines = super::mention_hint_lines(&db, &mentioned, &[]);
+            let hint = crate::runtime_brief::mention_hint("zh-CN", &lines, lead);
             let created = dispatch(
                 &db,
                 "session",

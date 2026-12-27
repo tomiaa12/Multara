@@ -180,11 +180,11 @@ pub fn welcome_quick_actions_json(locale: &str) -> &'static str {
 
 pub fn generic_agent_identity(name: &str, locale: &str) -> String {
     match locale {
-        "en" => format!("You are {name}. Do the work in this card. If a reply is required, answer and wake the other party with `multara session reply --to <their id> --text \"...\"` or `multara session reply --text \"...\"`. If a reply was not required, you decide whether to answer. Without a send, the result stays on the card."),
-        "zh-TW" => format!("你是 {name}。按這張卡片裡的要求做。要求你回覆時，做完必須回覆並叫起對方：用 `multara session reply --to <對方id> --text \"...\"`，或 `multara session reply --text \"...\"`。沒要求回覆時，要不要回由你決定。不發送就把結果留在卡片裡。"),
-        "ja" => format!("あなたは {name} です。このカードの依頼を行います。返信を求められているときは、終わったら必ず返して相手を起こしてください。`multara session reply --to <相手id> --text \"...\"`、または `multara session reply --text \"...\"` を使います。求められていなければ、返すかどうかは自分で決めます。送らなければ結果はカードに残ります。"),
-        "ko" => format!("당신은 {name}입니다. 이 카드의 요청을 하세요. 답장을 요구받았다면 끝난 뒤 반드시 답하고 상대를 깨우세요. `multara session reply --to <상대 id> --text \"...\"` 또는 `multara session reply --text \"...\"`를 쓰세요. 요구받지 않았다면 답할지는 당신이 정합니다. 보내지 않으면 결과는 카드에 남습니다."),
-        _ => format!("你是 {name}。按这张卡片里的要求做。要求你回复时，做完必须回复并叫起对方：用 `multara session reply --to <对方id> --text \"...\"`，或 `multara session reply --text \"...\"`。没要求回复时，要不要回由你决定。不发送就把结果留在卡片里。"),
+        "en" => format!("You are {name}. Do the assigned order and write the result in your reply. The system hands it back. Do not send any command."),
+        "zh-TW" => format!("你是 {name}。按派給你的單做事，把結果寫在回答裡。系統會交回，不用發任何命令。"),
+        "ja" => format!("あなたは {name} です。割り当てられた依頼を行い、結果を返答に書いてください。システムが戻します。コマンドは不要です。"),
+        "ko" => format!("당신은 {name}입니다. 배정된 일을 하고 결과를 답변에 쓰세요. 시스템이 돌려줍니다. 명령을 보낼 필요는 없습니다."),
+        _ => format!("你是 {name}。按派给你的单做事，把结果写在回答里。系统会交回，不用发任何命令。"),
     }
 }
 
@@ -234,10 +234,10 @@ mod tests {
     #[test]
     fn routing_uses_a_card_and_only_at_wakes_the_other_party() {
         let zh = miku_system_instructions(MIKU_DEFAULT_NAME, "zh-CN");
-        assert!(zh.contains("开一张卡片"));
-        assert!(zh.contains("--need-reply"));
+        assert!(zh.contains("session delegate"));
+        assert!(!zh.contains("session reply --to"));
         let en = miku_system_instructions(MIKU_DEFAULT_NAME, "en");
-        assert!(en.contains("session reply --to"));
-        assert!(en.contains("--need-reply"));
+        assert!(en.contains("session delegate"));
+        assert!(!en.contains("session reply --to"));
     }
 }

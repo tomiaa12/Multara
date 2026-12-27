@@ -293,11 +293,13 @@ mod tests {
 
     #[test]
     fn set_resolved_accepts_supported_locales_only() {
+        let previous = current();
         assert_eq!(set_resolved("zh-CN").unwrap(), "zh-CN");
         assert_eq!(set_resolved("en").unwrap(), "en");
         assert!(set_resolved("en-US").is_err());
         assert!(set_resolved("system").is_err());
         assert!(set_resolved("").is_err());
+        set_current(previous);
     }
 
     #[test]
@@ -310,10 +312,12 @@ mod tests {
             [],
         )
         .unwrap();
+        let previous = current();
         set_current("zh-CN");
         assert_eq!(locale_for_ui(&db), "zh-CN");
         set_current("en");
         assert_eq!(locale_for_ui(&db), "en");
+        set_current(previous);
     }
 
     #[test]
@@ -326,8 +330,10 @@ mod tests {
             [],
         )
         .unwrap();
+        let previous = current();
         set_current("en");
         assert_eq!(locale_for_ui(&db), "zh-CN");
+        set_current(previous);
     }
 
     #[cfg(target_os = "macos")]

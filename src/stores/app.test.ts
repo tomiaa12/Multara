@@ -9,10 +9,15 @@ const events = vi.hoisted(() => ({
 }));
 const backend = vi.hoisted(() => ({
   connectDevBackend: vi.fn(async () => true),
+  inTauri: vi.fn(() => false),
+  hasBackend: vi.fn(() => false),
   bootstrap: vi.fn(),
   listRuntimes: vi.fn(async () => []),
   listTaskInboxSurfaces: vi.fn(),
   listChatMessages: vi.fn(async () => []),
+  listSessionDelegations: vi.fn(async () => []),
+  cancelDelegation: vi.fn(async () => undefined),
+  listActiveRuns: vi.fn(async () => []),
   listAgentsAndSquads: vi.fn(async () => ({ agents: [], squads: [] })),
   scanResources: vi.fn(async () => []),
   listProjectsAndWorkspaces: vi.fn(async () => ({ projects: [], workspaces: [] })),
@@ -303,7 +308,7 @@ describe("per-session message queues", () => {
     await emit();
     store.send("parallel request", "other");
     await vi.runAllTimersAsync();
-    expect(backend.sendMessage).toHaveBeenCalledWith("other", "parallel request", [], "auto");
+    expect(backend.sendMessage).toHaveBeenCalledWith("other", "parallel request", [], "auto", undefined, undefined, undefined);
     expect(store.sessionProcessing("welcome")).toBe(true);
     expect(store.queuedMessages).toEqual([]);
   });
@@ -334,7 +339,7 @@ describe("per-session message queues", () => {
     expect(store.queuedMessages).toHaveLength(1);
     await emit({ status: "completed" });
     await vi.runAllTimersAsync();
-    expect(backend.sendMessage).toHaveBeenCalledWith("welcome", "wait here", [], "auto");
+    expect(backend.sendMessage).toHaveBeenCalledWith("welcome", "wait here", [], "auto", undefined, undefined, undefined);
   });
 
   test("send now submits while the session is running without stopping it", async () => {
@@ -345,7 +350,7 @@ describe("per-session message queues", () => {
     store.promoteQueuedMessage(1);
     await vi.runAllTimersAsync();
     expect(backend.sendMessage).toHaveBeenCalledTimes(1);
-    expect(backend.sendMessage).toHaveBeenCalledWith("welcome", "send now", [], "auto");
+    expect(backend.sendMessage).toHaveBeenCalledWith("welcome", "send now", [], "auto", undefined, undefined, undefined);
     expect(backend.stopRun).not.toHaveBeenCalled();
     expect(store.queuedMessages.map((item) => item.content)).toEqual(["later"]);
   });
@@ -360,7 +365,7 @@ describe("per-session message queues", () => {
     store.promoteQueuedMessage(0);
     await vi.runAllTimersAsync();
     expect(backend.sendMessage).toHaveBeenCalledTimes(2);
-    expect(backend.sendMessage).toHaveBeenLastCalledWith("welcome", "second", [], "auto");
+    expect(backend.sendMessage).toHaveBeenLastCalledWith("welcome", "second", [], "auto", undefined, undefined, undefined);
   });
 
   test("a send now failure is surfaced with the draft, not silently requeued", async () => {
@@ -396,7 +401,7 @@ describe("per-session message queues", () => {
     store.activeSessionId = "other";
     await emit({ status: "completed" });
     await vi.runAllTimersAsync();
-    expect(backend.sendMessage).toHaveBeenCalledWith("welcome", "next welcome", [], "auto");
+    expect(backend.sendMessage).toHaveBeenCalledWith("welcome", "next welcome", [], "auto", undefined, undefined, undefined);
     expect(store.sessionProcessing("other")).toBe(true);
   });
 
@@ -434,7 +439,7 @@ describe("per-session message queues", () => {
     expect(backend.setSessionDefaultMode).toHaveBeenLastCalledWith("welcome", "agent");
     await emit({ status: "completed" });
     await vi.runAllTimersAsync();
-    expect(backend.sendMessage).toHaveBeenCalledWith("welcome", "plan this", [], "plan");
+    expect(backend.sendMessage).toHaveBeenCalledWith("welcome", "plan this", [], "plan", undefined, undefined, undefined);
     expect(store.queuedMessages.map((item) => item.requestedMode)).toEqual(["agent"]);
   });
 
@@ -447,7 +452,7 @@ describe("per-session message queues", () => {
     backend.sendMessage.mockRejectedValueOnce(new Error("当前智能体不支持规划模式"));
     store.promoteQueuedMessage(0);
     await vi.runAllTimersAsync();
-    expect(backend.sendMessage).toHaveBeenCalledWith("welcome", "steer the plan", [], "plan");
+    expect(backend.sendMessage).toHaveBeenCalledWith("welcome", "steer the plan", [], "plan", undefined, undefined, undefined);
     expect(store.sendFailure?.requestedMode).toBe("plan");
   });
 

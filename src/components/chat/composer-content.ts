@@ -21,13 +21,34 @@ export type PromptWorkspace = {
 
 export type ComposerEntityKind = "agent" | "squad" | "skill" | "mcp" | "task" | "requirement" | "session" | "workflow" | "automation";
 
+export type MentionIntent = "auto" | "do" | "ref";
+
 export type ComposerReferenceChipNode = {
   type: "chip";
   id: string;
   referenceId: string;
   referenceKind: ComposerEntityKind;
   label: string;
+  intent?: MentionIntent;
 };
+
+export function mentionIntentOf(node: ComposerReferenceChipNode): MentionIntent {
+  return node.intent === "do" || node.intent === "ref" ? node.intent : "auto";
+}
+
+export function nextMentionIntent(intent: MentionIntent): MentionIntent {
+  if (intent === "auto") return "do";
+  if (intent === "do") return "ref";
+  return "auto";
+}
+
+export function collectMentions(nodes: ComposerNode[]) {
+  return nodes.flatMap((node) =>
+    isReferenceChip(node) && (node.referenceKind === "agent" || node.referenceKind === "squad")
+      ? [{ kind: node.referenceKind, id: node.referenceId, intent: mentionIntentOf(node) }]
+      : [],
+  );
+}
 
 export type ComposerFeishuChipNode = {
   type: "chip";
@@ -321,7 +342,7 @@ export function formatAgentPrompt(
   // 粘贴正文要保留行首缩进，只去掉整段首尾空行。
   const visible = hasPaste ? visibleRaw.replace(/^\n+|\n+$/g, "") : visibleRaw.trim();
   const assignment = !options.directMentions && assignees.length
-    ? `[指派要求] 以下仅是用户点名的候选人，尚未派发，不改变本轮角色。负责人可按工作需要选择一个或多个，通过 @ 指令或可追踪任务实际指派；被指派的执行者仍遵守原有分工，不因这份候选名单获得转派权限。不要只在正文中口头声称已分配：\n${assignees.map((item) => `- ${item}`).join("\n")}`
+    ? `[指派要求] 以下是用户点名的候选人，尚未派发。意图是让他做就派给他；自动档就派出去或说明原因；仅参考就不要派：\n${assignees.map((item) => `- ${item}`).join("\n")}`
     : "";
   return [...citations, assignment, visible].filter((part) => part.trim()).join("\n\n");
 }

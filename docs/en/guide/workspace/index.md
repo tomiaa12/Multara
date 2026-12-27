@@ -50,7 +50,7 @@ A branch with conflicts waits until the end. Open that merge and hand the remain
 
 ## After the code is done
 
-In the conversation, @ different agents for what comes next: open a GitHub PR, publish the test environment, fix the linked bug, publish acceptance, and publish the ticket.
+In the conversation, @ different agents and mark them as “Have them do it”. The lead then sends orders for what comes next: open a GitHub PR, publish the test environment, fix the linked bug, publish acceptance, and publish the ticket.
 
 ![Ask agents to finish the follow-up](/shots/en/req-handoff.png)
 

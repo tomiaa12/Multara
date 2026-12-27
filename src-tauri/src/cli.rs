@@ -33,7 +33,7 @@ multara — Multara 内置 CLI
   feishu       send --to <句柄> --text <正文>
   skill        list|get|builtin|import
   runtime      list
-  session      history|reply|resume
+  session      history|delegate|reference|cancel|discuss|next|note|resume|reply
   terminal     list|read|open|run|write|focus
   device       list|boot|tap|text|home
   web          snapshot|screen|click|fill|tap|swipe|type|enter|scroll|back
@@ -646,32 +646,50 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
             "第一期不支持 URL 导入。用 `multara skill list` 查看本机扫描结果。"
         )),
         ("runtime", "list") => ops::json(&runtime::detect()),
-        ("session", "reply") => {
-            let text = parsed.flag(&["text"]).ok_or_else(|| tr!("缺少 --text"))?;
-            let url = env::var("MULTARA_CTL")
-                .map_err(|_| tr!("没有可用的控制通道。这条命令只能在运行中的智能体里调用。"))?;
-            let value = crate::canvas_cli::post(
-                &url,
-                "session.reply",
-                &serde_json::json!({
-                    "text": text,
-                    "to": parsed.flag(&["to"]),
-                    "outside": parsed.flags.contains_key("outside"),
-                    "comment": parsed.flags.contains_key("comment"),
-                    "needReply": parsed.flags.contains_key("need-reply"),
-                }),
-                std::time::Duration::from_secs(20),
-            )
-            .map_err(|message| tr!("连不上 Multara：{message}", message = message))?;
-            if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
-                return Err(value
-                    .get("message")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("session.reply")
-                    .to_string());
-            }
-            ops::json(&value)
-        }
+        ("session", "reply") => Err(tr!(
+            "session reply 已废弃。派活用 `multara session delegate --to <id> --brief \"…\"`，留言用 `multara session note --text \"…\"`。"
+        )),
+        ("session", "delegate") => session_ctl_call(
+            "session.delegate",
+            serde_json::json!({
+                "to": parsed.flag(&["to"]),
+                "brief": parsed.flag(&["brief"]),
+                "after": parsed.flag(&["after"]),
+            }),
+        ),
+        ("session", "reference") => session_ctl_call(
+            "session.reference",
+            serde_json::json!({
+                "agent": parsed.flag(&["agent"]),
+                "reason": parsed.flag(&["reason"]),
+            }),
+        ),
+        ("session", "cancel") => session_ctl_call(
+            "session.cancel",
+            serde_json::json!({
+                "delegation": parsed.flag(&["delegation"]),
+            }),
+        ),
+        ("session", "discuss") => session_ctl_call(
+            "session.discuss",
+            serde_json::json!({
+                "with": parsed.flag(&["with"]),
+                "topic": parsed.flag(&["topic"]),
+                "turns": parsed.flag(&["turns"]).and_then(|value| value.parse::<i64>().ok()),
+            }),
+        ),
+        ("session", "next") => session_ctl_call(
+            "session.next",
+            serde_json::json!({
+                "to": parsed.flag(&["to"]),
+            }),
+        ),
+        ("session", "note") => session_ctl_call(
+            "session.note",
+            serde_json::json!({
+                "text": parsed.flag(&["text"]),
+            }),
+        ),
         ("session", "history") => {
             let session_id = id
                 .or_else(|| env::var("MULTARA_SESSION_ID").ok())
@@ -699,6 +717,21 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
             verb = verb
         )),
     }
+}
+
+fn session_ctl_call(method: &str, args: serde_json::Value) -> Result<String, String> {
+    let url = env::var("MULTARA_CTL")
+        .map_err(|_| tr!("没有可用的控制通道。这条命令只能在运行中的智能体里调用。"))?;
+    let value = crate::canvas_cli::post(&url, method, &args, std::time::Duration::from_secs(20))
+        .map_err(|message| tr!("连不上 Multara：{message}", message = message))?;
+    if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+        return Err(value
+            .get("message")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or(method)
+            .to_string());
+    }
+    ops::json(&value)
 }
 
 fn ensure_write_allowed(
@@ -803,6 +836,12 @@ fn ensure_workflow_node_scope(
             | ("channel", "enable" | "disable")
             | ("session", "resume")
             | ("session", "reply")
+            | ("session", "delegate")
+            | ("session", "reference")
+            | ("session", "cancel")
+            | ("session", "discuss")
+            | ("session", "next")
+            | ("session", "note")
             | (
                 "workflow",
                 "run"

@@ -451,6 +451,10 @@ function statsBarHeight(item: UsageDay): string {
 
 async function saveDraft() {
   if (!agent.value || !draft.name.trim() || busy.value) return;
+  if (!isChief.value && !draft.description.trim()) {
+    error.value = t("agent.descRequired");
+    return;
+  }
   busy.value = true;
   error.value = "";
   try {
@@ -974,7 +978,7 @@ function openAgentInboxItem(item: InboxItem) {
             </div>
             <div v-else class="settings-row settings-row-start agent-desc-row">
               <div><strong>{{ t("agent.field.description") }}</strong></div>
-              <UiTextarea v-model="draft.description" rows="4" :placeholder="t('agent.descPlaceholder')" @blur="saveDraft()" />
+              <UiTextarea v-model="draft.description" rows="4" required :placeholder="t('agent.descPlaceholder')" @blur="saveDraft()" />
             </div>
           </section>
           <section class="settings-card">

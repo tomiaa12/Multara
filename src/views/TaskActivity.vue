@@ -16,7 +16,7 @@ import { buildChatTargetOptions } from "../components/chat/chat-target-options";
 import { extractQuestions } from "../components/chat/question-block";
 import { resolveQuestionStates } from "../components/chat/question-state";
 import { isGenUiEnabled } from "../components/chat/genui/block";
-import { feishuRecipients, formatAgentPrompt, isPastedImage, parseUserPromptNodes, visiblePromptText, type ComposerNode } from "../components/chat/composer-content";
+import { collectMentions, feishuRecipients, formatAgentPrompt, isPastedImage, parseUserPromptNodes, visiblePromptText, type ComposerNode } from "../components/chat/composer-content";
 import { lastUnansweredUser } from "../components/chat/unanswered-turn";
 import { externalPathChip, workspacePathChip } from "../components/chat/composer-path-chips";
 import { listIsAtBottom } from "../components/chat/chat-scroll";
@@ -42,6 +42,7 @@ import {
 } from "../components/chat/message-speaker";
 import { messageIsRunning } from "../components/chat/message-run-state";
 import AssignmentStack from "../components/chat/AssignmentStack.vue";
+import DelegationCard from "../components/chat/DelegationCard.vue";
 import { collectLiveRuns } from "../components/agent-live-status";
 import {
   classifyClipboardEntry,
@@ -484,6 +485,7 @@ function submit() {
   store.send(text, props.sessionId, attachments, {
     priority: store.awaitingAnswer(props.sessionId),
     ...(recipients.length ? { feishuRecipients: recipients } : {}),
+    mentions: collectMentions(nodes),
   });
   for (const image of pastes.value) URL.revokeObjectURL(image.previewUrl);
   pastes.value = [];
@@ -821,7 +823,13 @@ watch(
       </section>
       </template>
     </component>
-    <p v-else-if="showFooterStatus" class="task-activity-empty">
+    <DelegationCard
+      v-for="item in store.delegations[sessionId] ?? []"
+      :key="item.id"
+      :item="item"
+      @cancel="(id) => store.cancelDelegation(sessionId, id)"
+    />
+    <p v-if="!messages.length && showFooterStatus" class="task-activity-empty">
       <span class="assistant-working" aria-live="polite">
         <AgentLiveStatus
           :session-ids="footerSessionIds"
@@ -830,7 +838,7 @@ watch(
         />
       </span>
     </p>
-    <p v-else class="task-activity-empty">{{ t('tasks.activityEmpty') }}</p>
+    <p v-else-if="!messages.length" class="task-activity-empty">{{ t('tasks.activityEmpty') }}</p>
     <div class="task-activity-dock">
     <p v-if="pasteError" class="task-create-error">{{ pasteError }}</p>
     <ChatQuestionCarousel
