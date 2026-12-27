@@ -187,6 +187,7 @@ impl<R: Read> BridgeReader<R> {
                 "data: {}\n\n",
                 json!({"candidates":[{"content":{"role":"model","parts":[{"text":text}]}}],"modelVersion":self.model})
             )),
+            _ => {}
         }
     }
 
@@ -219,6 +220,7 @@ impl<R: Read> BridgeReader<R> {
                 "data: {}\n\n",
                 json!({"candidates":[{"content":{"role":"model","parts":[{"text":text,"thought":true}]}}],"modelVersion":self.model})
             )),
+            _ => {}
         }
     }
 
@@ -264,6 +266,7 @@ impl<R: Read> BridgeReader<R> {
                 json!({"id":self.response_id,"object":"chat.completion.chunk","model":self.model,"choices":[{"index":0,"delta":{"tool_calls":[{"index":self.tool_index,"id":id,"type":"function","function":{"name":name,"arguments":""}}]},"finish_reason":Value::Null}]})
             )),
             ApiFormat::Gemini => {}
+            _ => {}
         }
     }
 
@@ -283,6 +286,7 @@ impl<R: Read> BridgeReader<R> {
                 json!({"id":self.response_id,"object":"chat.completion.chunk","model":self.model,"choices":[{"index":0,"delta":{"tool_calls":[{"index":self.tool_index,"function":{"arguments":arguments}}]},"finish_reason":Value::Null}]})
             )),
             ApiFormat::Gemini => {}
+            _ => {}
         }
     }
 
@@ -377,6 +381,7 @@ impl<R: Read> BridgeReader<R> {
                 json!({"id":self.response_id,"object":"chat.completion.chunk","model":self.model,"choices":[{"index":0,"delta":{},"finish_reason":if ended_with_tool{"tool_calls"}else{"stop"}}],"usage":{"prompt_tokens":input_tokens,"completion_tokens":output_tokens,"total_tokens":input_tokens + output_tokens}})
             )),
             ApiFormat::Gemini => {}
+            _ => {}
         }
         self.finished = true;
     }
@@ -439,7 +444,76 @@ fn read_event<R: BufRead>(reader: &mut R) -> std::io::Result<Option<(String, Str
 }
 
 fn extract_delta(format: ApiFormat, event: &str, value: &Value) -> Delta {
-    match format {
+    match format.wire() {
+        ApiFormat::LmStudio => Delta {
+            text: value
+                .pointer("/delta/content")
+                .or_else(|| value.get("content"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            done: event.contains("end")
+                || value.get("type").and_then(Value::as_str) == Some("chat.end"),
+            ..Delta::default()
+        },
+        ApiFormat::Ollama => Delta {
+            text: value
+                .pointer("/message/content")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            reasoning: value
+                .pointer("/message/thinking")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            done: value.get("done").and_then(Value::as_bool) == Some(true),
+            input_tokens: value.get("prompt_eval_count").and_then(Value::as_u64).unwrap_or(0),
+            output_tokens: value.get("eval_count").and_then(Value::as_u64).unwrap_or(0),
+            ..Delta::default()
+        },
+        ApiFormat::Completions => Delta {
+            text: value
+                .pointer("/choices/0/text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            done: value
+                .pointer("/choices/0/finish_reason")
+                .is_some_and(|item| !item.is_null()),
+            ..Delta::default()
+        },
+        ApiFormat::Cohere => Delta {
+            text: value
+                .pointer("/delta/message/content/text")
+                .or_else(|| value.pointer("/delta/message/content"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            done: value.get("type").and_then(Value::as_str) == Some("message-end")
+                || event == "message-end",
+            ..Delta::default()
+        },
+        ApiFormat::LlamaCpp => Delta {
+            text: value
+                .get("content")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            done: value.get("stop").and_then(Value::as_bool) == Some(true),
+            ..Delta::default()
+        },
+        ApiFormat::Bedrock => Delta {
+            text: value
+                .pointer("/contentBlockDelta/delta/text")
+                .or_else(|| value.pointer("/delta/text"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            done: value.get("messageStop").is_some()
+                || value.get("stopReason").is_some(),
+            ..Delta::default()
+        },
         ApiFormat::Anthropic => Delta {
             text: value
                 .pointer("/delta/text")
@@ -618,6 +692,7 @@ fn extract_delta(format: ApiFormat, event: &str, value: &Value) -> Delta {
                     .unwrap_or(0),
             }
         }
+        _ => Delta::default(),
     }
 }
 

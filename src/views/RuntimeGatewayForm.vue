@@ -2,19 +2,23 @@
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 import { vDetailsMotion } from "../ui/motion";
 import { onAppEvent } from "../dev/dev-events";
+import GatewayFormatLogo from "../components/GatewayFormatLogo.vue";
 import ProviderLogo from "../components/ProviderLogo.vue";
 import type { GatewayOptions } from "../domain/types";
 import { t } from "../i18n";
 import * as backend from "../services/backend";
 import RuntimeGatewayAdvancedFields from "./RuntimeGatewayAdvancedFields.vue";
 import {
+  GATEWAY_API_FORMATS,
   GATEWAY_FAMILIES,
   familyOf,
+  isGatewayApiFormat,
   gatewayDraftFor,
   headersTextFrom,
   parseHeadersText,
   parseCommandLine,
   parseEnvText,
+  type GatewayApiFormat,
   type RuntimeFamilyId,
 } from "./runtime-catalog";
 
@@ -52,7 +56,7 @@ const emit = defineEmits<{
     apiKey: string;
     models: string[];
     wireApi: "responses" | "chat";
-    apiFormat: "anthropic" | "responses" | "chat" | "gemini";
+    apiFormat: GatewayApiFormat;
     keyStyle: "bearer" | "x-api-key";
     gatewayOptions: GatewayOptions;
     env: Record<string, string>;
@@ -69,8 +73,8 @@ draft.value.commandLine = props.commandLine || draft.value.commandLine;
 draft.value.apiUrl = props.apiUrl;
 draft.value.modelsText = props.modelsText;
 draft.value.wireApi = props.wireApi === "chat" ? "chat" : "responses";
-if (["anthropic", "responses", "chat", "gemini"].includes(props.apiFormat)) {
-  draft.value.apiFormat = props.apiFormat as typeof draft.value.apiFormat;
+if (isGatewayApiFormat(props.apiFormat)) {
+  draft.value.apiFormat = props.apiFormat;
 }
 draft.value.keyStyle = props.keyStyle === "x-api-key" ? "x-api-key" : "bearer";
 draft.value.compatibilityMode = props.gatewayOptions.compatibilityMode || "auto";
@@ -213,7 +217,6 @@ onBeforeUnmount(() => {
 
 function submit() {
   if (!parsed.value.ok || !draft.value.name.trim() || !draft.value.apiUrl.trim() || !defaultModel.value) return;
-  if (!apiKey.value.trim() && !props.hasApiKey) return;
   emit("save", {
     provider: draft.value.provider,
     name: draft.value.name.trim(),
@@ -263,7 +266,7 @@ function submit() {
         :type="showKey ? 'text' : 'password'"
         autocomplete="off"
         spellcheck="false"
-        :placeholder="t('runtime.keyPlaceholder')"
+        :placeholder="hasApiKey ? t('runtime.gateway.savedKey') : t('runtime.keyOptionalPlaceholder')"
       />
       <UiTooltip :content="showKey ? '隐藏 API Key' : '显示 API Key'"><button
         type="button"
@@ -281,13 +284,12 @@ function submit() {
   <label>{{ t("runtime.gateway.apiFormat") }}
     <UiSelect
       v-model="draft.apiFormat"
-      :options="[
-        { value: 'anthropic', label: t('runtime.gateway.apiFormat.anthropic') },
-        { value: 'responses', label: t('runtime.gateway.apiFormat.responses') },
-        { value: 'chat', label: t('runtime.gateway.apiFormat.chat') },
-        { value: 'gemini', label: t('runtime.gateway.apiFormat.gemini') },
-      ]"
-    />
+      :options="GATEWAY_API_FORMATS.map((value) => ({ value, label: t(`runtime.gateway.apiFormat.${value}`) }))"
+    >
+      <template #option-leading="{ option }">
+        <GatewayFormatLogo v-if="option" :format="String(option.value)" :size="16" />
+      </template>
+    </UiSelect>
     <small>{{ t("runtime.gateway.apiFormatHint") }}</small>
   </label>
   <label class="check-row">
@@ -313,7 +315,7 @@ function submit() {
   <p v-if="error" class="form-error">{{ error }}</p>
   <div class="ds-modal-footer">
     <UiButton type="button" :disabled="busy" @click="emit('back')">{{ t("common.back") }}</UiButton>
-    <UiButton type="button" variant="primary" :disabled="busy || !draft.name.trim() || !draft.apiUrl.trim() || !defaultModel || !parsed.ok || (!apiKey.trim() && !hasApiKey)" @click="submit">
+    <UiButton type="button" variant="primary" :disabled="busy || !draft.name.trim() || !draft.apiUrl.trim() || !defaultModel || !parsed.ok" @click="submit">
       {{ busy ? t("common.saving") : t("common.save") }}
     </UiButton>
   </div>

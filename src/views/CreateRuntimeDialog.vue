@@ -10,7 +10,9 @@ import * as backend from "../services/backend";
 import {
   PROFILE_FAMILIES,
   envTextFrom,
+  isGatewayApiFormat,
   familyOf,
+  type GatewayApiFormat,
   formatCommandLine,
   gatewayDraftFor,
   headersTextFrom,
@@ -107,8 +109,8 @@ function applyLoaded(current: CustomRuntimeForm) {
       apiKey: current.apiKey,
       modelsText: current.models.join("\n"),
       wireApi: current.wireApi === "chat" ? "chat" : "responses",
-      apiFormat: ["anthropic", "responses", "chat", "gemini"].includes(current.apiFormat)
-        ? current.apiFormat as typeof gateway.value.apiFormat
+      apiFormat: isGatewayApiFormat(current.apiFormat)
+        ? current.apiFormat
         : gatewayDraftFor(current.provider).apiFormat,
       keyStyle: current.keyStyle === "x-api-key" ? "x-api-key" : "bearer",
       compatibilityMode: current.gatewayOptions.compatibilityMode,
@@ -196,7 +198,7 @@ async function saveGateway(payload: {
   apiKey: string;
   models: string[];
   wireApi: "responses" | "chat";
-  apiFormat: "anthropic" | "responses" | "chat" | "gemini";
+  apiFormat: GatewayApiFormat;
   keyStyle: "bearer" | "x-api-key";
   gatewayOptions: CustomRuntimeForm["gatewayOptions"];
   env: Record<string, string>;

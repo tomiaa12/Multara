@@ -1,12 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  GATEWAY_API_FORMATS,
   GATEWAY_FAMILIES,
   RUNTIME_FAMILIES,
   formatCommandLine,
   gatewayDraftFor,
   gatewayHost,
   headersTextFrom,
+  isGatewayApiFormat,
   parseCommandLine,
   parseHeadersText,
 } from "./runtime-catalog";
@@ -92,6 +94,28 @@ describe("gatewayDraftFor", () => {
     expect(gatewayDraftFor("gemini").apiFormat).toBe("gemini");
     expect(gatewayDraftFor("qwen").apiFormat).toBe("chat");
     expect(gatewayDraftFor("opencode").apiFormat).toBe("chat");
+  });
+
+  it("lists every supported upstream API format", () => {
+    expect(GATEWAY_API_FORMATS).toEqual([
+      "anthropic",
+      "responses",
+      "chat",
+      "gemini",
+      "lmstudio",
+      "ollama",
+      "completions",
+      "azure",
+      "bedrock",
+      "vertex",
+      "cohere",
+      "llamacpp",
+      "vllm",
+      "localai",
+      "tgi",
+    ]);
+    expect(isGatewayApiFormat("lmstudio")).toBe(true);
+    expect(isGatewayApiFormat("unknown")).toBe(false);
   });
 });
 

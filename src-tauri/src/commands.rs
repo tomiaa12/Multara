@@ -1970,10 +1970,11 @@ fn prepare_custom_runtime(
     let api_key = if kind == "gateway" {
         let typed = input.api_key.trim();
         if typed.is_empty() {
-            match existing_key.map(str::trim).filter(|key| !key.is_empty()) {
-                Some(key) => key.to_string(),
-                None => return Err(tr!("API Key 不能为空")),
-            }
+            existing_key
+                .map(str::trim)
+                .filter(|key| !key.is_empty())
+                .unwrap_or_default()
+                .to_string()
         } else {
             typed.to_string()
         }
@@ -2008,9 +2009,10 @@ fn prepare_custom_runtime(
         "responses"
     };
     let api_format = if kind == "gateway" {
-        match input.api_format.trim() {
-            "anthropic" | "responses" | "chat" | "gemini" => input.api_format.trim(),
-            _ => runtime::native_api_format(provider),
+        if crate::gateway_proxy::ApiFormat::is_known(input.api_format.trim()) {
+            input.api_format.trim()
+        } else {
+            runtime::native_api_format(provider)
         }
     } else {
         ""
@@ -2308,9 +2310,6 @@ fn run_runtime_connection_test(
                 )
                 .unwrap_or_default();
         }
-    }
-    if api_key.trim().is_empty() {
-        return Err(tr!("API Key 不能为空"));
     }
     let path = runtime::resolve_runtime_command(input.command.trim(), &provider)
         .ok_or_else(|| tr!("未找到命令：{command}", command = input.command.trim()))?;

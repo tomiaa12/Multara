@@ -6,26 +6,26 @@ use super::{
 };
 
 #[derive(Default)]
-struct CanonicalRequest {
-    system: String,
-    messages: Vec<Message>,
-    tools: Vec<Tool>,
-    max_tokens: Option<u64>,
-    temperature: Option<f64>,
-    top_p: Option<f64>,
-    stop: Option<Value>,
-    tool_choice: Option<Value>,
-    parallel_tool_calls: Option<bool>,
-    reasoning_effort: Option<String>,
+pub(super) struct CanonicalRequest {
+    pub(super) system: String,
+    pub(super) messages: Vec<Message>,
+    pub(super) tools: Vec<Tool>,
+    pub(super) max_tokens: Option<u64>,
+    pub(super) temperature: Option<f64>,
+    pub(super) top_p: Option<f64>,
+    pub(super) stop: Option<Value>,
+    pub(super) tool_choice: Option<Value>,
+    pub(super) parallel_tool_calls: Option<bool>,
+    pub(super) reasoning_effort: Option<String>,
 }
 
 #[derive(Default)]
-struct Message {
-    role: String,
-    parts: Vec<Part>,
+pub(super) struct Message {
+    pub(super) role: String,
+    pub(super) parts: Vec<Part>,
 }
 
-enum Part {
+pub(super) enum Part {
     Text(String),
     Image(String),
     Document {
@@ -50,29 +50,29 @@ enum Part {
     },
 }
 
-struct Tool {
-    name: String,
-    description: String,
-    parameters: Value,
-    kind: String,
-    raw: Value,
+pub(super) struct Tool {
+    pub(super) name: String,
+    pub(super) description: String,
+    pub(super) parameters: Value,
+    pub(super) kind: String,
+    pub(super) raw: Value,
 }
 
 #[derive(Default)]
 pub(super) struct CanonicalResponse {
-    id: String,
-    model: String,
-    text: String,
-    tool_calls: Vec<(String, String, Value)>,
-    input_tokens: u64,
-    output_tokens: u64,
-    cache_read_tokens: u64,
-    cache_write_tokens: u64,
-    stop_reason: String,
-    refusal: String,
-    reasoning_text: String,
-    reasoning_encrypted: Option<String>,
-    annotations: Vec<Value>,
+    pub(super) id: String,
+    pub(super) model: String,
+    pub(super) text: String,
+    pub(super) tool_calls: Vec<(String, String, Value)>,
+    pub(super) input_tokens: u64,
+    pub(super) output_tokens: u64,
+    pub(super) cache_read_tokens: u64,
+    pub(super) cache_write_tokens: u64,
+    pub(super) stop_reason: String,
+    pub(super) refusal: String,
+    pub(super) reasoning_text: String,
+    pub(super) reasoning_encrypted: Option<String>,
+    pub(super) annotations: Vec<Value>,
 }
 
 pub(super) fn rewrite_request(
@@ -82,7 +82,7 @@ pub(super) fn rewrite_request(
     model: &str,
 ) -> Result<(Value, bool), String> {
     let wants_stream = body.get("stream").and_then(Value::as_bool).unwrap_or(false);
-    if client == upstream {
+    if client.wire() == upstream.wire() && client == upstream {
         let mut body = body;
         if let Some(object) = body.as_object_mut() {
             object.insert("model".into(), Value::String(model.to_string()));
@@ -126,6 +126,9 @@ pub(super) fn rewrite_response(
     if upstream == client {
         return Ok(body);
     }
+    if upstream.wire() == client.wire() && client == upstream.wire() {
+        return Ok(body);
+    }
     canonical_response(body, upstream, model).map(|response| render_response(&response, client))
 }
 
@@ -136,15 +139,17 @@ pub(super) fn synthetic_sse(client: ApiFormat, response: &CanonicalResponse) -> 
         ApiFormat::Responses => responses_sse(response),
         ApiFormat::Chat => chat_sse(response),
         ApiFormat::Gemini => gemini_sse(response),
+        _ => chat_sse(response),
     }
 }
 
 fn parse_request(body: Value, format: ApiFormat) -> Result<CanonicalRequest, String> {
-    match format {
+    match format.wire() {
         ApiFormat::Anthropic => parse_anthropic_request(body),
         ApiFormat::Responses => parse_responses_request(body),
         ApiFormat::Chat => parse_chat_request(body),
         ApiFormat::Gemini => parse_gemini_request(body),
+        _ => parse_chat_request(body),
     }
 }
 
@@ -501,8 +506,16 @@ fn render_request(request: &mut CanonicalRequest, format: ApiFormat, model: &str
     match format {
         ApiFormat::Anthropic => render_anthropic_request(request, model),
         ApiFormat::Responses => render_responses_request(request, model),
-        ApiFormat::Chat => render_chat_request(request, model),
-        ApiFormat::Gemini => render_gemini_request(request),
+        ApiFormat::Chat | ApiFormat::Azure | ApiFormat::Vllm | ApiFormat::LocalAi | ApiFormat::Tgi => {
+            render_chat_request(request, model)
+        }
+        ApiFormat::Gemini | ApiFormat::Vertex => render_gemini_request(request),
+        ApiFormat::LmStudio => super::extra_formats::render_lmstudio_request(request, model),
+        ApiFormat::Ollama => super::extra_formats::render_ollama_request(request, model),
+        ApiFormat::Completions => super::extra_formats::render_completions_request(request, model),
+        ApiFormat::Bedrock => super::extra_formats::render_bedrock_request(request, model),
+        ApiFormat::Cohere => super::extra_formats::render_cohere_request(request, model),
+        ApiFormat::LlamaCpp => super::extra_formats::render_llamacpp_request(request, model),
     }
 }
 
@@ -896,6 +909,12 @@ fn render_gemini_request(request: &CanonicalRequest) -> Value {
 
 fn parse_response(body: Value, format: ApiFormat) -> Result<CanonicalResponse, String> {
     let response = match format {
+        ApiFormat::LmStudio => return super::extra_formats::parse_lmstudio_response(body),
+        ApiFormat::Ollama => return super::extra_formats::parse_ollama_response(body),
+        ApiFormat::Completions => return super::extra_formats::parse_completions_response(body),
+        ApiFormat::Bedrock => return super::extra_formats::parse_bedrock_response(body),
+        ApiFormat::Cohere => return super::extra_formats::parse_cohere_response(body),
+        ApiFormat::LlamaCpp => return super::extra_formats::parse_llamacpp_response(body),
         ApiFormat::Anthropic => CanonicalResponse {
             id: string_at(&body, "id"),
             model: string_at(&body, "model"),
@@ -948,7 +967,7 @@ fn parse_response(body: Value, format: ApiFormat) -> Result<CanonicalResponse, S
             reasoning_encrypted: responses_reasoning_encrypted(body.get("output")),
             annotations: responses_annotations(body.get("output")),
         },
-        ApiFormat::Chat => {
+        ApiFormat::Chat | ApiFormat::Azure | ApiFormat::Vllm | ApiFormat::LocalAi | ApiFormat::Tgi => {
             let message = body.pointer("/choices/0/message").unwrap_or(&Value::Null);
             CanonicalResponse {
                 id: string_at(&body, "id"),
@@ -992,7 +1011,7 @@ fn parse_response(body: Value, format: ApiFormat) -> Result<CanonicalResponse, S
                     .unwrap_or_default(),
             }
         }
-        ApiFormat::Gemini => {
+        ApiFormat::Gemini | ApiFormat::Vertex => {
             let parts = body.pointer("/candidates/0/content/parts");
             CanonicalResponse {
                 id: String::new(),
@@ -1034,7 +1053,7 @@ fn render_response(response: &CanonicalResponse, format: ApiFormat) -> Value {
     } else {
         &response.id
     };
-    match format {
+    match format.wire() {
         ApiFormat::Anthropic => {
             let mut content = Vec::new();
             if !response.reasoning_text.is_empty() {
@@ -1200,6 +1219,7 @@ fn render_response(response: &CanonicalResponse, format: ApiFormat) -> Value {
                 "modelVersion": response.model
             })
         }
+        _ => render_response(response, ApiFormat::Chat),
     }
 }
 

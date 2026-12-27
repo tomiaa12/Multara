@@ -149,7 +149,7 @@ export interface GatewayDraft {
   apiKey: string;
   modelsText: string;
   wireApi: "responses" | "chat";
-  apiFormat: "anthropic" | "responses" | "chat" | "gemini";
+  apiFormat: GatewayApiFormat;
   keyStyle: "bearer" | "x-api-key";
   compatibilityMode: "auto" | "generic" | "openai" | "codex_oauth" | "xai" | "moonshot" | "opencode" | "openrouter" | "gemini";
   fullUrl: boolean;
@@ -159,6 +159,30 @@ export interface GatewayDraft {
   promptCache: boolean;
   envText: string;
   maxConcurrent: number;
+}
+
+export const GATEWAY_API_FORMATS = [
+  "anthropic",
+  "responses",
+  "chat",
+  "gemini",
+  "lmstudio",
+  "ollama",
+  "completions",
+  "azure",
+  "bedrock",
+  "vertex",
+  "cohere",
+  "llamacpp",
+  "vllm",
+  "localai",
+  "tgi",
+] as const;
+
+export type GatewayApiFormat = (typeof GATEWAY_API_FORMATS)[number];
+
+export function isGatewayApiFormat(value: string): value is GatewayApiFormat {
+  return (GATEWAY_API_FORMATS as readonly string[]).includes(value);
 }
 
 export function nativeApiFormat(

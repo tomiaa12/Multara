@@ -1,3 +1,4 @@
+mod extra_formats;
 mod protocol;
 mod streaming;
 mod transform;
@@ -28,6 +29,17 @@ pub enum ApiFormat {
     Responses,
     Chat,
     Gemini,
+    LmStudio,
+    Ollama,
+    Completions,
+    Azure,
+    Bedrock,
+    Vertex,
+    Cohere,
+    LlamaCpp,
+    Vllm,
+    LocalAi,
+    Tgi,
 }
 
 impl ApiFormat {
@@ -37,8 +49,52 @@ impl ApiFormat {
             "responses" => Self::Responses,
             "chat" => Self::Chat,
             "gemini" => Self::Gemini,
+            "lmstudio" => Self::LmStudio,
+            "ollama" => Self::Ollama,
+            "completions" => Self::Completions,
+            "azure" => Self::Azure,
+            "bedrock" => Self::Bedrock,
+            "vertex" => Self::Vertex,
+            "cohere" => Self::Cohere,
+            "llamacpp" => Self::LlamaCpp,
+            "vllm" => Self::Vllm,
+            "localai" => Self::LocalAi,
+            "tgi" => Self::Tgi,
             _ => fallback,
         }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Anthropic => "anthropic",
+            Self::Responses => "responses",
+            Self::Chat => "chat",
+            Self::Gemini => "gemini",
+            Self::LmStudio => "lmstudio",
+            Self::Ollama => "ollama",
+            Self::Completions => "completions",
+            Self::Azure => "azure",
+            Self::Bedrock => "bedrock",
+            Self::Vertex => "vertex",
+            Self::Cohere => "cohere",
+            Self::LlamaCpp => "llamacpp",
+            Self::Vllm => "vllm",
+            Self::LocalAi => "localai",
+            Self::Tgi => "tgi",
+        }
+    }
+
+    /// 请求体和流式事件实际走哪套协议。Azure / vLLM 等仍按 Chat 处理。
+    pub fn wire(self) -> Self {
+        match self {
+            Self::Azure | Self::Vllm | Self::LocalAi | Self::Tgi => Self::Chat,
+            Self::Vertex => Self::Gemini,
+            other => other,
+        }
+    }
+
+    pub fn is_known(value: &str) -> bool {
+        Self::parse(value, Self::Chat).as_str() == value.trim()
     }
 }
 
@@ -284,14 +340,16 @@ fn handle_request(
         }
     };
     apply_request_options(&mut mapped, config);
-    if config.upstream_format == ApiFormat::Gemini {
+    if config.upstream_format.wire() == ApiFormat::Gemini {
         lock_state(state).prepare_gemini_request(&mut mapped);
     }
     let mut headers = forwarded_headers(&request);
     apply_custom_headers(&mut headers, config, token);
     apply_upstream_auth(&mut headers, config);
     if incoming_stream || body_stream {
-        mapped["stream"] = Value::Bool(true);
+        if config.upstream_format != ApiFormat::Bedrock {
+            mapped["stream"] = Value::Bool(true);
+        }
         headers.retain(|(key, _)| !key.eq_ignore_ascii_case("accept"));
         headers.push(("Accept".into(), "text/event-stream".into()));
         let mut upstream = match crate::http_client::request_stream(
@@ -340,7 +398,7 @@ fn handle_request(
                     return;
                 }
             };
-            if config.upstream_format == ApiFormat::Gemini {
+            if config.upstream_format.wire() == ApiFormat::Gemini {
                 lock_state(state).capture_gemini_response(&mut output);
             }
             let canonical = match guarded(|| {
@@ -360,7 +418,7 @@ fn handle_request(
             );
             return;
         }
-        if config.client_format == config.upstream_format {
+        if config.client_format == config.upstream_format.wire() {
             respond_reader(request, status, "text/event-stream", upstream);
         } else {
             respond_reader(
@@ -369,7 +427,7 @@ fn handle_request(
                 "text/event-stream",
                 streaming::BridgeReader::new(
                     upstream,
-                    config.upstream_format,
+                    config.upstream_format.wire(),
                     config.client_format,
                     config.model.clone(),
                 ),
@@ -414,7 +472,7 @@ fn handle_request(
             return;
         }
     };
-    if config.upstream_format == ApiFormat::Gemini {
+    if config.upstream_format.wire() == ApiFormat::Gemini {
         lock_state(state).capture_gemini_response(&mut output);
     }
     let mapped_response = match guarded(|| {
@@ -475,12 +533,21 @@ fn forwarded_headers(request: &Request) -> Vec<(String, String)> {
 }
 
 fn apply_upstream_auth(headers: &mut Vec<(String, String)>, config: &GatewayProxyConfig) {
-    if config.upstream_format == ApiFormat::Anthropic && config.key_style == "x-api-key" {
-        headers.push(("x-api-key".into(), config.api_key.clone()));
+    if config.upstream_format.wire() == ApiFormat::Anthropic {
         headers.push(("anthropic-version".into(), "2023-06-01".into()));
+    }
+    if config.api_key.trim().is_empty() {
         return;
     }
-    if config.upstream_format == ApiFormat::Gemini && config.key_style == "x-api-key" {
+    if config.upstream_format == ApiFormat::Azure {
+        headers.push(("api-key".into(), config.api_key.clone()));
+        return;
+    }
+    if config.upstream_format.wire() == ApiFormat::Anthropic && config.key_style == "x-api-key" {
+        headers.push(("x-api-key".into(), config.api_key.clone()));
+        return;
+    }
+    if config.upstream_format.wire() == ApiFormat::Gemini && config.key_style == "x-api-key" {
         headers.push(("x-goog-api-key".into(), config.api_key.clone()));
         return;
     }
@@ -524,7 +591,7 @@ fn apply_custom_headers(
             headers.push(("User-Agent".into(), "opencode/multara".into()));
         }
     }
-    if config.upstream_format == ApiFormat::Anthropic {
+    if config.upstream_format.wire() == ApiFormat::Anthropic {
         headers.retain(|(key, _)| !key.eq_ignore_ascii_case("anthropic-beta"));
         headers.push(("anthropic-beta".into(), "claude-code-20250219".into()));
     }
@@ -535,7 +602,7 @@ fn apply_request_options(body: &mut Value, config: &GatewayProxyConfig) {
         if config.options.reasoning_effort != "auto" && !config.options.reasoning_effort.is_empty()
         {
             let effort = Value::String(config.options.reasoning_effort.clone());
-            match config.upstream_format {
+            match config.upstream_format.wire() {
                 ApiFormat::Responses => {
                     object.insert("reasoning".into(), json!({ "effort": effort }));
                 }
@@ -546,7 +613,7 @@ fn apply_request_options(body: &mut Value, config: &GatewayProxyConfig) {
                     object.insert("output_config".into(), json!({ "effort": effort }));
                     object.insert("thinking".into(), json!({ "type": "adaptive" }));
                 }
-                ApiFormat::Gemini => {}
+                _ => {}
             }
         }
         if config.options.prompt_cache && config.upstream_format == ApiFormat::Responses {
@@ -604,12 +671,29 @@ fn upstream_url(config: &GatewayProxyConfig) -> String {
     if config.options.full_url {
         return base.to_string();
     }
+    match config.upstream_format {
+        ApiFormat::Gemini => return gemini_url(base, &config.model),
+        ApiFormat::Vertex => return vertex_url(base, &config.model),
+        ApiFormat::Azure => return azure_url(base, &config.model),
+        ApiFormat::Bedrock => return bedrock_url(base, &config.model),
+        _ => {}
+    }
     let endpoint = match config.upstream_format {
         ApiFormat::Anthropic => "/v1/messages",
         ApiFormat::Responses => "/v1/responses",
-        ApiFormat::Chat => "/v1/chat/completions",
-        ApiFormat::Gemini => return gemini_url(base, &config.model),
+        ApiFormat::Chat | ApiFormat::Vllm | ApiFormat::LocalAi | ApiFormat::Tgi => {
+            "/v1/chat/completions"
+        }
+        ApiFormat::LmStudio => "/api/v1/chat",
+        ApiFormat::Ollama => "/api/chat",
+        ApiFormat::Completions => "/v1/completions",
+        ApiFormat::Cohere => "/v2/chat",
+        ApiFormat::LlamaCpp => "/completion",
+        ApiFormat::Gemini | ApiFormat::Vertex | ApiFormat::Azure | ApiFormat::Bedrock => "",
     };
+    if endpoint.is_empty() {
+        return base.to_string();
+    }
     if base.ends_with(endpoint) {
         return base.to_string();
     }
@@ -621,10 +705,38 @@ fn upstream_url(config: &GatewayProxyConfig) -> String {
 
 fn upstream_stream_url(config: &GatewayProxyConfig) -> String {
     let url = upstream_url(config);
-    if config.upstream_format != ApiFormat::Gemini || config.options.full_url {
+    if config.upstream_format.wire() != ApiFormat::Gemini || config.options.full_url {
         return url;
     }
     url.replace(":generateContent", ":streamGenerateContent?alt=sse")
+}
+
+fn azure_url(base: &str, model: &str) -> String {
+    if base.contains("/chat/completions") {
+        return base.to_string();
+    }
+    let version = "api-version=2024-10-21";
+    if base.contains("/openai/deployments/") {
+        return format!("{base}/chat/completions?{version}");
+    }
+    format!("{base}/openai/deployments/{model}/chat/completions?{version}")
+}
+
+fn vertex_url(base: &str, model: &str) -> String {
+    if base.contains(":generateContent") {
+        return base.to_string();
+    }
+    if base.ends_with("/models") {
+        return format!("{base}/{model}:generateContent");
+    }
+    gemini_url(base, model)
+}
+
+fn bedrock_url(base: &str, model: &str) -> String {
+    if base.contains("/converse") {
+        return base.to_string();
+    }
+    format!("{base}/model/{model}/converse")
 }
 
 fn gemini_url(base: &str, model: &str) -> String {
@@ -712,6 +824,27 @@ mod tests {
             upstream_url(&config(ApiFormat::Anthropic, "https://example.com")),
             "https://example.com/v1/messages"
         );
+        assert_eq!(
+            upstream_url(&config(ApiFormat::Ollama, "http://127.0.0.1:11434")),
+            "http://127.0.0.1:11434/api/chat"
+        );
+        assert_eq!(
+            upstream_url(&config(ApiFormat::LmStudio, "http://127.0.0.1:1234")),
+            "http://127.0.0.1:1234/api/v1/chat"
+        );
+        assert_eq!(
+            upstream_url(&config(ApiFormat::Azure, "https://demo.openai.azure.com")),
+            "https://demo.openai.azure.com/openai/deployments/model/chat/completions?api-version=2024-10-21"
+        );
+    }
+
+    #[test]
+    fn skips_upstream_auth_when_api_key_is_empty() {
+        let mut headers = Vec::new();
+        let mut empty = config(ApiFormat::Chat, "http://127.0.0.1:1234");
+        empty.api_key.clear();
+        apply_upstream_auth(&mut headers, &empty);
+        assert!(headers.is_empty());
     }
 
     #[test]
