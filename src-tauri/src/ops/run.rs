@@ -55,7 +55,11 @@ pub fn enqueue(db: &Connection, run: Enqueue<'_>) -> Result<String, String> {
     let id = Uuid::new_v4().to_string();
     let root = run.root_run_id.unwrap_or(id.as_str());
     let batch = run.batch_id.unwrap_or(id.as_str());
-    let kind = if run.kind.is_empty() { "user" } else { run.kind };
+    let kind = if run.kind.is_empty() {
+        "user"
+    } else {
+        run.kind
+    };
     db.execute(
         "INSERT INTO agent_runs
          (id, session_id, turn_id, agent_id, runtime_id, parent_run_id, assignment, status, created_at, mode,

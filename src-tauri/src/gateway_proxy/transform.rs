@@ -506,9 +506,11 @@ fn render_request(request: &mut CanonicalRequest, format: ApiFormat, model: &str
     match format {
         ApiFormat::Anthropic => render_anthropic_request(request, model),
         ApiFormat::Responses => render_responses_request(request, model),
-        ApiFormat::Chat | ApiFormat::Azure | ApiFormat::Vllm | ApiFormat::LocalAi | ApiFormat::Tgi => {
-            render_chat_request(request, model)
-        }
+        ApiFormat::Chat
+        | ApiFormat::Azure
+        | ApiFormat::Vllm
+        | ApiFormat::LocalAi
+        | ApiFormat::Tgi => render_chat_request(request, model),
         ApiFormat::Gemini | ApiFormat::Vertex => render_gemini_request(request),
         ApiFormat::LmStudio => super::extra_formats::render_lmstudio_request(request, model),
         ApiFormat::Ollama => super::extra_formats::render_ollama_request(request, model),
@@ -967,7 +969,11 @@ fn parse_response(body: Value, format: ApiFormat) -> Result<CanonicalResponse, S
             reasoning_encrypted: responses_reasoning_encrypted(body.get("output")),
             annotations: responses_annotations(body.get("output")),
         },
-        ApiFormat::Chat | ApiFormat::Azure | ApiFormat::Vllm | ApiFormat::LocalAi | ApiFormat::Tgi => {
+        ApiFormat::Chat
+        | ApiFormat::Azure
+        | ApiFormat::Vllm
+        | ApiFormat::LocalAi
+        | ApiFormat::Tgi => {
             let message = body.pointer("/choices/0/message").unwrap_or(&Value::Null);
             CanonicalResponse {
                 id: string_at(&body, "id"),

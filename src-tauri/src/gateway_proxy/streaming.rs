@@ -468,7 +468,10 @@ fn extract_delta(format: ApiFormat, event: &str, value: &Value) -> Delta {
                 .unwrap_or_default()
                 .to_string(),
             done: value.get("done").and_then(Value::as_bool) == Some(true),
-            input_tokens: value.get("prompt_eval_count").and_then(Value::as_u64).unwrap_or(0),
+            input_tokens: value
+                .get("prompt_eval_count")
+                .and_then(Value::as_u64)
+                .unwrap_or(0),
             output_tokens: value.get("eval_count").and_then(Value::as_u64).unwrap_or(0),
             ..Delta::default()
         },
@@ -510,8 +513,7 @@ fn extract_delta(format: ApiFormat, event: &str, value: &Value) -> Delta {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_string(),
-            done: value.get("messageStop").is_some()
-                || value.get("stopReason").is_some(),
+            done: value.get("messageStop").is_some() || value.get("stopReason").is_some(),
             ..Delta::default()
         },
         ApiFormat::Anthropic => Delta {

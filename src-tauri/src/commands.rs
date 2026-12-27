@@ -2416,6 +2416,7 @@ fn run_runtime_connection_test(
     for (key, value) in &env {
         command.env(key, value);
     }
+    runtime::disable_auto_title(&provider, &mut command);
     let mut child = command.spawn().map_err(|error| {
         let message = tr!("启动失败：{error}", error = error);
         emit_connection_log(app, &message);

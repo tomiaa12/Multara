@@ -279,10 +279,76 @@ pub fn gateway_settings_args(provider: &str, url: &str, token: &str) -> Vec<Stri
             "ANTHROPIC_DEFAULT_SONNET_MODEL": CLAUDE_PROXY_MODEL,
             "ANTHROPIC_DEFAULT_OPUS_MODEL": CLAUDE_PROXY_MODEL,
             "ANTHROPIC_DEFAULT_FABLE_MODEL": CLAUDE_PROXY_MODEL,
-            "CLAUDE_CODE_SUBAGENT_MODEL": CLAUDE_PROXY_MODEL
+            "CLAUDE_CODE_SUBAGENT_MODEL": CLAUDE_PROXY_MODEL,
+            "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"
         }
     });
     vec!["--settings".into(), settings.to_string()]
+}
+
+/// Multara 自己给会话起标题。关掉 CLI 额外的起标题请求，避免本地模型先读一遍完整上下文。
+pub fn disable_auto_title(provider: &str, command: &mut std::process::Command) {
+    match provider {
+        "claude" => {
+            command.env("CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "1");
+        }
+        "codebuddy" => {
+            command.env("CODEBUDDY_CODE_DISABLE_TERMINAL_TITLE", "1");
+        }
+        "qwen" => {
+            command.env("QWEN_DISABLE_AUTO_TITLE", "1");
+        }
+        "opencode" | "codearts" => {
+            command.env(
+                "OPENCODE_CONFIG_CONTENT",
+                with_disabled_title_agent(&command_env_value(command, "OPENCODE_CONFIG_CONTENT")),
+            );
+        }
+        "deveco" => {
+            command.env(
+                "DEVECO_CONFIG_CONTENT",
+                with_disabled_title_agent(&command_env_value(command, "DEVECO_CONFIG_CONTENT")),
+            );
+        }
+        _ => {}
+    }
+}
+
+fn command_env_value(command: &std::process::Command, key: &str) -> String {
+    command
+        .get_envs()
+        .find(|(name, _)| *name == key)
+        .and_then(|(_, value)| value)
+        .map(|value| value.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+pub fn with_disabled_title_agent(content: &str) -> String {
+    let mut value = serde_json::from_str::<serde_json::Value>(content)
+        .ok()
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    {
+        let Some(root) = value.as_object_mut() else {
+            return serde_json::json!({ "agent": { "title": { "disable": true } } }).to_string();
+        };
+        let agent = root.entry("agent").or_insert_with(|| serde_json::json!({}));
+        if !agent.is_object() {
+            *agent = serde_json::json!({});
+        }
+        if let Some(agent) = agent.as_object_mut() {
+            let title = agent
+                .entry("title")
+                .or_insert_with(|| serde_json::json!({}));
+            if !title.is_object() {
+                *title = serde_json::json!({});
+            }
+            if let Some(title) = title.as_object_mut() {
+                title.insert("disable".into(), serde_json::Value::Bool(true));
+            }
+        }
+    }
+    value.to_string()
 }
 
 pub fn gateway_local_base_url(provider: &str, origin: &str) -> String {
@@ -558,7 +624,10 @@ fn opencode_config(base: &str, model: &str) -> String {
                 }
             }
         },
-        "model": format!("multara/{model_id}")
+        "model": format!("multara/{model_id}"),
+        "agent": {
+            "title": { "disable": true }
+        }
     })
     .to_string()
 }
@@ -1499,10 +1568,11 @@ mod tests {
     use std::{collections::HashSet, fs};
 
     use super::{
-        build_args, capabilities, compose_args, detect, execution, extract_version_line,
-        gateway_client_model, gateway_env, gateway_local_base_url, gateway_settings_args,
-        native_api_format, resolve_runtime_command, runtime_specs, CODEX_BUNDLE_OVERRIDE,
-        CODEX_FIXTURE, PATH_LOOKUP_DISABLED, SUPPLEMENTAL_PATH_OVERRIDE,
+        build_args, capabilities, compose_args, detect, disable_auto_title, execution,
+        extract_version_line, gateway_client_model, gateway_env, gateway_local_base_url,
+        gateway_settings_args, native_api_format, resolve_runtime_command, runtime_specs,
+        with_disabled_title_agent, CODEX_BUNDLE_OVERRIDE, CODEX_FIXTURE, PATH_LOOKUP_DISABLED,
+        SUPPLEMENTAL_PATH_OVERRIDE,
     };
     use crate::models::RunMode;
 
@@ -1883,6 +1953,49 @@ mod tests {
         assert_eq!(settings[0], "--settings");
         assert!(settings[1].contains("claude-sonnet-4-5-20250929"));
         assert!(settings[1].contains("http://127.0.0.1:1234"));
+        assert!(settings[1].contains("CLAUDE_CODE_DISABLE_TERMINAL_TITLE"));
+    }
+
+    #[test]
+    fn launch_disables_cli_auto_titles() {
+        let mut claude = std::process::Command::new("claude");
+        disable_auto_title("claude", &mut claude);
+        assert!(claude.get_envs().any(|(key, value)| {
+            key == "CLAUDE_CODE_DISABLE_TERMINAL_TITLE" && value == Some(std::ffi::OsStr::new("1"))
+        }));
+
+        let mut qwen = std::process::Command::new("qwen");
+        disable_auto_title("qwen", &mut qwen);
+        assert!(qwen.get_envs().any(|(key, value)| {
+            key == "QWEN_DISABLE_AUTO_TITLE" && value == Some(std::ffi::OsStr::new("1"))
+        }));
+
+        let mut opencode = std::process::Command::new("opencode");
+        opencode.env(
+            "OPENCODE_CONFIG_CONTENT",
+            r#"{"model":"multara/default","mcp":{"demo":{"type":"local"}}}"#,
+        );
+        disable_auto_title("opencode", &mut opencode);
+        let content = opencode
+            .get_envs()
+            .find(|(key, _)| *key == "OPENCODE_CONFIG_CONTENT")
+            .and_then(|(_, value)| value)
+            .map(|value| value.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        assert!(content.contains("\"disable\":true") || content.contains("\"disable\": true"));
+        assert!(content.contains("multara/default"));
+        assert!(content.contains("demo"));
+    }
+
+    #[test]
+    fn title_agent_disable_keeps_existing_opencode_config() {
+        let merged = with_disabled_title_agent(
+            r#"{"provider":{"multara":{}},"agent":{"plan":{"mode":"primary"}}}"#,
+        );
+        let value: serde_json::Value = serde_json::from_str(&merged).unwrap();
+        assert_eq!(value["agent"]["title"]["disable"], true);
+        assert_eq!(value["agent"]["plan"]["mode"], "primary");
+        assert!(value["provider"]["multara"].is_object());
     }
 
     #[test]

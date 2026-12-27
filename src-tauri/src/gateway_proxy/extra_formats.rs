@@ -92,7 +92,10 @@ pub(super) fn parse_ollama_response(body: Value) -> Result<CanonicalResponse, St
         model: string_at(&body, "model"),
         text: content_text(message.get("content")),
         tool_calls: openai_tool_calls(message.get("tool_calls")),
-        input_tokens: body.get("prompt_eval_count").and_then(Value::as_u64).unwrap_or(0),
+        input_tokens: body
+            .get("prompt_eval_count")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
         output_tokens: body.get("eval_count").and_then(Value::as_u64).unwrap_or(0),
         stop_reason: string_at(&body, "done_reason"),
         reasoning_text: content_text(message.get("thinking")),
@@ -184,7 +187,10 @@ pub(super) fn render_bedrock_request(request: &CanonicalRequest, _model: &str) -
     insert_u64(&mut inference, "maxTokens", request.max_tokens);
     insert_f64(&mut inference, "temperature", request.temperature);
     insert_f64(&mut inference, "topP", request.top_p);
-    if inference.as_object().is_some_and(|object| !object.is_empty()) {
+    if inference
+        .as_object()
+        .is_some_and(|object| !object.is_empty())
+    {
         body["inferenceConfig"] = inference;
     }
     if !request.tools.is_empty() {
@@ -277,7 +283,12 @@ fn ollama_message(message: &Message) -> Value {
         .parts
         .iter()
         .filter_map(|part| match part {
-            Part::ToolCall { id, name, arguments, .. } => Some(json!({
+            Part::ToolCall {
+                id,
+                name,
+                arguments,
+                ..
+            } => Some(json!({
                 "id": id,
                 "type": "function",
                 "function": { "name": name, "arguments": arguments }
@@ -438,7 +449,9 @@ fn content_text(value: Option<&Value>) -> String {
             })
             .collect::<Vec<_>>()
             .join(""),
-        Some(Value::Object(object)) => content_text(object.get("text").or_else(|| object.get("content"))),
+        Some(Value::Object(object)) => {
+            content_text(object.get("text").or_else(|| object.get("content")))
+        }
         _ => String::new(),
     }
 }

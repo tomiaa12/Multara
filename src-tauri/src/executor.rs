@@ -492,6 +492,7 @@ pub(crate) fn generate_text(
     let prompt_via_stdin = runtime::prompt_via_stdin(&provider);
     let mut command = crate::process::command(program);
     crate::cli_history::configure(app, &provider, &mut command)?;
+    runtime::disable_auto_title(&provider, &mut command);
     command
         .args(final_args)
         .current_dir(std::env::temp_dir())
@@ -740,6 +741,7 @@ pub(crate) fn drive_agent(
     let codex = agent.runtime_id == "codex";
     let mut command = crate::process::command(program);
     crate::cli_history::configure(app, &provider, &mut command)?;
+    runtime::disable_auto_title(&provider, &mut command);
     command
         .args(if codex {
             crate::codex_session::app_server_args()
@@ -2084,6 +2086,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             for (key, value) in &mcp_launch.env {
                 command.env(key, value);
             }
+            runtime::disable_auto_title(&launch_provider, &mut command);
             if let Err(error) = crate::cli_history::configure(&app, &launch_provider, &mut command)
             {
                 if let Some(generation) = warm_generation {

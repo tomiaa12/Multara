@@ -112,7 +112,10 @@ pub fn owner_of(db: &Connection, session_id: &str) -> Result<Option<String>, Str
         )
         .optional()
         .map_err(|error| error.to_string())?;
-    match target.as_ref().map(|(kind, id)| (kind.as_str(), id.as_str())) {
+    match target
+        .as_ref()
+        .map(|(kind, id)| (kind.as_str(), id.as_str()))
+    {
         Some(("agent", id)) => Ok(Some(id.to_string())),
         Some(("squad", id)) => db
             .query_row(
@@ -162,10 +165,7 @@ pub fn delegate(
             max = MAX_DEPTH
         ));
     }
-    let batch_id = run
-        .batch_id
-        .clone()
-        .unwrap_or_else(|| run.id.clone());
+    let batch_id = run.batch_id.clone().unwrap_or_else(|| run.id.clone());
     let open_in_batch: i64 = db
         .query_row(
             "SELECT COUNT(*) FROM delegations WHERE batch_id=?1",
@@ -179,10 +179,7 @@ pub fn delegate(
             max = MAX_PER_BATCH
         ));
     }
-    let root_run_id = run
-        .root_run_id
-        .clone()
-        .unwrap_or_else(|| run.id.clone());
+    let root_run_id = run.root_run_id.clone().unwrap_or_else(|| run.id.clone());
     let runs_for_root: i64 = db
         .query_row(
             "SELECT COUNT(*) FROM agent_runs WHERE root_run_id=?1",
@@ -338,7 +335,9 @@ pub fn discuss(
     if participants.len() < 2 {
         return Err(tr!("讨论至少要两位参与者。一问一答请用 delegate。"));
     }
-    let max_turns = turns.unwrap_or(DISCUSSION_DEFAULT_TURNS).clamp(1, DISCUSSION_MAX_TURNS);
+    let max_turns = turns
+        .unwrap_or(DISCUSSION_DEFAULT_TURNS)
+        .clamp(1, DISCUSSION_MAX_TURNS);
     let batch_id = run.batch_id.clone().unwrap_or_else(|| run.id.clone());
     let root_run_id = run.root_run_id.clone().unwrap_or_else(|| run.id.clone());
     let id = Uuid::new_v4().to_string();
@@ -437,7 +436,9 @@ pub fn on_run_finished(
     error: Option<&str>,
     now: &str,
 ) -> Result<FinishOutcome, String> {
-    let tx = db.unchecked_transaction().map_err(|error| error.to_string())?;
+    let tx = db
+        .unchecked_transaction()
+        .map_err(|error| error.to_string())?;
     let outcome = on_run_finished_inner(&tx, run_id, status, output, error, now)?;
     tx.commit().map_err(|error| error.to_string())?;
     Ok(outcome)
@@ -467,7 +468,16 @@ fn on_run_finished_inner(
     if let Some(delegation_id) = run.delegation_id.as_deref() {
         let mut delegation = load_delegation(db, delegation_id)?;
         if delegation.kind == "discussion" {
-            finish_discussion_turn(db, &run, &delegation, status, output, error, now, &mut outcome)?;
+            finish_discussion_turn(
+                db,
+                &run,
+                &delegation,
+                status,
+                output,
+                error,
+                now,
+                &mut outcome,
+            )?;
             delegation = load_delegation(db, delegation_id)?;
         } else if matches!(delegation.status.as_str(), "cancelled") {
             // 用户停止已经取消这张单，不再改成失败，也不再叫醒。
@@ -570,30 +580,30 @@ pub fn list_session(db: &Connection, session_id: &str) -> Result<Vec<DelegationV
         .map_err(|error| error.to_string())?;
     let mut rows = statement
         .query_map([session_id], |row| {
-            Ok((
-                DelegationView {
-                    id: row.get(0)?,
-                    session_id: row.get(1)?,
-                    kind: row.get(2)?,
-                    from_agent_id: row.get(3)?,
-                    to_agent_id: row.get(4)?,
-                    brief: row.get(5)?,
-                    status: row.get(6)?,
-                    result: row.get(7)?,
-                    after_id: row.get(8)?,
-                    created_at: row.get(9)?,
-                    participants: parse_participants(row.get::<_, Option<String>>(10)?.as_deref()),
-                    next_agent_id: row.get(11)?,
-                    transcript: None,
-                },
-            ))
+            Ok((DelegationView {
+                id: row.get(0)?,
+                session_id: row.get(1)?,
+                kind: row.get(2)?,
+                from_agent_id: row.get(3)?,
+                to_agent_id: row.get(4)?,
+                brief: row.get(5)?,
+                status: row.get(6)?,
+                result: row.get(7)?,
+                after_id: row.get(8)?,
+                created_at: row.get(9)?,
+                participants: parse_participants(row.get::<_, Option<String>>(10)?.as_deref()),
+                next_agent_id: row.get(11)?,
+                transcript: None,
+            },))
         })
         .map_err(|error| error.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
     for (view,) in &mut rows {
         if view.kind == "discussion" {
-            view.transcript = discussion_transcript(db, &view.id).ok().filter(|text| !text.is_empty());
+            view.transcript = discussion_transcript(db, &view.id)
+                .ok()
+                .filter(|text| !text.is_empty());
         }
     }
     Ok(rows.into_iter().map(|(view,)| view).collect())
@@ -655,19 +665,16 @@ fn assemble_results(db: &Connection, run: &RunRow, now: &str) -> Result<String, 
         )
         .map_err(|error| error.to_string())?;
     let rows = statement
-        .query_map(
-            params![run.session_id, run.agent_id, parent_id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, Option<String>>(4)?,
-                    row.get::<_, Option<String>>(5)?,
-                ))
-            },
-        )
+        .query_map(params![run.session_id, run.agent_id, parent_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<String>>(5)?,
+            ))
+        })
         .map_err(|error| error.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
@@ -937,14 +944,7 @@ fn check_mentions(
         .map_err(|error| error.to_string())?;
     for (message_id, kind, target_id, agent_id, intent) in pending {
         if intent == "do" {
-            match delegate(
-                db,
-                &run.id,
-                &agent_id,
-                &user_text,
-                last_id.as_deref(),
-                now,
-            ) {
+            match delegate(db, &run.id, &agent_id, &user_text, last_id.as_deref(), now) {
                 Ok(view) => {
                     last_id = Some(view.id);
                     mark_mention(db, &message_id, &kind, &target_id, "dispatched", None)?;
@@ -1006,9 +1006,7 @@ fn finish_discussion_turn(
     .map_err(|error| error.to_string())?;
     if status == "completed"
         && turns_used < max_turns
-        && next
-            .as_deref()
-            .is_some_and(|id| id != run.agent_id)
+        && next.as_deref().is_some_and(|id| id != run.agent_id)
     {
         start_discussion_turn(db, &discussion.id, next.as_deref().unwrap(), now)?;
         db.execute(
@@ -1019,7 +1017,11 @@ fn finish_discussion_turn(
         return Ok(());
     }
     let transcript = discussion_transcript(db, &discussion.id)?;
-    let terminal = if status == "completed" { "done" } else { "failed" };
+    let terminal = if status == "completed" {
+        "done"
+    } else {
+        "failed"
+    };
     mark_terminal(db, &discussion.id, terminal, &transcript, now)?;
     settle(db, &discussion.batch_id, now, outcome)?;
     Ok(())
@@ -1247,7 +1249,15 @@ fn save_visible_answer(
     };
     let lead_turn = run.delegation_id.is_none();
     let (audience_type, audience_id, kind) = if lead_turn {
-        ("user", None, if status == "completed" && text.is_empty() { "no_response" } else { "message" })
+        (
+            "user",
+            None,
+            if status == "completed" && text.is_empty() {
+                "no_response"
+            } else {
+                "message"
+            },
+        )
     } else {
         ("agent", run.delegation_id.clone(), "card_note")
     };
@@ -1637,12 +1647,19 @@ fn resolve_target(db: &Connection, token: &str) -> Result<String, String> {
         )
         .optional()
         .map_err(|error| error.to_string())?;
-    squad.ok_or_else(|| tr!("找不到智能体：{name}。用名单里的 id 再派一次。", name = token))
+    squad.ok_or_else(|| {
+        tr!(
+            "找不到智能体：{name}。用名单里的 id 再派一次。",
+            name = token
+        )
+    })
 }
 
 fn resolve_agent(db: &Connection, token: &str) -> Result<String, String> {
     let by_id: Option<String> = db
-        .query_row("SELECT id FROM agents WHERE id=?1", [token], |row| row.get(0))
+        .query_row("SELECT id FROM agents WHERE id=?1", [token], |row| {
+            row.get(0)
+        })
         .optional()
         .map_err(|error| error.to_string())?;
     if let Some(id) = by_id {
@@ -1726,7 +1743,9 @@ fn load_delegation(db: &Connection, id: &str) -> Result<DelegationRow, String> {
 fn load_view(db: &Connection, id: &str) -> Result<DelegationView, String> {
     let row = load_delegation(db, id)?;
     let transcript = if row.kind == "discussion" {
-        discussion_transcript(db, id).ok().filter(|text| !text.is_empty())
+        discussion_transcript(db, id)
+            .ok()
+            .filter(|text| !text.is_empty())
     } else {
         None
     };
@@ -1831,12 +1850,14 @@ mod tests {
     }
 
     fn queued_kind(db: &Connection, kind: &str) -> Vec<String> {
-        db.prepare("SELECT id FROM agent_runs WHERE kind=?1 AND status='queued' ORDER BY created_at")
-            .unwrap()
-            .query_map([kind], |row| row.get(0))
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap()
+        db.prepare(
+            "SELECT id FROM agent_runs WHERE kind=?1 AND status='queued' ORDER BY created_at",
+        )
+        .unwrap()
+        .query_map([kind], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap()
     }
 
     #[test]
@@ -1845,8 +1866,11 @@ mod tests {
         let first = delegate(&db, "lead-run", "member", "先做", None, "now").unwrap();
         finish(&db, "lead-run", "completed", "已派出");
         let member_run = child_run(&db, &first.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&member_run])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&member_run],
+        )
+        .unwrap();
         finish(&db, &member_run, "completed", "做完了");
         let results = queued_kind(&db, "results");
         assert_eq!(results.len(), 1);
@@ -1859,8 +1883,11 @@ mod tests {
         let review = delegate(&db, &results[0], "reviewer", "审一下", None, "now").unwrap();
         finish(&db, &results[0], "completed", "请审查");
         let review_run = child_run(&db, &review.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&review_run])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&review_run],
+        )
+        .unwrap();
         finish(&db, &review_run, "completed", "不通过");
         let results = queued_kind(&db, "results");
         db.execute(
@@ -1878,13 +1905,19 @@ mod tests {
         let first = delegate(&db, "lead-run", "member", "去做", None, "now").unwrap();
         finish(&db, "lead-run", "completed", "已派出");
         let member_run = child_run(&db, &first.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&member_run])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&member_run],
+        )
+        .unwrap();
         let nested = delegate(&db, &member_run, "helper", "帮一把", None, "now").unwrap();
         finish(&db, &member_run, "completed", "等协助");
         let helper_run = child_run(&db, &nested.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&helper_run])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&helper_run],
+        )
+        .unwrap();
         finish(&db, &helper_run, "completed", "协助完成");
         let member_results = queued_kind(&db, "results");
         assert_eq!(member_results.len(), 1);
@@ -1922,13 +1955,19 @@ mod tests {
         let b = delegate(&db, "lead-run", "reviewer", "做 B", None, "now").unwrap();
         finish(&db, "lead-run", "completed", "已派出");
         let run_b = child_run(&db, &b.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&run_b])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&run_b],
+        )
+        .unwrap();
         finish(&db, &run_b, "completed", "B 好了");
         assert!(queued_kind(&db, "results").is_empty());
         let run_a = child_run(&db, &a.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&run_a])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&run_a],
+        )
+        .unwrap();
         finish(&db, &run_a, "completed", "A 好了");
         let results = queued_kind(&db, "results");
         assert_eq!(results.len(), 1);
@@ -1943,8 +1982,11 @@ mod tests {
         let a = delegate(&db, "lead-run", "member", "做 A", None, "now").unwrap();
         finish(&db, "lead-run", "completed", "先派 A");
         let run_a = child_run(&db, &a.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&run_a])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&run_a],
+        )
+        .unwrap();
         finish(&db, &run_a, "completed", "A 好了");
         assert_eq!(queued_kind(&db, "results").len(), 1);
         db.execute(
@@ -1957,8 +1999,11 @@ mod tests {
         let b = delegate(&db, "lead-2", "reviewer", "做 B", None, "now").unwrap();
         finish(&db, "lead-2", "completed", "再派 B");
         let run_b = child_run(&db, &b.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&run_b])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&run_b],
+        )
+        .unwrap();
         finish(&db, &run_b, "completed", "B 好了");
         assert_eq!(queued_kind(&db, "results").len(), 1);
         let results = queued_kind(&db, "results");
@@ -1989,8 +2034,11 @@ mod tests {
         assert_eq!(b.status, "blocked");
         finish(&db, "lead-run", "completed", "已派出");
         let run_a = child_run(&db, &a.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&run_a])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&run_a],
+        )
+        .unwrap();
         finish(&db, &run_a, "completed", "A 的结果");
         let run_b = child_run(&db, &b.id);
         let assignment: String = db
@@ -2007,13 +2055,18 @@ mod tests {
         let b = delegate(&db, "lead-run", "reviewer", "看 A", Some(&a.id), "now").unwrap();
         finish(&db, "lead-run", "completed", "已派出");
         let run_a = child_run(&db, &a.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&run_a])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&run_a],
+        )
+        .unwrap();
         finish(&db, &run_a, "failed", "");
         let status: String = db
-            .query_row("SELECT status FROM delegations WHERE id=?1", [&b.id], |row| {
-                row.get(0)
-            })
+            .query_row(
+                "SELECT status FROM delegations WHERE id=?1",
+                [&b.id],
+                |row| row.get(0),
+            )
             .unwrap();
         assert_eq!(status, "cancelled");
     }
@@ -2051,15 +2104,21 @@ mod tests {
         let db = seed();
         let first = delegate(&db, "lead-run", "member", "去做", None, "now").unwrap();
         let member_run = child_run(&db, &first.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&member_run])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&member_run],
+        )
+        .unwrap();
         assert!(delegate(&db, &member_run, "lead", "回去", None, "now")
             .unwrap_err()
             .contains("等你"));
         let nested = delegate(&db, &member_run, "helper", "协助", None, "now").unwrap();
         let helper_run = child_run(&db, &nested.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&helper_run])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&helper_run],
+        )
+        .unwrap();
         assert!(delegate(&db, &helper_run, "reviewer", "再派", None, "now")
             .unwrap_err()
             .contains("层"));
@@ -2285,7 +2344,10 @@ mod tests {
             [],
         )
         .unwrap();
-        assert_eq!(owner_of(&db, "squad-chat").unwrap().as_deref(), Some("reviewer"));
+        assert_eq!(
+            owner_of(&db, "squad-chat").unwrap().as_deref(),
+            Some("reviewer")
+        );
         assert!(is_lead(&db, "squad-chat", "reviewer").unwrap());
         assert!(!is_lead(&db, "squad-chat", "member").unwrap());
         assert!(!is_lead(&db, "squad-chat", "lead").unwrap());
@@ -2432,12 +2494,22 @@ mod tests {
     #[test]
     fn discussion_stops_at_limit_or_without_next() {
         let db = seed();
-        let discussion = discuss(&db, "lead-run", "member,reviewer", "怎么改按钮", Some(2), "now")
-            .unwrap();
+        let discussion = discuss(
+            &db,
+            "lead-run",
+            "member,reviewer",
+            "怎么改按钮",
+            Some(2),
+            "now",
+        )
+        .unwrap();
         finish(&db, "lead-run", "completed", "去讨论");
         let first = child_run(&db, &discussion.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&first])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&first],
+        )
+        .unwrap();
         finish(&db, &first, "completed", "我觉得加大");
         let status: String = db
             .query_row(
@@ -2449,17 +2521,30 @@ mod tests {
         assert_eq!(status, "done");
 
         let db = seed();
-        let discussion = discuss(&db, "lead-run", "member,reviewer", "怎么改按钮", Some(2), "now")
-            .unwrap();
+        let discussion = discuss(
+            &db,
+            "lead-run",
+            "member,reviewer",
+            "怎么改按钮",
+            Some(2),
+            "now",
+        )
+        .unwrap();
         finish(&db, "lead-run", "completed", "去讨论");
         let first = child_run(&db, &discussion.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&first])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&first],
+        )
+        .unwrap();
         next_speaker(&db, &first, "reviewer").unwrap();
         finish(&db, &first, "completed", "我觉得加大");
         let second = child_run(&db, &discussion.id);
-        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&second])
-            .unwrap();
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&second],
+        )
+        .unwrap();
         next_speaker(&db, &second, "member").unwrap();
         finish(&db, &second, "completed", "同意");
         let turns: i64 = db

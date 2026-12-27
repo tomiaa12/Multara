@@ -417,7 +417,10 @@ fn opencode_config(servers: &Map<String, Value>) -> Result<String, String> {
         }
         mcp.insert(name.clone(), Value::Object(local));
     }
-    serde_json::to_string(&serde_json::json!({ "mcp": mcp })).map_err(|error| error.to_string())
+    Ok(crate::runtime::with_disabled_title_agent(
+        &serde_json::to_string(&serde_json::json!({ "mcp": mcp }))
+            .map_err(|error| error.to_string())?,
+    ))
 }
 
 fn codex_mcp_block(servers: &Map<String, Value>) -> Result<String, String> {
@@ -811,6 +814,10 @@ mod tests {
                 .map(|(_, value)| value.clone())
                 .unwrap();
             assert!(content.contains("Bearer access-1"), "{provider}");
+            assert!(
+                content.contains("\"disable\":true") || content.contains("\"disable\": true"),
+                "{provider}"
+            );
         }
         let pi = prepare("pi", work.path(), Some(path)).unwrap();
         let extension = pi

@@ -139,11 +139,26 @@ fn format_agent_roster(locale: &str, agents: &[crate::models::Agent]) -> String 
         .collect();
     if agents.len() > ROSTER_CAP {
         lines.push(match locale {
-            "en" => format!("- … {} more. Look up the rest with `multara agent list`.", agents.len() - ROSTER_CAP),
-            "zh-TW" => format!("- … 還有 {} 人。其餘用 `multara agent list` 查找。", agents.len() - ROSTER_CAP),
-            "ja" => format!("- … 他 {} 人。残りは `multara agent list` で探してください。", agents.len() - ROSTER_CAP),
-            "ko" => format!("- … 외 {}명. 나머지는 `multara agent list`로 찾으세요.", agents.len() - ROSTER_CAP),
-            _ => format!("- … 还有 {} 人。其余用 `multara agent list` 查找。", agents.len() - ROSTER_CAP),
+            "en" => format!(
+                "- … {} more. Look up the rest with `multara agent list`.",
+                agents.len() - ROSTER_CAP
+            ),
+            "zh-TW" => format!(
+                "- … 還有 {} 人。其餘用 `multara agent list` 查找。",
+                agents.len() - ROSTER_CAP
+            ),
+            "ja" => format!(
+                "- … 他 {} 人。残りは `multara agent list` で探してください。",
+                agents.len() - ROSTER_CAP
+            ),
+            "ko" => format!(
+                "- … 외 {}명. 나머지는 `multara agent list`로 찾으세요.",
+                agents.len() - ROSTER_CAP
+            ),
+            _ => format!(
+                "- … 还有 {} 人。其余用 `multara agent list` 查找。",
+                agents.len() - ROSTER_CAP
+            ),
         });
     }
     if lines.is_empty() {
@@ -546,9 +561,8 @@ pub fn session_is_lead(
     session_id: &str,
     agent_id: &str,
 ) -> rusqlite::Result<bool> {
-    crate::ops::delegation::is_lead(db, session_id, agent_id).map_err(|error| {
-        rusqlite::Error::InvalidParameterName(error)
-    })
+    crate::ops::delegation::is_lead(db, session_id, agent_id)
+        .map_err(|error| rusqlite::Error::InvalidParameterName(error))
 }
 
 pub struct MentionHintLine {

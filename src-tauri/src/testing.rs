@@ -1397,7 +1397,8 @@ pub fn web_cli(args: &[String]) -> Result<String, String> {
         .ok_or_else(|| "网页测试通道未开启".to_string())?;
     let verb = args.get(1).map(String::as_str).unwrap_or("");
     let id = args.get(2).map(String::as_str).ok_or_else(|| {
-        "multara web screen|tap|swipe|long-press|scroll|back|enter|reload|choose|type <session>".to_string()
+        "multara web screen|tap|swipe|long-press|scroll|back|enter|reload|choose|type <session>"
+            .to_string()
     })?;
     let mut action = json!({"id": id, "op": verb});
     match verb {
