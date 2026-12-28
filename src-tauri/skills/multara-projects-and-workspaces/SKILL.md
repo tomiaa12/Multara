@@ -33,3 +33,21 @@ description: 创建、更新需求（项目），绑定工作区。多个任务�
 - 用上面的命令选择 Worktree 或真实目录。建好后不要手改磁盘上的隔离副本路径。
 - 工作区的分支不能由智能体切换、新建或删除。只在当前已经检出的分支上改代码。
 - 要把已提交的改动合到别的分支时，先读 skill `multara-merging`。默认 `multara workspace merge --into`，不要把目标分支拉进当前目录。
+
+## 独立对话
+
+用户要求在需求下另开一个对话，或向已有对话继续发消息时使用。需要在当前对话里把工作交给其他智能体时，仍用 `multara session delegate`。
+
+```sh
+multara session create --project PROJECT_ID --agent AGENT --title "..." --message "..."
+multara session send SESSION_ID --message "..."
+multara session list --project PROJECT_ID
+multara session get SESSION_ID [--run RUN_ID]
+multara session wait SESSION_ID --run RUN_ID --timeout 60
+multara session stop SESSION_ID [--run RUN_ID]
+```
+
+- 不写 `--project` 时使用当前对话关联的需求；可重复传入以关联多个需求。不写 `--agent` 或 `--squad` 时使用当前智能体。
+- 长消息用 `--message-file <path>`，`-` 表示标准输入。`--attach <path>` 可重复添加附件。`--empty` 只创建空对话。`--mode` 可选 `auto`、`plan`、`agent`。
+- 目标对话正在运行时，消息默认排队；`--if-busy reject` 会直接报错。重试同一请求时传相同的 `--request-id`，避免重复发送。
+- 需要自动拿回结果时加 `--notify`，然后结束本轮。也可以用返回的 `sessionId` 和 `runId` 查询或等待；等待超时不会停止运行。

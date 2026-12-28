@@ -4338,6 +4338,7 @@ pub fn create_chat_session(
         last_run_agent_id: None,
         last_run_at: None,
         origin_device: None,
+        created_by_cli: false,
     };
     db.execute(
         "INSERT INTO chat_sessions
@@ -7089,7 +7090,9 @@ fn list_sessions(db: &Connection) -> Result<Vec<ChatSession>, String> {
                      ORDER BY COALESCE(completed_at, created_at) DESC, rowid DESC
                      LIMIT 1),
                     (SELECT name FROM remote_devices
-                     WHERE 'device:' || remote_devices.id = chat_sessions.origin_principal)
+                     WHERE 'device:' || remote_devices.id = chat_sessions.origin_principal),
+                    EXISTS(SELECT 1 FROM cli_session_messages
+                           WHERE session_id = chat_sessions.id AND created_session = 1)
              FROM chat_sessions ORDER BY updated_at DESC",
         )
         .map_err(|error| error.to_string())?;
@@ -7113,6 +7116,7 @@ fn list_sessions(db: &Connection) -> Result<Vec<ChatSession>, String> {
                 last_run_agent_id: row.get(8)?,
                 last_run_at: row.get(9)?,
                 origin_device: row.get(10)?,
+                created_by_cli: row.get(11)?,
             })
         })
         .map_err(|error| error.to_string())?

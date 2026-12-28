@@ -432,7 +432,12 @@ export const useAppStore = defineStore("app", () => {
     });
     await onAppEvent<string>("session-messages-changed", async ({ payload }) => {
       if (!payload) return;
-      await reloadPersistedMessages(payload);
+      await Promise.all([
+        refreshTaskInboxSurfaces().catch((cause) => {
+          console.error("[app] session refresh failed", cause);
+        }),
+        reloadPersistedMessages(payload),
+      ]);
     });
     await onAppEvent("inbox-changed", async () => {
       await refreshTaskInboxSurfaces().catch((cause) => {
@@ -1482,6 +1487,38 @@ export const useAppStore = defineStore("app", () => {
     openSessionTabs.value = { ...openSessionTabs.value, [tabScope(projectId)]: [...current, sessionId] };
     persistOpenSessionTabs();
   }
+
+  // CLI 新建的对话只在后台加一个标签，不切换用户正在看的对话；关闭后不再自动打开。
+  const cliSeenKey = "multara.chat.cliSessionsSeen";
+  const cliSeen = new Set<string>();
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(cliSeenKey) ?? "[]");
+    if (Array.isArray(saved)) {
+      for (const id of saved) if (typeof id === "string") cliSeen.add(id);
+    }
+  } catch {
+    // 本地存储不可用时，仅在本次运行中记录。
+  }
+  watch(
+    () => (data.value?.sessions ?? []).filter((session) => session.createdByCli).map((session) => session.id),
+    (ids) => {
+      const added = ids.filter((id) => !cliSeen.has(id));
+      if (!added.length) return;
+      for (const id of added) {
+        cliSeen.add(id);
+        const session = data.value?.sessions.find((item) => item.id === id);
+        if (session && hasOpenSessionTabs(session.projectId)) {
+          addOpenSessionTab(session.projectId, session.id);
+        }
+      }
+      try {
+        localStorage.setItem(cliSeenKey, JSON.stringify([...cliSeen]));
+      } catch {
+        // 同上。
+      }
+    },
+    { immediate: true },
+  );
 
   function closeOpenSessionTabs(projectId: string | null | undefined, sessionIds: string[]) {
     seedOpenSessionTabs(projectId);

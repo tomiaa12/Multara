@@ -16,6 +16,7 @@ import {
   type AssignmentSubtaskRef,
 } from "./message-speaker";
 import type { SpeakerInfo } from "./message-speaker";
+import CliMessageSource from "./CliMessageSource.vue";
 import FailureBubble from "./FailureBubble.vue";
 import FeishuSendCards from "./FeishuSendCards.vue";
 import MessageFooter from "./MessageFooter.vue";
@@ -225,7 +226,12 @@ const assignmentText = computed(() => {
   // @ 派活没有子任务：指令正文并排在 @名字 后面
   return bodyText.value.trim();
 });
-const showSpeaker = computed(() => Boolean(props.speaker) && !props.hideSpeaker);
+const showSpeaker = computed(() =>
+  Boolean(props.speaker)
+  && !props.hideSpeaker
+  && !(props.message.role === "system"
+    && (props.message.sourceType === "cli-created" || props.message.sourceType === "cli-result")),
+);
 const delegationCard = computed(() =>
   delegationForMessage(props.message, store.delegations[props.message.sessionId] ?? []),
 );
@@ -497,6 +503,10 @@ const outboundRecipient = computed(() => {
       <div v-else-if="message.messageKind === 'no_response'" class="empty-answer">
         {{ message.content || t("chat.runNoText") }}
       </div>
+      <CliMessageSource
+        v-if="message.sourceType === 'cli-created' || message.sourceType === 'cli-result'"
+        :message="message"
+      />
       <MessageFooter
         v-if="!running && !runOpen && (bodyText.trim() || message.failureReason)"
         :content="footerText"

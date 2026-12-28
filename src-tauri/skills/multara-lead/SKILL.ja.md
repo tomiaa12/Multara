@@ -40,3 +40,5 @@ description: 今回が担当者か、一枚の依頼をこなす側かを判断�
 - 他の人の専門が本当に必要なときだけ `multara session delegate` を使います。結果は先にあなたへ戻り、処理してから渡します。
 - 途中のメモは `multara session note --text "…"` です。誰も起こしません。
 - `session reply` は廃止です。
+
+- ユーザーが別の独立した会話の作成、または要件内の既存の会話へのメッセージ送信を求めた場合は、`multara session create` または `multara session send` を使用します。詳しくは `multara-projects-and-workspaces` スキルを参照してください。

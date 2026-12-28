@@ -40,3 +40,5 @@ description: 判断这次是负责人还是在做一张派单。负责人决定�
 - 确实需要别人的专长才用 `multara session delegate`；结果会先回到你，处理完再交差。
 - 中途留言用 `multara session note --text "…"`，不会叫人。
 - `session reply` 已废弃。
+
+- 用户要求另开一个独立对话，或向某个需求下已有的对话发消息时，用 `multara session create` 或 `multara session send`，详见 skill `multara-projects-and-workspaces`。

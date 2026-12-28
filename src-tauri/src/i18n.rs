@@ -12,6 +12,7 @@ const CATALOGS: &[(&str, &str)] = &[
     ("executor", include_str!("../locales/executor.json")),
     ("resources", include_str!("../locales/resources.json")),
     ("cli_ops", include_str!("../locales/cli_ops.json")),
+    ("cli_session", include_str!("../locales/cli_session.json")),
     ("git", include_str!("../locales/git.json")),
     ("files", include_str!("../locales/files.json")),
     ("channel", include_str!("../locales/channel.json")),

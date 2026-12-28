@@ -1,0 +1,314 @@
+{
+  "当前运行不存在": {
+    "en": "The current run does not exist",
+    "zh-TW": "目前的執行不存在",
+    "ja": "現在の実行は存在しません",
+    "ko": "현재 실행이 존재하지 않습니다"
+  },
+  "发起这次运行的用户无权访问这个需求": {
+    "en": "The user who started this run cannot access this requirement",
+    "zh-TW": "發起這次執行的使用者無權存取這個需求",
+    "ja": "この実行を開始したユーザーには、この要件へのアクセス権がありません",
+    "ko": "이 실행을 시작한 사용자는 이 요구 사항에 접근할 수 없습니다"
+  },
+  "发起这次运行的设备没有这个权限": {
+    "en": "The device that started this run does not have this permission",
+    "zh-TW": "發起這次執行的裝置沒有這個權限",
+    "ja": "この実行を開始したデバイスにはこの権限がありません",
+    "ko": "이 실행을 시작한 기기에는 이 권한이 없습니다"
+  },
+  "这个智能体不在你的授权范围内": {
+    "en": "This agent is outside your authorized scope",
+    "zh-TW": "這個智慧體不在你的授權範圍內",
+    "ja": "このエージェントは許可された範囲外です",
+    "ko": "이 에이전트는 허용된 범위에 없습니다"
+  },
+  "这个会话属于任务、工作流、自动化或合并流程，请使用对应功能处理": {
+    "en": "This conversation belongs to a task, workflow, automation, or merge. Use the corresponding feature.",
+    "zh-TW": "這個對話屬於任務、工作流程、自動化或合併流程，請使用對應功能處理",
+    "ja": "この会話はタスク、ワークフロー、自動化、またはマージに属しています。対応する機能を使用してください",
+    "ko": "이 대화는 작업, 워크플로, 자동화 또는 병합에 속합니다. 해당 기능을 사용하세요"
+  },
+  "参数不能为空": {
+    "en": "The argument cannot be empty",
+    "zh-TW": "參數不能為空",
+    "ja": "引数を空にすることはできません",
+    "ko": "인수는 비워 둘 수 없습니다"
+  },
+  "找不到：{value}": {
+    "en": "Not found: {value}",
+    "zh-TW": "找不到：{value}",
+    "ja": "見つかりません：{value}",
+    "ko": "찾을 수 없습니다: {value}"
+  },
+  "有多个同名项「{value}」，请使用 id：{ids}": {
+    "en": "Multiple items are named \"{value}\". Use an id: {ids}",
+    "zh-TW": "有多個同名項目「{value}」，請使用 id：{ids}",
+    "ja": "「{value}」という名前の項目が複数あります。id を使用してください：{ids}",
+    "ko": "이름이 \"{value}\"인 항목이 여러 개 있습니다. id를 사용하세요: {ids}"
+  },
+  "需求已归档，请先恢复需求：{id}": {
+    "en": "The requirement is archived. Restore it first: {id}",
+    "zh-TW": "需求已封存，請先還原需求：{id}",
+    "ja": "要件はアーカイブされています。先に復元してください：{id}",
+    "ko": "요구 사항이 보관되었습니다. 먼저 복원하세요: {id}"
+  },
+  "无法读取文件 {path}：{error}": {
+    "en": "Cannot read file {path}: {error}",
+    "zh-TW": "無法讀取檔案 {path}：{error}",
+    "ja": "ファイル {path} を読み込めません：{error}",
+    "ko": "파일을 읽을 수 없습니다 {path}: {error}"
+  },
+  "只能读取普通文件：{path}": {
+    "en": "Only regular files can be read: {path}",
+    "zh-TW": "只能讀取一般檔案：{path}",
+    "ja": "通常のファイルのみ読み込めます：{path}",
+    "ko": "일반 파일만 읽을 수 있습니다: {path}"
+  },
+  "文件只能位于当前目录、当前需求的工作区或系统临时目录内：{path}": {
+    "en": "Files must be in the current directory, the current requirement's workspace, or the system temporary directory: {path}",
+    "zh-TW": "檔案只能位於目前目錄、目前需求的工作區或系統暫存目錄內：{path}",
+    "ja": "ファイルは現在のディレクトリ、現在の要件のワークスペース、またはシステムの一時ディレクトリ内にある必要があります：{path}",
+    "ko": "파일은 현재 디렉터리, 현재 요구 사항의 작업 공간 또는 시스템 임시 디렉터리에 있어야 합니다: {path}"
+  },
+  "消息不能超过 256 KB": {
+    "en": "The message cannot exceed 256 KB",
+    "zh-TW": "訊息不能超過 256 KB",
+    "ja": "メッセージは 256 KB を超えられません",
+    "ko": "메시지는 256 KB를 초과할 수 없습니다"
+  },
+  "消息文件必须是 UTF-8 文本": {
+    "en": "The message file must be UTF-8 text",
+    "zh-TW": "訊息檔案必須是 UTF-8 文字",
+    "ja": "メッセージファイルは UTF-8 テキストである必要があります",
+    "ko": "메시지 파일은 UTF-8 텍스트여야 합니다"
+  },
+  "同时运行的任务已达上限（{count} 个），请等待结束后再发送": {
+    "en": "The concurrent run limit ({count}) has been reached. Wait for a run to finish before sending.",
+    "zh-TW": "同時執行的任務已達上限（{count} 個），請等待結束後再傳送",
+    "ja": "同時実行数の上限（{count} 件）に達しました。終了してから送信してください",
+    "ko": "동시 실행 한도({count}개)에 도달했습니다. 종료된 후 다시 보내세요"
+  },
+  "这个集成用户不允许使用这个能力": {
+    "en": "This integration user is not allowed to use this capability",
+    "zh-TW": "這個整合使用者不允許使用這個功能",
+    "ja": "この連携ユーザーにはこの機能の使用が許可されていません",
+    "ko": "이 통합 사용자는 이 기능을 사용할 수 없습니다"
+  },
+  "当前运行已结束，不能再创建对话或发送消息": {
+    "en": "The current run has ended and can no longer create conversations or send messages",
+    "zh-TW": "目前的執行已結束，不能再建立對話或傳送訊息",
+    "ja": "現在の実行は終了したため、会話の作成やメッセージの送信はできません",
+    "ko": "현재 실행이 종료되어 대화를 만들거나 메시지를 보낼 수 없습니다"
+  },
+  "消息不能包含空字符": {
+    "en": "The message cannot contain null characters",
+    "zh-TW": "訊息不能包含空字元",
+    "ja": "メッセージに NUL 文字を含めることはできません",
+    "ko": "메시지에 NUL 문자를 포함할 수 없습니다"
+  },
+  "--empty 只能用于创建不带消息的对话": {
+    "en": "--empty can only be used to create a conversation without a message",
+    "zh-TW": "--empty 只能用於建立不含訊息的對話",
+    "ja": "--empty はメッセージなしの会話を作成する場合にのみ使用できます",
+    "ko": "--empty는 메시지 없는 대화를 만들 때만 사용할 수 있습니다"
+  },
+  "缺少消息内容，请使用 --message、--message-file 或 --attach": {
+    "en": "Missing message content. Use --message, --message-file, or --attach",
+    "zh-TW": "缺少訊息內容，請使用 --message、--message-file 或 --attach",
+    "ja": "メッセージの内容がありません。--message、--message-file、または --attach を使用してください",
+    "ko": "메시지 내용이 없습니다. --message, --message-file 또는 --attach를 사용하세요"
+  },
+  "--notify 只能在运行中的智能体里使用": {
+    "en": "--notify can only be used by a running agent",
+    "zh-TW": "--notify 只能在執行中的智慧體內使用",
+    "ja": "--notify は実行中のエージェント内でのみ使用できます",
+    "ko": "--notify는 실행 중인 에이전트에서만 사용할 수 있습니다"
+  },
+  "--agent 和 --squad 只能指定一个": {
+    "en": "Specify only one of --agent and --squad",
+    "zh-TW": "--agent 和 --squad 只能指定一個",
+    "ja": "--agent と --squad はどちらか一方のみ指定できます",
+    "ko": "--agent와 --squad 중 하나만 지정할 수 있습니다"
+  },
+  "--request-id 长度必须在 1 到 200 字节之间": {
+    "en": "--request-id must be between 1 and 200 bytes",
+    "zh-TW": "--request-id 長度必須介於 1 到 200 位元組之間",
+    "ja": "--request-id は 1〜200 バイトである必要があります",
+    "ko": "--request-id는 1~200바이트여야 합니다"
+  },
+  "这个 --request-id 已用于另一条不同的请求": {
+    "en": "This --request-id was already used for a different request",
+    "zh-TW": "這個 --request-id 已用於另一個不同的請求",
+    "ja": "この --request-id は別のリクエストですでに使用されています",
+    "ko": "이 --request-id는 이미 다른 요청에 사용되었습니다"
+  },
+  "这个对话不属于指定的需求": {
+    "en": "This conversation does not belong to the specified requirement",
+    "zh-TW": "這個對話不屬於指定的需求",
+    "ja": "この会話は指定された要件に属していません",
+    "ko": "이 대화는 지정된 요구 사항에 속하지 않습니다"
+  },
+  "缺少需求，请使用 --project 指定需求 id 或名称": {
+    "en": "Missing requirement. Use --project to specify a requirement id or name",
+    "zh-TW": "缺少需求，請使用 --project 指定需求 id 或名稱",
+    "ja": "要件が指定されていません。--project で要件の id または名前を指定してください",
+    "ko": "요구 사항이 없습니다. --project로 요구 사항 id 또는 이름을 지정하세요"
+  },
+  "对话标题不能为空": {
+    "en": "The conversation title cannot be empty",
+    "zh-TW": "對話標題不能為空",
+    "ja": "会話のタイトルを空にすることはできません",
+    "ko": "대화 제목은 비워 둘 수 없습니다"
+  },
+  "对话标题不能超过 120 个字符": {
+    "en": "The conversation title cannot exceed 120 characters",
+    "zh-TW": "對話標題不能超過 120 個字元",
+    "ja": "会話のタイトルは 120 文字を超えられません",
+    "ko": "대화 제목은 120자를 초과할 수 없습니다"
+  },
+  "与 {name} 对话": {
+    "en": "Conversation with {name}",
+    "zh-TW": "與 {name} 對話",
+    "ja": "{name} との会話",
+    "ko": "{name}과의 대화"
+  },
+  "这个对话没有关联需求": {
+    "en": "This conversation is not linked to a requirement",
+    "zh-TW": "這個對話沒有關聯需求",
+    "ja": "この会話には要件が関連付けられていません",
+    "ko": "이 대화에 연결된 요구 사항이 없습니다"
+  },
+  "不能给当前对话发送消息，请直接回答用户": {
+    "en": "Cannot send a message to the current conversation. Answer directly.",
+    "zh-TW": "不能向目前的對話傳送訊息，請直接回答使用者",
+    "ja": "現在の会話にはメッセージを送信できません。直接回答してください",
+    "ko": "현재 대화에는 메시지를 보낼 수 없습니다. 직접 답변하세요"
+  },
+  "目标对话是这条调用链的上游对话，请把结果写在回答里或使用 --notify 回传": {
+    "en": "The target conversation is upstream in this call chain. Put the result in your reply or use --notify.",
+    "zh-TW": "目標對話是這條呼叫鏈的上游對話，請把結果寫在回答裡或使用 --notify 傳回",
+    "ja": "対象の会話はこの呼び出しチェーンの上流です。結果を回答に書くか、--notify を使用してください",
+    "ko": "대상 대화는 이 호출 체인의 상위 대화입니다. 결과를 답변에 작성하거나 --notify를 사용하세요"
+  },
+  "通过 CLI 发起的对话最多连续传递 {max} 层": {
+    "en": "Conversations started through the CLI can be chained at most {max} levels",
+    "zh-TW": "透過 CLI 發起的對話最多連續傳遞 {max} 層",
+    "ja": "CLI から開始した会話の連続呼び出しは最大 {max} 階層です",
+    "ko": "CLI로 시작한 대화는 최대 {max}단계까지 연속으로 전달할 수 있습니다"
+  },
+  "通过 CLI 发起的消息过多，请等待用户继续": {
+    "en": "Too many messages were sent through the CLI. Wait for the user to continue.",
+    "zh-TW": "透過 CLI 發起的訊息過多，請等待使用者繼續",
+    "ja": "CLI から送信されたメッセージが多すぎます。ユーザーが続けるまで待ってください",
+    "ko": "CLI로 보낸 메시지가 너무 많습니다. 사용자가 계속할 때까지 기다리세요"
+  },
+  "这个对话有等待用户处理的计划，请等待用户批准或修改": {
+    "en": "This conversation has a plan awaiting the user. Wait until the user approves or changes it.",
+    "zh-TW": "這個對話有等待使用者處理的計畫，請等待使用者核准或修改",
+    "ja": "この会話にはユーザーの対応を待つ計画があります。承認または修正されるまで待ってください",
+    "ko": "이 대화에는 사용자 처리를 기다리는 계획이 있습니다. 사용자가 승인하거나 수정할 때까지 기다리세요"
+  },
+  "这条消息由智能体 {sender} 从对话 {session} 通过 CLI 发来。完成后系统会把你的回答回传给它。": {
+    "en": "This message was sent by agent {sender} from conversation {session} through the CLI. When you finish, the system will return your reply to it.",
+    "zh-TW": "這條訊息由智慧體 {sender} 從對話 {session} 透過 CLI 傳來。完成後系統會把你的回答傳回給它。",
+    "ja": "このメッセージはエージェント {sender} が会話 {session} から CLI 経由で送信しました。完了すると、システムがあなたの回答を返します。",
+    "ko": "이 메시지는 에이전트 {sender}이(가) 대화 {session}에서 CLI를 통해 보냈습니다. 완료되면 시스템이 답변을 전달합니다."
+  },
+  "这条消息由智能体 {sender} 从对话 {session} 通过 CLI 发来。请直接在当前对话中回答。": {
+    "en": "This message was sent by agent {sender} from conversation {session} through the CLI. Reply directly in the current conversation.",
+    "zh-TW": "這條訊息由智慧體 {sender} 從對話 {session} 透過 CLI 傳來。請直接在目前的對話中回答。",
+    "ja": "このメッセージはエージェント {sender} が会話 {session} から CLI 経由で送信しました。現在の会話で直接回答してください。",
+    "ko": "이 메시지는 에이전트 {sender}이(가) 대화 {session}에서 CLI를 통해 보냈습니다. 현재 대화에서 직접 답변하세요."
+  },
+  "无法创建运行": {
+    "en": "Could not create a run",
+    "zh-TW": "無法建立執行",
+    "ja": "実行を作成できませんでした",
+    "ko": "실행을 만들 수 없습니다"
+  },
+  "已创建对话「{title}」（{id}）。": {
+    "en": "Created conversation \"{title}\" ({id}).",
+    "zh-TW": "已建立對話「{title}」（{id}）。",
+    "ja": "会話「{title}」（{id}）を作成しました。",
+    "ko": "대화 \"{title}\"({id})을(를) 만들었습니다."
+  },
+  "运行不存在或不属于这个对话": {
+    "en": "The run does not exist or does not belong to this conversation",
+    "zh-TW": "執行不存在或不屬於這個對話",
+    "ja": "実行が存在しないか、この会話に属していません",
+    "ko": "실행이 존재하지 않거나 이 대화에 속하지 않습니다"
+  },
+  "只能停止当前对话通过 CLI 发起的运行": {
+    "en": "You can only stop runs that the current conversation started through the CLI",
+    "zh-TW": "只能停止目前對話透過 CLI 發起的執行",
+    "ja": "現在の会話が CLI から開始した実行のみ停止できます",
+    "ko": "현재 대화가 CLI로 시작한 실행만 중지할 수 있습니다"
+  },
+  "这个对话还有其他运行，停止会一并取消它们，请等待或由用户在界面上停止": {
+    "en": "This conversation has other runs that would also be cancelled. Wait, or have the user stop it from the interface.",
+    "zh-TW": "這個對話還有其他執行，停止會一併取消它們，請等待或由使用者在介面上停止",
+    "ja": "この会話には他の実行があり、停止するとそれらもキャンセルされます。待つか、ユーザーが画面から停止してください",
+    "ko": "이 대화에는 중지 시 함께 취소되는 다른 실행이 있습니다. 기다리거나 사용자가 화면에서 중지해야 합니다"
+  },
+  "对话「{title}」（{id}）已结束，状态：{status}。\n\n{body}": {
+    "en": "Conversation \"{title}\" ({id}) has ended. Status: {status}.\n\n{body}",
+    "zh-TW": "對話「{title}」（{id}）已結束，狀態：{status}。\n\n{body}",
+    "ja": "会話「{title}」（{id}）が終了しました。状態：{status}。\n\n{body}",
+    "ko": "대화 \"{title}\"({id})이(가) 종료되었습니다. 상태: {status}.\n\n{body}"
+  },
+  "不支持的参数：--{name}": {
+    "en": "Unsupported argument: --{name}",
+    "zh-TW": "不支援的參數：--{name}",
+    "ja": "サポートされていない引数：--{name}",
+    "ko": "지원되지 않는 인수: --{name}"
+  },
+  "缺少参数值：--{name}": {
+    "en": "Missing value for argument: --{name}",
+    "zh-TW": "缺少參數值：--{name}",
+    "ja": "引数の値がありません：--{name}",
+    "ko": "인수 값이 없습니다: --{name}"
+  },
+  "参数重复：--{name}": {
+    "en": "Duplicate argument: --{name}",
+    "zh-TW": "參數重複：--{name}",
+    "ja": "引数が重複しています：--{name}",
+    "ko": "중복된 인수: --{name}"
+  },
+  "多余的参数：{value}": {
+    "en": "Unexpected argument: {value}",
+    "zh-TW": "多餘的參數：{value}",
+    "ja": "余分な引数：{value}",
+    "ko": "불필요한 인수: {value}"
+  },
+  "--{name} 必须是 {min} 到 {max} 之间的整数": {
+    "en": "--{name} must be an integer between {min} and {max}",
+    "zh-TW": "--{name} 必須是 {min} 到 {max} 之間的整數",
+    "ja": "--{name} は {min}〜{max} の整数である必要があります",
+    "ko": "--{name}은(는) {min}에서 {max} 사이의 정수여야 합니다"
+  },
+  "--message 和 --message-file 只能指定一个": {
+    "en": "Specify only one of --message and --message-file",
+    "zh-TW": "--message 和 --message-file 只能指定一個",
+    "ja": "--message と --message-file はどちらか一方のみ指定できます",
+    "ko": "--message와 --message-file 중 하나만 지정할 수 있습니다"
+  },
+  "--if-busy 只能是 queue 或 reject": {
+    "en": "--if-busy must be queue or reject",
+    "zh-TW": "--if-busy 只能是 queue 或 reject",
+    "ja": "--if-busy は queue または reject のみ指定できます",
+    "ko": "--if-busy는 queue 또는 reject만 사용할 수 있습니다"
+  },
+  "不能等待当前对话结束": {
+    "en": "Cannot wait for the current conversation to end",
+    "zh-TW": "不能等待目前的對話結束",
+    "ja": "現在の会話の終了を待つことはできません",
+    "ko": "현재 대화가 끝나기를 기다릴 수 없습니다"
+  },
+  "独立对话：默认使用当前对话关联的需求。目标对话忙时，新消息会排队。--notify 会在结束后把结果回传给发起的智能体。\n  multara session create [--project <id|name>]... [--agent <id|name> | --squad <id|name>] [--title <title>] (--message <text> | --message-file <path|-> | --empty) [--attach <path>]... [--mode auto|plan|agent] [--request-id <id>] [--notify]\n  multara session send <sessionId> [--project <id|name>] (--message <text> | --message-file <path|->) [--attach <path>]... [--mode auto|plan|agent] [--if-busy queue|reject] [--request-id <id>] [--notify]\n  multara session list [--project <id|name>] [--limit <n>]\n  multara session get <sessionId> [--run <runId>] [--limit <n>]\n  multara session wait <sessionId> [--run <runId>] [--timeout <seconds>]\n  multara session stop <sessionId> [--run <runId>]": {
+    "en": "Independent conversations: defaults to the requirements linked to the current conversation. New messages are queued when the target conversation is busy. --notify returns the result to the initiating agent when finished.\n  multara session create [--project <id|name>]... [--agent <id|name> | --squad <id|name>] [--title <title>] (--message <text> | --message-file <path|-> | --empty) [--attach <path>]... [--mode auto|plan|agent] [--request-id <id>] [--notify]\n  multara session send <sessionId> [--project <id|name>] (--message <text> | --message-file <path|->) [--attach <path>]... [--mode auto|plan|agent] [--if-busy queue|reject] [--request-id <id>] [--notify]\n  multara session list [--project <id|name>] [--limit <n>]\n  multara session get <sessionId> [--run <runId>] [--limit <n>]\n  multara session wait <sessionId> [--run <runId>] [--timeout <seconds>]\n  multara session stop <sessionId> [--run <runId>]",
+    "zh-TW": "獨立對話：預設使用目前對話關聯的需求。目標對話忙碌時，新訊息會排隊。--notify 會在結束後把結果傳回給發起的智慧體。\n  multara session create [--project <id|name>]... [--agent <id|name> | --squad <id|name>] [--title <title>] (--message <text> | --message-file <path|-> | --empty) [--attach <path>]... [--mode auto|plan|agent] [--request-id <id>] [--notify]\n  multara session send <sessionId> [--project <id|name>] (--message <text> | --message-file <path|->) [--attach <path>]... [--mode auto|plan|agent] [--if-busy queue|reject] [--request-id <id>] [--notify]\n  multara session list [--project <id|name>] [--limit <n>]\n  multara session get <sessionId> [--run <runId>] [--limit <n>]\n  multara session wait <sessionId> [--run <runId>] [--timeout <seconds>]\n  multara session stop <sessionId> [--run <runId>]",
+    "ja": "独立した会話：既定では現在の会話に関連付けられた要件を使用します。対象の会話が実行中の場合、新しいメッセージは待機します。--notify を指定すると、終了時に結果を開始元のエージェントへ返します。\n  multara session create [--project <id|name>]... [--agent <id|name> | --squad <id|name>] [--title <title>] (--message <text> | --message-file <path|-> | --empty) [--attach <path>]... [--mode auto|plan|agent] [--request-id <id>] [--notify]\n  multara session send <sessionId> [--project <id|name>] (--message <text> | --message-file <path|->) [--attach <path>]... [--mode auto|plan|agent] [--if-busy queue|reject] [--request-id <id>] [--notify]\n  multara session list [--project <id|name>] [--limit <n>]\n  multara session get <sessionId> [--run <runId>] [--limit <n>]\n  multara session wait <sessionId> [--run <runId>] [--timeout <seconds>]\n  multara session stop <sessionId> [--run <runId>]",
+    "ko": "독립 대화: 기본적으로 현재 대화에 연결된 요구 사항을 사용합니다. 대상 대화가 사용 중이면 새 메시지는 대기합니다. --notify를 지정하면 종료 후 결과를 시작한 에이전트에 반환합니다.\n  multara session create [--project <id|name>]... [--agent <id|name> | --squad <id|name>] [--title <title>] (--message <text> | --message-file <path|-> | --empty) [--attach <path>]... [--mode auto|plan|agent] [--request-id <id>] [--notify]\n  multara session send <sessionId> [--project <id|name>] (--message <text> | --message-file <path|->) [--attach <path>]... [--mode auto|plan|agent] [--if-busy queue|reject] [--request-id <id>] [--notify]\n  multara session list [--project <id|name>] [--limit <n>]\n  multara session get <sessionId> [--run <runId>] [--limit <n>]\n  multara session wait <sessionId> [--run <runId>] [--timeout <seconds>]\n  multara session stop <sessionId> [--run <runId>]"
+  }
+}

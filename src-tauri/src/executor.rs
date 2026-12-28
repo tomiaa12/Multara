@@ -80,11 +80,91 @@ pub fn dispatch(app: AppHandle) {
 }
 
 pub fn start_poller(app: AppHandle) {
-    thread::spawn(move || loop {
-        thread::sleep(Duration::from_secs(2));
-        reap_orphaned_runs(&app);
-        dispatch_pending(app.clone());
+    thread::spawn(move || {
+        let mut cursor: Option<i64> = app.state::<AppState>().lock_db().ok().and_then(|db| {
+            db.query_row(
+                "SELECT COALESCE(MAX(rowid),0) FROM cli_session_messages",
+                [],
+                |row| row.get(0),
+            )
+            .ok()
+        });
+        loop {
+            thread::sleep(Duration::from_secs(2));
+            reap_orphaned_runs(&app);
+            // 外部终端没有控制通道，靠轮询发现它创建的对话和消息。
+            let changes: Vec<(i64, String)> = {
+                let state = app.state::<AppState>();
+                let db = state.lock_db();
+                match db {
+                    Ok(db) => {
+                        if cursor.is_none() {
+                            cursor = db
+                                .query_row(
+                                    "SELECT COALESCE(MAX(rowid),0) FROM cli_session_messages",
+                                    [],
+                                    |row| row.get(0),
+                                )
+                                .ok();
+                            Vec::new()
+                        } else {
+                            db.prepare(
+                                "SELECT rowid, session_id FROM cli_session_messages
+                                 WHERE rowid>?1 ORDER BY rowid",
+                            )
+                            .and_then(|mut statement| {
+                                statement
+                                    .query_map([cursor.unwrap_or(0)], |row| {
+                                        Ok((row.get(0)?, row.get(1)?))
+                                    })?
+                                    .collect::<rusqlite::Result<Vec<_>>>()
+                            })
+                            .unwrap_or_default()
+                        }
+                    }
+                    Err(_) => Vec::new(),
+                }
+            };
+            let mut seen = std::collections::HashSet::new();
+            for (row, session) in changes {
+                cursor = Some(row);
+                if seen.insert(session.clone()) {
+                    let _ = app.emit("session-messages-changed", session);
+                }
+            }
+            deliver_cli_notifications(&app, None);
+            dispatch_pending(app.clone());
+        }
     });
+}
+
+fn deliver_cli_notifications(app: &AppHandle, finished: Option<&str>) {
+    let notifications = {
+        let state = app.state::<AppState>();
+        let Ok(db) = state.lock_db() else {
+            return;
+        };
+        let runs: Vec<String> = match finished {
+            Some(id) => vec![id.to_string()],
+            None => crate::ops::cli_session::pending_notification_runs(&db).unwrap_or_default(),
+        };
+        let mut all = Vec::new();
+        for id in runs {
+            match crate::ops::cli_session::deliver_notifications(&db, &id) {
+                Ok(items) => all.extend(items),
+                Err(error) => {
+                    crate::diag::write(&format!("CLI session notification {id}: {error}"))
+                }
+            }
+        }
+        all
+    };
+    for notification in notifications {
+        let _ = app.emit("session-messages-changed", &notification.session_id);
+        if let Some((run_id, agent_id)) = notification.run {
+            notify_run(app, &run_id, &notification.session_id, &agent_id, "queued");
+        }
+    }
 }
 
 /// 监督线程已经不在，但子进程还挂在 `active_runs` 里。此时不能再等它自己 `finish`。
@@ -1503,7 +1583,7 @@ fn dispatch_pending(app: AppHandle) {
                 Ok(db) => db,
                 Err(_) => return,
             };
-            let mut statement = match db.prepare(
+            let mut statement = match db.prepare(&format!(
                 "SELECT r.id, r.session_id, r.turn_id, r.agent_id, r.runtime_id, r.assignment,
                         a.instructions, a.model, a.name, a.system_key,
                         COALESCE(r.mode, 'auto')
@@ -1523,9 +1603,11 @@ fn dispatch_pending(app: AppHandle) {
                        AND busy.agent_id = r.agent_id
                        AND busy.status = 'running'
                    )
+                   {guard}
                  ORDER BY r.created_at, r.id
                  LIMIT 1",
-            ) {
+                guard = crate::ops::cli_session::SCHEDULE_GUARD
+            )) {
                 Ok(statement) => statement,
                 Err(_) => return,
             };
@@ -1639,6 +1721,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             &run.agent_id,
             &run.runtime_id,
             &launch_provider,
+            &run.id,
         ) {
             Ok(value) => value,
             Err(error) => {
@@ -1978,7 +2061,13 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                             .lock_db()
                             .ok()
                             .and_then(|db| {
-                                conversation::missed_block(&db, &run.session_id, &run.agent_id).ok()
+                                conversation::missed_block_for(
+                                    &db,
+                                    &run.session_id,
+                                    &run.agent_id,
+                                    Some(&run.id),
+                                )
+                                .ok()
                             })
                             .unwrap_or_else(|| history.clone());
                         prompt.replacen(&history, &missed, 1)
@@ -4645,6 +4734,7 @@ fn finish(
             notify_run(app, run_id, &run.session_id, agent_id, "queued");
         }
     }
+    deliver_cli_notifications(app, Some(&run.id));
     crate::channel::outbound::on_run_finished(app, &run.session_id);
     crate::channel::feishu_send::notify_sends(app, &run.id);
     crate::workflow::runtime::on_agent_run_finished(app, &run.session_id);

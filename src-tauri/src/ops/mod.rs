@@ -2,6 +2,7 @@ pub mod agent;
 pub mod automation;
 pub mod canvas;
 pub mod chat;
+pub mod cli_session;
 pub mod delegation;
 pub mod inbox;
 pub mod message_queue;

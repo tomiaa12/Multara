@@ -256,6 +256,8 @@ export interface ChatSession {
   lastRunAt?: string | null;
   /** 由远程设备创建时的设备名 */
   originDevice?: string | null;
+  /** 通过 CLI 创建的对话 */
+  createdByCli?: boolean;
 }
 
 export type TaskStatus =

@@ -595,6 +595,7 @@ fn start_conflict_session(
         last_run_agent_id: None,
         last_run_at: None,
         origin_device: None,
+        created_by_cli: false,
     };
     let merge_workspace = Workspace {
         id: workspace_id,

@@ -33,3 +33,21 @@ description: プロジェクト（要件）の作成・更新とワークスペ�
 - 上のコマンドで Worktree か実ディレクトリかを選びます。作成後に、ディスク上の分離コピーのパスを手で書き換えないでください。
 - エージェントはワークスペースのブランチを切り替え、作成、削除しません。すでにチェックアウトされているブランチだけを編集します。
 - コミット済みの変更を別ブランチへ載せるときは、先に skill `multara-merging` を読んでください。既定は `multara workspace merge --into` です。対象ブランチを今のディレクトリへ pull しないでください。
+
+## 独立した会話
+
+ユーザーが要件の下に別の会話を作成するよう求めた場合や、既存の会話にメッセージを送る場合に使用します。現在の会話内で他のエージェントに作業を任せる場合は、引き続き `multara session delegate` を使用します。
+
+```sh
+multara session create --project PROJECT_ID --agent AGENT --title "..." --message "..."
+multara session send SESSION_ID --message "..."
+multara session list --project PROJECT_ID
+multara session get SESSION_ID [--run RUN_ID]
+multara session wait SESSION_ID --run RUN_ID --timeout 60
+multara session stop SESSION_ID [--run RUN_ID]
+```
+
+- `--project` を省略すると、現在の会話に関連付けられた要件を使用します。複数の要件に関連付けるには繰り返し指定します。`--agent` と `--squad` を省略すると、現在のエージェントを使用します。
+- 長いメッセージには `--message-file <path>` を使用します。`-` は標準入力です。`--attach <path>` を繰り返して添付ファイルを追加できます。`--empty` は空の会話のみを作成します。`--mode` は `auto`、`plan`、`agent` から選びます。
+- 対象の会話が実行中の場合、メッセージは既定で待機します。`--if-busy reject` はエラーを返します。同じリクエストを再試行するときは、重複送信を防ぐため同じ `--request-id` を指定します。
+- 結果を自動で受け取るには `--notify` を付けて、現在のターンを終了します。返された `sessionId` と `runId` で確認や待機もできます。待機がタイムアウトしても実行は停止しません。

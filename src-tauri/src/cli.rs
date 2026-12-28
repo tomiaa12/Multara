@@ -15,7 +15,7 @@ use crate::{
 };
 
 fn help() -> String {
-    tr!("\
+    let base =     tr!("\
 multara — Multara 内置 CLI
 
 用法：
@@ -47,7 +47,9 @@ stdout 为 JSON。提示与 --help 走 stderr。解析 stdout 时不要 2>&1。
   MULTARA_DB          sqlite 路径
   MULTARA_APP_DATA    应用数据目录（默认其中的 multara.sqlite3）
   MULTARA_SESSION_ID  当前聊天会话，用于继承需求
-")
+");
+    let sessions = tr!("独立对话：默认使用当前对话关联的需求。目标对话忙时，新消息会排队。--notify 会在结束后把结果回传给发起的智能体。\n  multara session create [--project <id|name>]... [--agent <id|name> | --squad <id|name>] [--title <title>] (--message <text> | --message-file <path|-> | --empty) [--attach <path>]... [--mode auto|plan|agent] [--request-id <id>] [--notify]\n  multara session send <sessionId> [--project <id|name>] (--message <text> | --message-file <path|->) [--attach <path>]... [--mode auto|plan|agent] [--if-busy queue|reject] [--request-id <id>] [--notify]\n  multara session list [--project <id|name>] [--limit <n>]\n  multara session get <sessionId> [--run <runId>] [--limit <n>]\n  multara session wait <sessionId> [--run <runId>] [--timeout <seconds>]\n  multara session stop <sessionId> [--run <runId>]");
+    format!("{base}\n\n{sessions}")
 }
 
 pub fn run() {
@@ -317,12 +319,19 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
     let run_id = env::var("MULTARA_RUN_ID").ok();
     ensure_write_allowed(db, run_id.as_deref(), resource, verb)?;
     ensure_workflow_node_scope(db, run_id.as_deref(), resource, verb)?;
-    let scoped_projects: Vec<String> = parsed
-        .flag(&["project", "project-id"])
-        .into_iter()
-        .chain(id.as_deref().filter(|_| resource == "project"))
-        .map(str::to_string)
-        .collect();
+    // 对话命令支持按名称和多个需求，解析后会逐个检查权限。
+    let scoped_projects: Vec<String> = if resource == "session"
+        && matches!(verb, "create" | "send" | "list" | "get" | "wait" | "stop")
+    {
+        Vec::new()
+    } else {
+        parsed
+            .flag(&["project", "project-id"])
+            .into_iter()
+            .chain(id.as_deref().filter(|_| resource == "project"))
+            .map(str::to_string)
+            .collect()
+    };
     crate::remote::permission::ensure_cli_scope(
         db,
         run_id.as_deref(),
@@ -646,6 +655,9 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
             "第一期不支持 URL 导入。用 `multara skill list` 查看本机扫描结果。"
         )),
         ("runtime", "list") => ops::json(&runtime::detect()),
+        ("session", "create" | "send" | "list" | "get" | "wait" | "stop") => {
+            session_chat_cli(db, args, &parsed)
+        }
         ("session", "reply") => Err(tr!(
             "session reply 已废弃。派活用 `multara session delegate --to <id> --brief \"…\"`，留言用 `multara session note --text \"…\"`。"
         )),
@@ -719,6 +731,304 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
     }
 }
 
+fn session_chat_cli(
+    db: &mut Connection,
+    args: &[String],
+    parsed: &ParsedArgs,
+) -> Result<String, String> {
+    use ops::cli_session as chat;
+
+    let verb = parsed.positional.get(1).map(String::as_str).unwrap_or("");
+    let allowed: &[&str] = match verb {
+        "create" => &[
+            "project",
+            "project-id",
+            "agent",
+            "agent-id",
+            "squad",
+            "squad-id",
+            "title",
+            "message",
+            "message-file",
+            "empty",
+            "mode",
+            "attach",
+            "request-id",
+            "notify",
+        ],
+        "send" => &[
+            "project",
+            "project-id",
+            "message",
+            "message-file",
+            "mode",
+            "attach",
+            "request-id",
+            "notify",
+            "if-busy",
+        ],
+        "list" => &["project", "project-id", "limit"],
+        "get" => &["run", "limit"],
+        "wait" => &["run", "timeout"],
+        "stop" => &["run"],
+        _ => unreachable!(),
+    };
+    let mut positional = Vec::new();
+    let mut flags: HashMap<String, Vec<String>> = HashMap::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if is_flag(arg) {
+            let raw = &arg[2..];
+            let (name, inline) = match raw.split_once('=') {
+                Some((name, value)) => (name, Some(value.to_string())),
+                None => (raw, None),
+            };
+            if !allowed.contains(&name) {
+                return Err(tr!("不支持的参数：--{name}", name = name));
+            }
+            let boolean = matches!(name, "empty" | "notify");
+            let value = if boolean {
+                if inline.is_some() {
+                    return Err(tr!("不支持的参数：--{name}", name = raw));
+                }
+                "true".to_string()
+            } else if let Some(value) = inline {
+                value
+            } else {
+                index += 1;
+                match args.get(index) {
+                    Some(value) if !is_flag(value) => value.clone(),
+                    _ => return Err(tr!("缺少参数值：--{name}", name = name)),
+                }
+            };
+            let entry = flags.entry(name.to_string()).or_default();
+            if !entry.is_empty() && !matches!(name, "attach" | "project" | "project-id") {
+                return Err(tr!("参数重复：--{name}", name = name));
+            }
+            entry.push(value);
+        } else {
+            positional.push(arg.clone());
+        }
+        index += 1;
+    }
+    let flag = |names: &[&str]| -> Result<Option<String>, String> {
+        let values: Vec<&String> = names
+            .iter()
+            .filter_map(|name| flags.get(*name))
+            .flatten()
+            .collect();
+        if values.len() > 1 {
+            return Err(tr!("参数重复：--{name}", name = names.join(" / --")));
+        }
+        Ok(values.first().map(|value| (*value).clone()))
+    };
+    let expected = if matches!(verb, "create" | "list") {
+        2
+    } else {
+        3
+    };
+    if positional.len() != expected {
+        if positional.len() < expected {
+            return Err(tr!("缺少会话 id 或 MULTARA_SESSION_ID"));
+        }
+        return Err(tr!(
+            "多余的参数：{value}",
+            value = positional[expected..].join(" ")
+        ));
+    }
+    let id = positional.get(2).map(String::as_str);
+    let run_id = env::var("MULTARA_RUN_ID")
+        .ok()
+        .filter(|id| !id.trim().is_empty());
+    let fallback_session = env::var("MULTARA_SESSION_ID").ok();
+    let mut projects = flags.get("project").cloned().unwrap_or_default();
+    projects.extend(flags.get("project-id").cloned().unwrap_or_default());
+
+    let number = |name: &str, default: u64, min: u64, max: u64| -> Result<u64, String> {
+        match flags.get(name).and_then(|values| values.first()) {
+            None => Ok(default),
+            Some(value) => value
+                .parse::<u64>()
+                .ok()
+                .filter(|number| *number >= min && *number <= max)
+                .ok_or_else(|| {
+                    tr!(
+                        "--{name} 必须是 {min} 到 {max} 之间的整数",
+                        name = name,
+                        min = min,
+                        max = max
+                    )
+                }),
+        }
+    };
+
+    match verb {
+        "create" | "send" => {
+            let caller = chat::caller(db, run_id.as_deref())?;
+            let message = match (flag(&["message"])?, flag(&["message-file"])?) {
+                (Some(_), Some(_)) => return Err(tr!("--message 和 --message-file 只能指定一个")),
+                (Some(message), None) => Some(message),
+                (None, Some(path)) => {
+                    if let Some(caller) = caller.as_ref() {
+                        if path != "-" {
+                            if let crate::remote::permission::Principal::Channel { grant, .. } =
+                                crate::remote::permission::run_principal(db, &caller.run_id)?
+                            {
+                                if !grant.read_files {
+                                    return Err(tr!("这个集成用户不允许使用这个能力"));
+                                }
+                            }
+                        }
+                    }
+                    Some(chat::read_message_file(db, caller.as_ref(), &path)?)
+                }
+                (None, None) => None,
+            };
+            let reject_busy = match flag(&["if-busy"])?.as_deref() {
+                None | Some("queue") => false,
+                Some("reject") => true,
+                Some(_) => return Err(tr!("--if-busy 只能是 queue 或 reject")),
+            };
+            let mode = flag(&["mode"])?;
+            let input = chat::Input {
+                projects,
+                agent: flag(&["agent", "agent-id"])?,
+                squad: flag(&["squad", "squad-id"])?,
+                title: flag(&["title"])?,
+                message,
+                empty: flags.contains_key("empty"),
+                mode,
+                attachments: flags.get("attach").cloned().unwrap_or_default(),
+                request_id: flag(&["request-id"])?,
+                notify: flags.contains_key("notify"),
+                reject_busy,
+            };
+            let app_data = match env::var("MULTARA_APP_DATA") {
+                Ok(dir) if env::var("MULTARA_DB").is_err() => PathBuf::from(dir),
+                _ => app_data_dir()?,
+            };
+            let result = chat::write(
+                db,
+                run_id.as_deref(),
+                fallback_session.as_deref(),
+                id,
+                &input,
+                &app_data,
+            )?;
+            if result["duplicate"] != true {
+                if let Ok(url) = env::var("MULTARA_CTL") {
+                    let _ = crate::canvas_cli::post(
+                        &url,
+                        "session.changed",
+                        &serde_json::json!({
+                            "sessionId": result["sessionId"],
+                            "runId": result["runId"],
+                            "agentId": result["agentId"],
+                            "sourceSessionId": result["sourceSessionId"],
+                        }),
+                        std::time::Duration::from_secs(3),
+                    );
+                }
+            }
+            ops::json(&result)
+        }
+        "list" => {
+            let project = flag(&["project", "project-id"])?;
+            ops::json(&chat::list(
+                db,
+                run_id.as_deref(),
+                fallback_session.as_deref(),
+                project.as_deref(),
+                number("limit", 50, 1, 500)? as usize,
+            )?)
+        }
+        "get" => {
+            let selected = flag(&["run"])?;
+            ops::json(&chat::get(
+                db,
+                run_id.as_deref(),
+                id.unwrap_or_default(),
+                selected.as_deref(),
+                number("limit", 20, 0, 500)? as usize,
+            )?)
+        }
+        "wait" => {
+            let session_id = id.unwrap_or_default();
+            if let Some(caller) = chat::caller(db, run_id.as_deref())? {
+                if caller.session_id == session_id {
+                    return Err(tr!("不能等待当前对话结束"));
+                }
+            }
+            let timeout = std::time::Duration::from_secs(number("timeout", 60, 0, 600)?);
+            let started = std::time::Instant::now();
+            let initial = chat::get(
+                db,
+                run_id.as_deref(),
+                session_id,
+                flag(&["run"])?.as_deref(),
+                0,
+            )?;
+            let selected = initial["run"]["id"].as_str().map(str::to_string);
+            loop {
+                let mut current =
+                    chat::get(db, run_id.as_deref(), session_id, selected.as_deref(), 0)?;
+                let done = current["run"].is_null() || current["run"]["done"] == true;
+                if done || started.elapsed() >= timeout {
+                    current["timedOut"] = serde_json::Value::Bool(!done);
+                    if let Some(object) = current.as_object_mut() {
+                        object.remove("messages");
+                    }
+                    return ops::json(&current);
+                }
+                std::thread::sleep(
+                    std::time::Duration::from_millis(300)
+                        .min(timeout.saturating_sub(started.elapsed())),
+                );
+            }
+        }
+        "stop" => {
+            let session_id = id.unwrap_or_default();
+            let selected = flag(&["run"])?;
+            let targets =
+                chat::stop_targets(db, run_id.as_deref(), session_id, selected.as_deref())?;
+            chat::ensure_stop_scope(db, run_id.as_deref(), session_id, &targets)?;
+            if targets.is_empty() {
+                return ops::json(&serde_json::json!({
+                    "sessionId": session_id,
+                    "stoppedRunIds": [],
+                }));
+            }
+            if let Ok(url) = env::var("MULTARA_CTL") {
+                let value = crate::canvas_cli::post(
+                    &url,
+                    "session.stop-chat",
+                    &serde_json::json!({ "sessionId": session_id, "runId": selected }),
+                    std::time::Duration::from_secs(20),
+                )?;
+                if value["ok"] != true {
+                    return Err(value["message"]
+                        .as_str()
+                        .unwrap_or("session.stop-chat")
+                        .to_string());
+                }
+                return ops::json(&value["value"]);
+            }
+            if run_id.is_some() {
+                return Err(tr!(
+                    "没有可用的控制通道。这条命令只能在运行中的智能体里调用。"
+                ));
+            }
+            chat::stop_external(db, session_id, &targets)?;
+            ops::json(&serde_json::json!({
+                "sessionId": session_id,
+                "stoppedRunIds": targets,
+            }))
+        }
+        _ => unreachable!(),
+    }
+}
+
 fn session_ctl_call(method: &str, args: serde_json::Value) -> Result<String, String> {
     let url = env::var("MULTARA_CTL")
         .map_err(|_| tr!("没有可用的控制通道。这条命令只能在运行中的智能体里调用。"))?;
@@ -732,6 +1042,15 @@ fn session_ctl_call(method: &str, args: serde_json::Value) -> Result<String, Str
             .to_string());
     }
     ops::json(&value)
+}
+
+pub(crate) fn ensure_session_chat_write(
+    db: &Connection,
+    run_id: &str,
+    verb: &str,
+) -> Result<(), String> {
+    ensure_write_allowed(db, Some(run_id), "session", verb)?;
+    ensure_workflow_node_scope(db, Some(run_id), "session", verb)
 }
 
 fn ensure_write_allowed(
@@ -761,6 +1080,9 @@ fn ensure_write_allowed(
         ("channel", "enable"),
         ("channel", "disable"),
         ("session", "resume"),
+        ("session", "create"),
+        ("session", "send"),
+        ("session", "stop"),
         ("node", "output"),
         ("node", "next"),
         ("node", "fail"),
@@ -835,6 +1157,9 @@ fn ensure_workflow_node_scope(
             | ("automation", "create" | "update")
             | ("channel", "enable" | "disable")
             | ("session", "resume")
+            | ("session", "create")
+            | ("session", "send")
+            | ("session", "stop")
             | ("session", "reply")
             | ("session", "delegate")
             | ("session", "reference")

@@ -33,3 +33,21 @@ Add one folder to the project. `--path` is a single repository or plain director
 - Choose a Worktree or the real directory with the command above. After it is created, don't hand-edit the isolated copy on disk.
 - An agent must not switch, create, or delete a workspace branch. Edit only the branch that is already checked out.
 - To land committed work on another branch, read the `multara-merging` skill first. Default to `multara workspace merge --into`. Do not pull the target branch into the current directory.
+
+## Independent conversations
+
+Use these commands when the user asks to start a separate conversation under a requirement or to continue an existing conversation. To hand work to another agent within the current conversation, continue to use `multara session delegate`.
+
+```sh
+multara session create --project PROJECT_ID --agent AGENT --title "..." --message "..."
+multara session send SESSION_ID --message "..."
+multara session list --project PROJECT_ID
+multara session get SESSION_ID [--run RUN_ID]
+multara session wait SESSION_ID --run RUN_ID --timeout 60
+multara session stop SESSION_ID [--run RUN_ID]
+```
+
+- Without `--project`, the requirements linked to the current conversation are used. Repeat it to link multiple requirements. Without `--agent` or `--squad`, the current agent is used.
+- For long messages, use `--message-file <path>`; `-` reads standard input. Repeat `--attach <path>` to add attachments. `--empty` creates an empty conversation. `--mode` accepts `auto`, `plan`, or `agent`.
+- If the target conversation is running, messages are queued by default; `--if-busy reject` returns an error. When retrying the same request, pass the same `--request-id` to avoid sending duplicates.
+- To receive the result automatically, add `--notify` and end the current turn. You can also query or wait using the returned `sessionId` and `runId`; a wait timeout does not stop the run.

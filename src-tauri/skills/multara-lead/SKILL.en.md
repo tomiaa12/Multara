@@ -40,3 +40,5 @@ You are doing an order someone sent you. Write the result in your reply. The sys
 - Use `multara session delegate` only when you truly need someone else's specialty. Their result comes back to you first; finish that, then hand in.
 - A mid-run note uses `multara session note --text "…"`. It wakes nobody.
 - `session reply` is removed.
+
+- When the user asks to start a separate conversation or send a message to an existing conversation under a requirement, use `multara session create` or `multara session send`. See the `multara-projects-and-workspaces` skill.

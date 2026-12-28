@@ -40,3 +40,5 @@ description: 이번이 담당자인지, 배정된 일을 하는 쪽인지 판단
 - 다른 사람의 전문성이 정말 필요할 때만 `multara session delegate`를 쓰세요. 결과는 먼저 당신에게 돌아오고, 처리한 뒤 넘깁니다.
 - 중간 메모는 `multara session note --text "…"`입니다. 아무도 깨우지 않습니다.
 - `session reply`는 폐기되었습니다.
+
+- 사용자가 별도의 독립 대화를 만들거나 요구 사항의 기존 대화에 메시지를 보내 달라고 하면 `multara session create` 또는 `multara session send`를 사용합니다. 자세한 내용은 `multara-projects-and-workspaces` 스킬을 참조하세요.

@@ -387,6 +387,8 @@ pub struct ChatSession {
     pub last_run_at: Option<String>,
     /// 由远程设备创建时的设备名；本机创建为 None。
     pub origin_device: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub created_by_cli: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

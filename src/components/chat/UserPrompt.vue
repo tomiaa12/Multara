@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { ArrowUp, FileText, X } from "@lucide/vue";
 import ChatComposer from "./ChatComposer.vue";
+import CliMessageSource from "./CliMessageSource.vue";
 import ChatStopButton from "./ChatStopButton.vue";
 import ComposerPasteImages from "./ComposerPasteImages.vue";
 import type { SelectOption } from "../ui/select-types";
@@ -295,7 +296,11 @@ watch(
 
 <template>
   <article ref="root" class="chat-turn user-turn">
-    <slot name="source" />
+    <CliMessageSource
+      v-if="message.sourceType === 'cli' || message.sourceType === 'cli-result'"
+      :message="message"
+    />
+    <slot v-else name="source" />
     <div v-if="receipt" class="genui-receipt">
       <header class="genui-receipt-head">
         <strong v-if="receipt.title">{{ receipt.title }}</strong>

@@ -33,3 +33,21 @@ description: 建立、更新需求（專案），綁定工作區。多個任務�
 - 用上面的命令選擇 Worktree 或真實目錄。建好後不要手動修改磁碟上隔離副本的路徑。
 - 工作區的分支不能由智慧體切換、建立或刪除。只在目前已經檢出的分支上改程式碼。
 - 要把已提交的改動合到別的分支時，先讀 skill `multara-merging`。預設 `multara workspace merge --into`，不要把目標分支拉進目前目錄。
+
+## 獨立對話
+
+使用者要求在需求下另開一個對話，或向已有對話繼續傳送訊息時使用。需要在目前對話裡把工作交給其他智慧體時，仍用 `multara session delegate`。
+
+```sh
+multara session create --project PROJECT_ID --agent AGENT --title "..." --message "..."
+multara session send SESSION_ID --message "..."
+multara session list --project PROJECT_ID
+multara session get SESSION_ID [--run RUN_ID]
+multara session wait SESSION_ID --run RUN_ID --timeout 60
+multara session stop SESSION_ID [--run RUN_ID]
+```
+
+- 不寫 `--project` 時使用目前對話關聯的需求；可重複傳入以關聯多個需求。不寫 `--agent` 或 `--squad` 時使用目前的智慧體。
+- 長訊息用 `--message-file <path>`，`-` 表示標準輸入。`--attach <path>` 可重複新增附件。`--empty` 只建立空對話。`--mode` 可選 `auto`、`plan`、`agent`。
+- 目標對話正在執行時，訊息預設排隊；`--if-busy reject` 會直接報錯。重試同一請求時傳相同的 `--request-id`，避免重複傳送。
+- 需要自動拿回結果時加 `--notify`，然後結束本輪。也可以用傳回的 `sessionId` 和 `runId` 查詢或等待；等待逾時不會停止執行。

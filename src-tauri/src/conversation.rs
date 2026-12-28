@@ -319,6 +319,7 @@ pub fn prepare(
     agent_id: &str,
     runtime_id: &str,
     provider: &str,
+    run_id: &str,
 ) -> Result<(Option<String>, String), String> {
     let state = app.state::<AppState>();
     let db = state.lock_db()?;
@@ -328,9 +329,9 @@ pub fn prepare(
         resume_id = None;
     }
     let mut history = if resume_id.is_some() && resumes_via_cli(provider) {
-        missed_block(&db, session_id, agent_id)?
+        missed_block_for(&db, session_id, agent_id, Some(run_id))?
     } else {
-        history_block(&db, session_id)?
+        history_block_for(&db, session_id, Some(run_id))?
     };
     if let Some(note) = rollback_note {
         if !history.is_empty() && !history.ends_with('\n') {
@@ -348,39 +349,81 @@ fn history_entries(
     db: &Connection,
     session_id: &str,
     since: Option<&str>,
+    run_id: Option<&str>,
 ) -> Result<Vec<String>, String> {
+    let cli_run: Option<String> = match run_id {
+        Some(id) => db
+            .query_row(
+                "SELECT r.id FROM agent_runs r
+                 WHERE r.id=?1 AND EXISTS(
+                   SELECT 1 FROM cli_session_messages c WHERE c.session_id=?2)",
+                params![id, session_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?,
+        None => None,
+    };
     let mut statement = db
         .prepare(
             "SELECT m.role, m.content,
                     CASE WHEN m.role = 'assistant' OR COALESCE(m.audience_type, 'user') = 'agent'
-                         THEN a.name END
+                         THEN a.name END,
+                    CASE WHEN m.source_type='cli' AND json_valid(m.source_meta_json)
+                         THEN json_extract(m.source_meta_json, '$.senderName') END
              FROM messages m LEFT JOIN agents a ON a.id = m.agent_id
              WHERE m.session_id=?1
                AND m.role IN ('user', 'assistant')
                AND COALESCE(m.message_kind, 'message') IN ('message', 'channel_outbound')
-               AND (?2 IS NULL OR m.created_at > ?2)
-               AND m.id != COALESCE((
-                 SELECT id FROM messages
-                 WHERE session_id=?1 AND role='user'
-                 ORDER BY created_at DESC, rowid DESC
-                 LIMIT 1
-               ), '')
+               AND (?2 IS NULL OR m.created_at > ?2
+                    OR (?3 IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM cli_session_messages c
+                      JOIN agent_runs previous ON previous.id=c.run_id
+                      JOIN agent_runs current ON current.id=?3
+                      WHERE c.message_id=m.id
+                        AND previous.started_at > ?2
+                        AND previous.id != COALESCE(current.root_run_id, current.id))))
+               AND (
+                 (?3 IS NULL AND m.id != COALESCE((
+                   SELECT id FROM messages
+                   WHERE session_id=?1 AND role='user'
+                   ORDER BY created_at DESC, rowid DESC
+                   LIMIT 1
+                 ), ''))
+                 OR (?3 IS NOT NULL AND NOT EXISTS (
+                   SELECT 1 FROM agent_runs current
+                   JOIN agent_runs root ON root.id=COALESCE(current.root_run_id, current.id)
+                   JOIN agent_runs other ON other.session_id=current.session_id
+                   JOIN agent_turns t ON t.id=other.turn_id
+                   WHERE current.id=?3 AND t.user_message_id=m.id
+                     AND (
+                       COALESCE((SELECT parent_root.rowid FROM agent_runs parent_root
+                                 WHERE parent_root.id=other.root_run_id), other.rowid) > root.rowid
+                       OR (other.id=current.id)
+                       OR EXISTS (
+                         SELECT 1 FROM cli_session_messages c
+                         WHERE c.run_id=other.id AND other.started_at IS NULL
+                           AND other.status IN ('queued','stopped','cancelled'))
+                     )
+                 ))
+               )
              ORDER BY m.created_at DESC, m.rowid DESC",
         )
         .map_err(|error| error.to_string())?;
     let rows = statement
-        .query_map(params![session_id, since], |row| {
+        .query_map(params![session_id, since, cli_run], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
             ))
         })
         .map_err(|error| error.to_string())?;
     let mut selected = Vec::new();
     let mut used = 0usize;
     for row in rows {
-        let (role, content, speaker) = row.map_err(|error| error.to_string())?;
+        let (role, content, speaker, sender) = row.map_err(|error| error.to_string())?;
         let text = clip(&content, ENTRY_CHAR_LIMIT);
         if text.is_empty() {
             continue;
@@ -389,6 +432,8 @@ fn history_entries(
             format!("{name}：")
         } else if role == "assistant" {
             tr!("助手：").to_string()
+        } else if let Some(name) = sender.filter(|name| !name.trim().is_empty()) {
+            format!("{name}：")
         } else {
             tr!("用户：").to_string()
         };
@@ -406,7 +451,17 @@ fn history_entries(
 
 /// 续接 CLI 会话时运行时只记得自己参与过的轮次。把它上次回复之后、别人在这个会话里的问答补给它，
 /// 否则用户 @ 过别的智能体之后再回来，它对中间发生的事一无所知。
+#[cfg(test)]
 pub fn missed_block(db: &Connection, session_id: &str, agent_id: &str) -> Result<String, String> {
+    missed_block_for(db, session_id, agent_id, None)
+}
+
+pub fn missed_block_for(
+    db: &Connection,
+    session_id: &str,
+    agent_id: &str,
+    run_id: Option<&str>,
+) -> Result<String, String> {
     let last_reply: Option<String> = db
         .query_row(
             "SELECT MAX(created_at) FROM messages
@@ -416,9 +471,9 @@ pub fn missed_block(db: &Connection, session_id: &str, agent_id: &str) -> Result
         )
         .map_err(|error| error.to_string())?;
     let Some(last_reply) = last_reply else {
-        return history_block(db, session_id);
+        return history_block_for(db, session_id, run_id);
     };
-    let entries = history_entries(db, session_id, Some(&last_reply))?;
+    let entries = history_entries(db, session_id, Some(&last_reply), run_id)?;
     if entries.is_empty() {
         return Ok(String::new());
     }
@@ -429,8 +484,17 @@ pub fn missed_block(db: &Connection, session_id: &str, agent_id: &str) -> Result
     ))
 }
 
+#[cfg(test)]
 pub fn history_block(db: &Connection, session_id: &str) -> Result<String, String> {
-    let selected = history_entries(db, session_id, None)?;
+    history_block_for(db, session_id, None)
+}
+
+pub(crate) fn history_block_for(
+    db: &Connection,
+    session_id: &str,
+    run_id: Option<&str>,
+) -> Result<String, String> {
+    let selected = history_entries(db, session_id, None, run_id)?;
     let compact: Option<String> = db
         .query_row(
             "SELECT compact_summary FROM chat_sessions WHERE id=?1",

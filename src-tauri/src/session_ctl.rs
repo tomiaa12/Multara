@@ -65,6 +65,74 @@ pub fn dispatch(
 ) -> Result<Value, SessionCtlError> {
     let now = chrono::Utc::now().to_rfc3339();
     match method {
+        "changed" => {
+            let session = text(args, "sessionId").ok_or_else(|| {
+                SessionCtlError::new("session.invalid_args", tr!("聊天不存在"))
+            })?;
+            let _ = app.emit("session-messages-changed", session.clone());
+            if let Some(source) = text(args, "sourceSessionId") {
+                let _ = app.emit("session-messages-changed", source);
+            }
+            if let (Some(run), Some(agent)) = (text(args, "runId"), text(args, "agentId")) {
+                executor::notify_run(app, &run, &session, &agent, "queued");
+            }
+            executor::dispatch(app.clone());
+            Ok(json!({ "ok": true }))
+        }
+        "stop-chat" => {
+            let session = text(args, "sessionId").ok_or_else(|| {
+                SessionCtlError::new("session.invalid_args", tr!("聊天不存在"))
+            })?;
+            let selected = text(args, "runId");
+            let targets = {
+                let state = app.state::<AppState>();
+                let db = state
+                    .lock_db()
+                    .map_err(|error| SessionCtlError::new("session.internal", error))?;
+                let check = || -> Result<Vec<String>, String> {
+                    crate::cli::ensure_session_chat_write(&db, &ctx.run_id, "stop")?;
+                    let targets = crate::ops::cli_session::stop_targets(
+                        &db,
+                        Some(&ctx.run_id),
+                        &session,
+                        selected.as_deref(),
+                    )?;
+                    crate::ops::cli_session::ensure_stop_scope(
+                        &db,
+                        Some(&ctx.run_id),
+                        &session,
+                        &targets,
+                    )?;
+                    Ok(targets)
+                };
+                check().map_err(|error| SessionCtlError::new("session.failed", error))?
+            };
+            let mut stopped = Vec::new();
+            for run in targets {
+                let active = {
+                    let state = app.state::<AppState>();
+                    let db = state
+                        .lock_db()
+                        .map_err(|error| SessionCtlError::new("session.internal", error))?;
+                    db.query_row(
+                        "SELECT status IN ('queued','running') FROM agent_runs WHERE id=?1",
+                        [&run],
+                        |row| row.get::<_, bool>(0),
+                    )
+                    .unwrap_or(false)
+                };
+                if active {
+                    executor::stop(app, &run)
+                        .map_err(|error| SessionCtlError::new("session.failed", error))?;
+                }
+                stopped.push(run);
+            }
+            let _ = app.emit("session-messages-changed", session.clone());
+            Ok(json!({
+                "ok": true,
+                "value": { "sessionId": session, "stoppedRunIds": stopped }
+            }))
+        }
         "reply" => Err(SessionCtlError::new(
             "session.removed",
             tr!("session reply 已废弃。派活用 multara session delegate --to <id> --brief \"…\"；中途留言用 multara session note --text \"…\"。"),

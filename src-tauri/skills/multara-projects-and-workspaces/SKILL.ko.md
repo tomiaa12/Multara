@@ -33,3 +33,21 @@ description: 요구사항(프로젝트)을 생성·수정하고 작업 영역을
 - 위 명령으로 Worktree 또는 실제 디렉터리를 선택합니다. 만든 뒤에는 디스크의 격리 사본 경로를 직접 수정하지 마세요.
 - 에이전트는 작업 영역의 브랜치를 전환하거나 만들거나 삭제하지 않습니다. 이미 체크아웃된 브랜치만 수정합니다.
 - 커밋된 변경을 다른 브랜치에 올릴 때는 먼저 skill `multara-merging`을 읽으세요. 기본은 `multara workspace merge --into`입니다. 대상 브랜치를 현재 디렉터리로 pull 하지 마세요.
+
+## 독립 대화
+
+사용자가 요구 사항 아래에 별도의 대화를 만들거나 기존 대화에 메시지를 보내 달라고 할 때 사용합니다. 현재 대화 안에서 다른 에이전트에게 작업을 맡길 때는 계속 `multara session delegate`를 사용합니다.
+
+```sh
+multara session create --project PROJECT_ID --agent AGENT --title "..." --message "..."
+multara session send SESSION_ID --message "..."
+multara session list --project PROJECT_ID
+multara session get SESSION_ID [--run RUN_ID]
+multara session wait SESSION_ID --run RUN_ID --timeout 60
+multara session stop SESSION_ID [--run RUN_ID]
+```
+
+- `--project`를 생략하면 현재 대화에 연결된 요구 사항을 사용합니다. 여러 요구 사항을 연결하려면 반복해서 지정합니다. `--agent`와 `--squad`를 생략하면 현재 에이전트를 사용합니다.
+- 긴 메시지는 `--message-file <path>`를 사용하며, `-`는 표준 입력을 읽습니다. `--attach <path>`를 반복하여 첨부 파일을 추가할 수 있습니다. `--empty`는 빈 대화만 만듭니다. `--mode`는 `auto`, `plan`, `agent` 중 하나입니다.
+- 대상 대화가 실행 중이면 메시지는 기본적으로 대기합니다. `--if-busy reject`는 오류를 반환합니다. 같은 요청을 재시도할 때는 중복 전송을 막기 위해 같은 `--request-id`를 전달합니다.
+- 결과를 자동으로 받으려면 `--notify`를 추가하고 현재 턴을 종료합니다. 반환된 `sessionId`와 `runId`로 조회하거나 기다릴 수도 있습니다. 대기 시간이 초과되어도 실행은 중지되지 않습니다.
