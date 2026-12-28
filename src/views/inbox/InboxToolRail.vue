@@ -1968,7 +1968,8 @@ watch(() => store.terminalReveal?.nonce, () => {
   onTerminalReveal();
 });
 
-watch([stageOpen, panelWidth, terminalOpen], () => writeLayout(), { immediate: true });
+// 首个会话在 terminalOpen 之后才创建，布局里的 terminal 要等会话数变化再报一次。
+watch([stageOpen, panelWidth, terminalOpen, () => sessions.value.length], () => writeLayout(), { immediate: true });
 
 watch(railProjectId, (id) => {
   if (!id) return;
