@@ -23,7 +23,7 @@ const failureText = computed(() => {
       <AlertTriangle :size="15" />
       <span>{{ failureText }}</span>
     </div>
-    <details v-details-motion v-if="message.failureReason" class="failure-technical">
+    <details v-details-motion v-if="message.failureReason" class="failure-technical" open>
       <summary><ChevronRight :size="13" />技术详情</summary>
       <pre class="failure-details vs-scroll">{{ message.failureReason }}</pre>
     </details>

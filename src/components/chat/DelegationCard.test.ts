@@ -58,6 +58,8 @@ it("shows the route, brief, and cancel for an open delegation", async () => {
   expect(host.textContent).toContain("进行中");
   expect(host.textContent).toContain("队长甲 → 队员乙");
   expect(host.textContent).toContain("改按钮");
+  const header = host.querySelector(".delegation-card header")!;
+  expect(header.querySelector(".delegation-cancel")).not.toBeNull();
   host.querySelector<HTMLButtonElement>(".delegation-cancel")!.click();
   expect(cancelled).toEqual(["d1"]);
 });

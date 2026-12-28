@@ -32,7 +32,17 @@ function agentName(id: string) {
   <article class="delegation-card">
     <header>
       <strong>{{ t("chat.delegation.title") }}</strong>
-      <span>{{ t(`chat.delegation.status.${item.status}`) }}</span>
+      <div class="delegation-card-actions">
+        <span>{{ t(`chat.delegation.status.${item.status}`) }}</span>
+        <UiButton
+          v-if="open"
+          type="button"
+          variant="ghost"
+          size="small"
+          class="delegation-cancel"
+          @click="emit('cancel', item.id)"
+        >{{ t("chat.delegation.cancel") }}</UiButton>
+      </div>
     </header>
     <p>{{ t("chat.delegation.route", { from: fromName, to: toName }) }}</p>
     <p class="delegation-brief">{{ item.brief }}</p>
@@ -43,13 +53,5 @@ function agentName(id: string) {
       {{ t("chat.delegation.next", { name: nextName }) }}
     </p>
     <p v-if="item.result && !discussion" class="delegation-result">{{ item.result }}</p>
-    <UiButton
-      v-if="open"
-      type="button"
-      variant="ghost"
-      size="small"
-      class="delegation-cancel"
-      @click="emit('cancel', item.id)"
-    >{{ t("chat.delegation.cancel") }}</UiButton>
   </article>
 </template>

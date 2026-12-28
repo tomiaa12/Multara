@@ -14,18 +14,22 @@ import {
 import { PREVIEW_WORKSPACE_ID } from "../components/workbench/preview-workspace";
 import type { EditorSelectionContext } from "../domain/types";
 import TaskDetailPreview from "./TaskDetailPreview.vue";
+import AnswerStylePreview from "./AnswerStylePreview.vue";
 import {
   taskDetailPreviewScenario,
   taskDetailPreviewScenarioOptions,
 } from "./preview-task-detail";
+import { answerStyleSectionOptions } from "./preview-answer-styles";
 
-type PreviewMode = "structure" | "protocol" | "gallery" | "composer" | "task";
+type PreviewMode = "structure" | "protocol" | "gallery" | "answers" | "composer" | "task";
 
 const mode = ref<PreviewMode>("structure");
 const step = ref(0);
 const taskScenarioId = ref(taskDetailPreviewScenarioOptions[0]?.value ?? "missing");
+const answerSectionId = ref("all");
 const isReplay = computed(() => mode.value === "structure" || mode.value === "protocol");
 const isTask = computed(() => mode.value === "task");
+const isAnswers = computed(() => mode.value === "answers");
 const taskScenario = computed(() => taskDetailPreviewScenario(taskScenarioId.value));
 const snapshot = computed(() =>
   mode.value === "structure"
@@ -140,7 +144,7 @@ watch(mode, () => {
 </script>
 
 <template>
-  <div class="chat-preview-page" :class="{ 'is-task-preview': isTask }">
+  <div class="chat-preview-page" :class="{ 'is-task-preview': isTask, 'is-answer-preview': isAnswers }">
     <header class="chat-preview-header">
       <div>
         <h1>对话样式预览</h1>
@@ -154,6 +158,7 @@ watch(mode, () => {
             { value: 'structure', label: '项目结构探查（逐步调试）' },
             { value: 'protocol', label: '两轮原始数据回放' },
             { value: 'gallery', label: '完整消息样式图库' },
+            { value: 'answers', label: '回答样式图库' },
             { value: 'composer', label: '输入框类型测试' },
             { value: 'task', label: '任务详情数据态' },
           ]"
@@ -163,6 +168,12 @@ watch(mode, () => {
           v-model="taskScenarioId"
           aria-label="选择任务详情场景"
           :options="taskDetailPreviewScenarioOptions"
+        />
+        <UiSelect
+          v-if="isAnswers"
+          v-model="answerSectionId"
+          aria-label="选择回答样式"
+          :options="answerStyleSectionOptions"
         />
         <template v-if="isReplay">
           <UiButton v-if="step === 0" class="primary" @click="start">开始</UiButton>
@@ -200,6 +211,12 @@ watch(mode, () => {
           <span>{{ taskScenario.detail }}</span>
         </div>
       </template>
+      <template v-else-if="isAnswers">
+        <div>
+          <strong>回答样式图库</strong>
+          <span>按出现场景对照普通回答、互相对话、子任务、派单和其他回答卡片。</span>
+        </div>
+      </template>
       <template v-else>
         <div>
           <strong>输入框类型测试</strong>
@@ -222,6 +239,7 @@ watch(mode, () => {
     </div>
     <pre v-if="isReplay && snapshot.sent" class="preview-debug-payload">{{ snapshot.sent }}</pre>
     <TaskDetailPreview v-if="isTask" :scenario="taskScenario" />
+    <AnswerStylePreview v-else-if="isAnswers" :section-id="answerSectionId" />
     <WorkspaceWorkbench
       v-else
       preview

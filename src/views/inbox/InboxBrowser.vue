@@ -12,6 +12,7 @@ import { fillComposerFromUi } from "../../components/chat/ui-outbound";
 import Codicon from "../../components/ui/Codicon.vue";
 import UiButton from "../../components/ui/UiButton.vue";
 import { attachBrowserImage } from "./browser-chat-attach";
+import { hostOverlayBlocksBrowser } from "./inbox-browser-overlay";
 import { normalizeBrowserUrl } from "./inbox-browser-links";
 import {
   AREA_PICK_SCRIPT,

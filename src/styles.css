@@ -1171,8 +1171,14 @@
 .delegation-card header {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
+}
+.delegation-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
 }
 .delegation-card header span {
   color: var(--color-text-secondary);
@@ -1193,7 +1199,7 @@
   white-space: pre-wrap;
 }
 .delegation-cancel {
-  justify-self: start;
+  flex: 0 0 auto;
 }
 .delegation-orphans {
   display: grid;
@@ -15946,6 +15952,39 @@ label.settings-row:hover {
   min-height: 0;
   height: 100%;
   overflow: hidden;
+}
+.chat-preview-page.is-answer-preview .answer-style-preview {
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+}
+.answer-style-preview {
+  display: grid;
+  gap: 28px;
+  padding: 20px 24px 40px;
+}
+.answer-style-section {
+  display: grid;
+  gap: 12px;
+  max-width: 760px;
+}
+.answer-style-section-head h2 {
+  margin: 0 0 4px;
+  font-size: var(--font-size-md);
+}
+.answer-style-section-head p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+.answer-style-thread {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
 }
 .task-detail-preview-empty {
   margin: 8px 0 0;
