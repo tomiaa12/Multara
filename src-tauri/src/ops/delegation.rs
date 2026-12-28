@@ -13,6 +13,7 @@ pub const MAX_RUNS_PER_ROOT: i64 = 30;
 pub const DISCUSSION_DEFAULT_TURNS: i64 = 6;
 pub const DISCUSSION_MAX_TURNS: i64 = 12;
 const RESULTS_PLACEHOLDER: &str = "results";
+const MAX_RESULTS_FAILURES: i64 = 2;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -458,12 +459,13 @@ fn on_run_finished_inner(
         queued: Vec::new(),
     };
     save_visible_answer(db, &run, status, output, error, now)?;
-    if run.kind == "results" && status != "completed" {
+    if run.kind == "results" && status == "failed" {
         db.execute(
             "UPDATE delegations SET delivered_run_id=NULL WHERE delivered_run_id=?1",
             [run_id],
         )
         .map_err(|error| error.to_string())?;
+        retry_failed_results(db, &run, now, &mut outcome)?;
     }
     if let Some(delegation_id) = run.delegation_id.as_deref() {
         let mut delegation = load_delegation(db, delegation_id)?;
@@ -661,20 +663,29 @@ fn assemble_results(db: &Connection, run: &RunRow, now: &str) -> Result<String, 
                AND IFNULL(d.parent_id, '') = IFNULL(?3, '')
                AND d.status IN ('done', 'failed', 'cancelled')
                AND d.delivered_run_id IS NULL
+               AND (?4 IS NULL OR d.root_run_id = ?4)
              ORDER BY d.created_at, d.id",
         )
         .map_err(|error| error.to_string())?;
     let rows = statement
-        .query_map(params![run.session_id, run.agent_id, parent_id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, Option<String>>(4)?,
-                row.get::<_, Option<String>>(5)?,
-            ))
-        })
+        .query_map(
+            params![
+                run.session_id,
+                run.agent_id,
+                parent_id,
+                run.root_run_id.as_deref()
+            ],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                ))
+            },
+        )
         .map_err(|error| error.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
@@ -702,7 +713,7 @@ fn assemble_results(db: &Connection, run: &RunRow, now: &str) -> Result<String, 
         )
         .map_err(|error| error.to_string())?;
     }
-    let user_text = latest_user_text(db, &run.session_id)?;
+    let user_text = user_text_for_results(db, run)?;
     if !user_text.is_empty() {
         body.push_str(&format!("\n\n{}\n{user_text}", tr!("用户原话：")));
     }
@@ -723,7 +734,8 @@ fn settle(
 ) -> Result<(), String> {
     let mut statement = db
         .prepare(
-            "SELECT DISTINCT session_id, from_agent_id, parent_id FROM delegations WHERE batch_id=?1",
+            "SELECT DISTINCT session_id, from_agent_id, parent_id, root_run_id
+             FROM delegations WHERE batch_id=?1",
         )
         .map_err(|error| error.to_string())?;
     let groups = statement
@@ -732,19 +744,21 @@ fn settle(
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
+                row.get::<_, String>(3)?,
             ))
         })
         .map_err(|error| error.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
     drop(statement);
-    for (session_id, from_agent_id, parent_id) in groups {
+    for (session_id, from_agent_id, parent_id, root_run_id) in groups {
         settle_group(
             db,
             &session_id,
             &from_agent_id,
             parent_id.as_deref(),
             batch_id,
+            &root_run_id,
             now,
             outcome,
         )?;
@@ -758,6 +772,7 @@ fn settle_group(
     from_agent_id: &str,
     parent_id: Option<&str>,
     batch_id: &str,
+    root_run_id: &str,
     now: &str,
     outcome: &mut FinishOutcome,
 ) -> Result<(), String> {
@@ -787,23 +802,104 @@ fn settle_group(
             "SELECT COUNT(*) FROM delegations
              WHERE session_id=?1 AND from_agent_id=?2
                AND IFNULL(parent_id, '') = IFNULL(?3, '')
+               AND root_run_id=?4
                AND status IN ('done', 'failed', 'cancelled')
                AND delivered_run_id IS NULL",
-            params![session_id, from_agent_id, parent_id],
+            params![session_id, from_agent_id, parent_id, root_run_id],
             |row| row.get(0),
         )
         .map_err(|error| error.to_string())?;
     if unfinished_runs > 0 || unfinished_orders > 0 || undelivered == 0 {
         return Ok(());
     }
+    enqueue_results(
+        db,
+        session_id,
+        from_agent_id,
+        parent_id,
+        root_run_id,
+        now,
+        outcome,
+    )
+}
+
+fn retry_failed_results(
+    db: &Connection,
+    run: &RunRow,
+    now: &str,
+    outcome: &mut FinishOutcome,
+) -> Result<(), String> {
+    let Some(root_run_id) = run.root_run_id.as_deref() else {
+        return Ok(());
+    };
+    let failures: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM agent_runs
+             WHERE session_id=?1 AND agent_id=?2 AND kind='results'
+               AND IFNULL(delegation_id, '') = IFNULL(?3, '')
+               AND IFNULL(root_run_id, '') = ?4
+               AND status='failed'",
+            params![
+                run.session_id,
+                run.agent_id,
+                run.delegation_id.as_deref(),
+                root_run_id
+            ],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    if failures >= MAX_RESULTS_FAILURES {
+        return Ok(());
+    }
+    let undelivered: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM delegations
+             WHERE session_id=?1 AND from_agent_id=?2
+               AND IFNULL(parent_id, '') = IFNULL(?3, '')
+               AND root_run_id=?4
+               AND status IN ('done', 'failed', 'cancelled')
+               AND delivered_run_id IS NULL",
+            params![
+                run.session_id,
+                run.agent_id,
+                run.delegation_id.as_deref(),
+                root_run_id
+            ],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    if undelivered == 0 {
+        return Ok(());
+    }
+    enqueue_results(
+        db,
+        &run.session_id,
+        &run.agent_id,
+        run.delegation_id.as_deref(),
+        root_run_id,
+        now,
+        outcome,
+    )
+}
+
+fn enqueue_results(
+    db: &Connection,
+    session_id: &str,
+    from_agent_id: &str,
+    parent_id: Option<&str>,
+    root_run_id: &str,
+    now: &str,
+    outcome: &mut FinishOutcome,
+) -> Result<(), String> {
     let existing: Option<String> = db
         .query_row(
             "SELECT id FROM agent_runs
              WHERE session_id=?1 AND agent_id=?2 AND kind='results'
                AND IFNULL(delegation_id, '') = IFNULL(?3, '')
+               AND IFNULL(root_run_id, '') = ?4
                AND status IN ('queued', 'running')
              LIMIT 1",
-            params![session_id, from_agent_id, parent_id],
+            params![session_id, from_agent_id, parent_id, root_run_id],
             |row| row.get(0),
         )
         .optional()
@@ -811,21 +907,11 @@ fn settle_group(
     if existing.is_some() {
         return Ok(());
     }
-    let root_run_id: String = db
-        .query_row(
-            "SELECT root_run_id FROM delegations
-             WHERE session_id=?1 AND from_agent_id=?2
-               AND IFNULL(parent_id, '') = IFNULL(?3, '')
-             ORDER BY created_at DESC LIMIT 1",
-            params![session_id, from_agent_id, parent_id],
-            |row| row.get(0),
-        )
-        .unwrap_or_else(|_| batch_id.to_string());
-    let mode = root_mode(db, &root_run_id);
+    let mode = root_mode(db, root_run_id);
     let turn_id: Option<String> = db
         .query_row(
             "SELECT turn_id FROM agent_runs WHERE id=?1",
-            [&root_run_id],
+            [root_run_id],
             |row| row.get(0),
         )
         .optional()
@@ -844,7 +930,7 @@ fn settle_group(
             mode,
             kind: "results",
             delegation_id: parent_id,
-            root_run_id: Some(&root_run_id),
+            root_run_id: Some(root_run_id),
             batch_id: None,
         },
     )?;
@@ -1598,6 +1684,41 @@ fn latest_delegation_answer(db: &Connection, delegation_id: &str) -> Option<Stri
     .ok()
 }
 
+fn user_text_for_results(db: &Connection, run: &RunRow) -> Result<String, String> {
+    if let Some(turn_id) = run.turn_id.as_deref().filter(|id| !id.is_empty()) {
+        let text = db
+            .query_row(
+                "SELECT content FROM messages
+                 WHERE session_id=?1 AND turn_id=?2 AND role='user'
+                 ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                params![run.session_id, turn_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?;
+        if let Some(text) = text.filter(|value| !value.trim().is_empty()) {
+            return Ok(text);
+        }
+    }
+    if let Some(root_run_id) = run.root_run_id.as_deref() {
+        let text = db
+            .query_row(
+                "SELECT assignment FROM agent_runs WHERE id=?1",
+                [root_run_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|error| error.to_string())?;
+        if let Some(text) = text.filter(|value| {
+            let value = value.trim();
+            !value.is_empty() && value != RESULTS_PLACEHOLDER
+        }) {
+            return Ok(text);
+        }
+    }
+    latest_user_text(db, &run.session_id)
+}
+
 fn latest_user_text(db: &Connection, session_id: &str) -> Result<String, String> {
     Ok(db
         .query_row(
@@ -1849,6 +1970,17 @@ mod tests {
         .unwrap()
     }
 
+    fn results_for_root(db: &Connection, root_run_id: &str) -> String {
+        db.query_row(
+            "SELECT id FROM agent_runs
+             WHERE kind='results' AND root_run_id=?1 AND status='queued'
+             ORDER BY rowid DESC LIMIT 1",
+            [root_run_id],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
     fn queued_kind(db: &Connection, kind: &str) -> Vec<String> {
         db.prepare(
             "SELECT id FROM agent_runs WHERE kind=?1 AND status='queued' ORDER BY created_at",
@@ -1977,7 +2109,7 @@ mod tests {
     }
 
     #[test]
-    fn queued_results_merge_a_later_batch() {
+    fn later_question_gets_its_own_results_run() {
         let db = seed();
         let a = delegate(&db, "lead-run", "member", "做 A", None, "now").unwrap();
         finish(&db, "lead-run", "completed", "先派 A");
@@ -2005,11 +2137,114 @@ mod tests {
         )
         .unwrap();
         finish(&db, &run_b, "completed", "B 好了");
-        assert_eq!(queued_kind(&db, "results").len(), 1);
         let results = queued_kind(&db, "results");
-        let assignment = prepare_run_start(&db, &results[0], "now").unwrap();
-        assert!(assignment.contains("A 好了"));
-        assert!(assignment.contains("B 好了"));
+        assert_eq!(results.len(), 2);
+        let first = results_for_root(&db, "lead-run");
+        let second = results_for_root(&db, "lead-2");
+        let first_assignment = prepare_run_start(&db, &first, "now").unwrap();
+        let second_assignment = prepare_run_start(&db, &second, "now").unwrap();
+        assert!(first_assignment.contains("A 好了"));
+        assert!(!first_assignment.contains("B 好了"));
+        assert!(second_assignment.contains("B 好了"));
+        assert!(!second_assignment.contains("A 好了"));
+        assert!(second_assignment.contains("再派"));
+        assert!(!second_assignment.contains("把按钮样式改一下"));
+    }
+
+    #[test]
+    fn failed_results_retry_stays_on_the_original_question() {
+        let db = seed();
+        let a = delegate(&db, "lead-run", "member", "发布", None, "now").unwrap();
+        finish(&db, "lead-run", "completed", "已派出");
+        let run_a = child_run(&db, &a.id);
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&run_a],
+        )
+        .unwrap();
+        finish(&db, &run_a, "completed", "中台已经发到 SIT");
+        let first_results = results_for_root(&db, "lead-run");
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&first_results],
+        )
+        .unwrap();
+        let first_assignment = prepare_run_start(&db, &first_results, "now").unwrap();
+        assert!(first_assignment.contains("中台已经发到 SIT"));
+        finish(&db, &first_results, "failed", "和 Cursor 的连接中断了");
+        let retry = results_for_root(&db, "lead-run");
+        assert_ne!(retry, first_results);
+
+        db.execute(
+            "INSERT INTO messages (id, session_id, role, content, created_at)
+             VALUES ('u2', 's', 'user', '查一下 CorpApplyAuth', 'later')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO agent_runs
+               (id, session_id, agent_id, runtime_id, assignment, status, created_at, mode, kind, root_run_id, batch_id)
+             VALUES ('lead-2', 's', 'lead', 'cursor', '查一下 CorpApplyAuth', 'running', 'later', 'auto', 'user', 'lead-2', 'lead-2')",
+            [],
+        )
+        .unwrap();
+        let b = delegate(&db, "lead-2", "reviewer", "查日志", None, "later").unwrap();
+        finish(&db, "lead-2", "completed", "已派出");
+        let run_b = child_run(&db, &b.id);
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&run_b],
+        )
+        .unwrap();
+        finish(&db, &run_b, "completed", "日志还没查完");
+        let later = results_for_root(&db, "lead-2");
+        let later_assignment = prepare_run_start(&db, &later, "now").unwrap();
+        assert!(later_assignment.contains("日志还没查完"));
+        assert!(!later_assignment.contains("中台已经发到 SIT"));
+        assert!(later_assignment.contains("查一下 CorpApplyAuth"));
+        assert!(!later_assignment.contains("把按钮样式改一下"));
+
+        let retry_assignment = prepare_run_start(&db, &retry, "now").unwrap();
+        assert!(retry_assignment.contains("中台已经发到 SIT"));
+        assert!(!retry_assignment.contains("日志还没查完"));
+        assert!(retry_assignment.contains("把按钮样式改一下"));
+        assert!(!retry_assignment.contains("查一下 CorpApplyAuth"));
+    }
+
+    #[test]
+    fn second_results_failure_does_not_retry_again() {
+        let db = seed();
+        let a = delegate(&db, "lead-run", "member", "去做", None, "now").unwrap();
+        finish(&db, "lead-run", "completed", "已派出");
+        let run = child_run(&db, &a.id);
+        db.execute("UPDATE agent_runs SET status='running' WHERE id=?1", [&run])
+            .unwrap();
+        finish(&db, &run, "completed", "做完了");
+        let first = results_for_root(&db, "lead-run");
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&first],
+        )
+        .unwrap();
+        prepare_run_start(&db, &first, "now").unwrap();
+        finish(&db, &first, "failed", "第一次中断");
+        let retry = results_for_root(&db, "lead-run");
+        db.execute(
+            "UPDATE agent_runs SET status='running' WHERE id=?1",
+            [&retry],
+        )
+        .unwrap();
+        prepare_run_start(&db, &retry, "now").unwrap();
+        finish(&db, &retry, "failed", "第二次中断");
+        assert!(queued_kind(&db, "results").is_empty());
+        let delivered: Option<String> = db
+            .query_row(
+                "SELECT delivered_run_id FROM delegations WHERE id=?1",
+                [&a.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(delivered.is_none());
     }
 
     #[test]
