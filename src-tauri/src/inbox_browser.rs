@@ -786,6 +786,7 @@ fn snapshot_windows(
 ) -> Result<(), String> {
     webview
         .with_webview(move |platform| {
+            let tx_cb = tx.clone();
             let started = (|| -> Result<(), String> {
                 let controller = platform.controller();
                 let core = unsafe { controller.CoreWebView2() }.map_err(|error| error.to_string())?;
@@ -803,7 +804,7 @@ fn snapshot_windows(
                             Ok(()) => read_windows_stream(&stream_cb),
                             Err(error) => Err(error.to_string()),
                         };
-                        let _ = tx.send(captured);
+                        let _ = tx_cb.send(captured);
                         Ok(())
                     },
                 ));
