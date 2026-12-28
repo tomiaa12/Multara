@@ -1290,6 +1290,11 @@ export async function inboxBrowserConsoleLogs(browserId: string): Promise<string
   return invoke<string>("inbox_browser_console_logs", { browserId });
 }
 
+export async function inboxBrowserFreezeSnapshot(browserId: string): Promise<string> {
+  if (!inTauri()) throw new Error("Browser snapshot requires the desktop app");
+  return invoke<string>("inbox_browser_freeze_snapshot", { browserId });
+}
+
 export async function inboxBrowserScreenshot(
   browserId: string,
   rect?: {

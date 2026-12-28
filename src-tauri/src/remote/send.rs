@@ -46,7 +46,10 @@ fn source_meta(ctx: &DeviceCtx, base: Option<&Value>) -> Value {
 }
 
 /// 远程只能附带先经 `save_pasted_attachment` 上传到主机粘贴目录的文件，不能引用主机上的任意路径。
-fn check_attachments(app: &AppHandle, attachments: &[MessageAttachmentInput]) -> Result<(), RemoteError> {
+fn check_attachments(
+    app: &AppHandle,
+    attachments: &[MessageAttachmentInput],
+) -> Result<(), RemoteError> {
     let app_data = app.path().app_data_dir().ok();
     let roots = commands::paste_storage_roots(app_data.as_deref());
     let outside = attachments.iter().any(|attachment| {

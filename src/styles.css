@@ -13193,6 +13193,14 @@ body.is-resizing-panels .inbox-files-resize::after {
   border: 0;
   background: #fff;
 }
+.inbox-browser-freeze {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+}
 .inbox-browser-iframe {
   display: block;
   width: 100%;

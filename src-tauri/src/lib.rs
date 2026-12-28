@@ -695,6 +695,7 @@ pub fn run() {
             inbox_browser::inbox_browser_eval,
             inbox_browser::inbox_browser_console_logs,
             inbox_browser::inbox_browser_screenshot,
+            inbox_browser::inbox_browser_freeze_snapshot,
             dictation_environment,
             open_message_attachment,
             save_pasted_attachment,

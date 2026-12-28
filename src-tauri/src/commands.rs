@@ -4627,10 +4627,7 @@ pub(crate) fn list_chat_messages_blocking(
     Ok(messages)
 }
 
-fn load_run_statuses(
-    db: &Connection,
-    session_id: &str,
-) -> Result<HashMap<String, String>, String> {
+fn load_run_statuses(db: &Connection, session_id: &str) -> Result<HashMap<String, String>, String> {
     let mut statement = db
         .prepare("SELECT id, status FROM agent_runs WHERE session_id=?1")
         .map_err(|error| error.to_string())?;
@@ -4956,7 +4953,11 @@ fn canonical_dir(path: &Path) -> Option<PathBuf> {
 
 pub(crate) fn paste_storage_roots(app_data: Option<&Path>) -> Vec<PathBuf> {
     let mut roots = Vec::new();
-    if let Some(dir) = app_data.map(durable_paste_dir).as_deref().and_then(canonical_dir) {
+    if let Some(dir) = app_data
+        .map(durable_paste_dir)
+        .as_deref()
+        .and_then(canonical_dir)
+    {
         roots.push(dir);
     }
     if let Some(dir) = canonical_dir(&std::env::temp_dir().join(PASTE_DIR_NAME)) {
@@ -4992,7 +4993,8 @@ fn persist_sent_paste_in(app_data: &Path, canonical: &Path) -> Result<PathBuf, S
         .ok_or_else(|| tr!("附件无效或超过 25 MB：{name}", name = canonical.display()))?;
     let dest = durable.join(name);
     if dest != canonical {
-        std::fs::copy(canonical, &dest).map_err(|error| tr!("无法读取附件：{error}", error = error))?;
+        std::fs::copy(canonical, &dest)
+            .map_err(|error| tr!("无法读取附件：{error}", error = error))?;
     }
     Ok(dest.canonicalize().unwrap_or(dest))
 }
@@ -5443,9 +5445,7 @@ fn send_message_inner_ext(
         };
         let lead = recipient
             .as_deref()
-            .map(|agent_id| {
-                crate::runtime_brief::session_is_lead(&db, &session_id, agent_id)
-            })
+            .map(|agent_id| crate::runtime_brief::session_is_lead(&db, &session_id, agent_id))
             .transpose()
             .map_err(|error| error.to_string())?
             .unwrap_or(false);
@@ -8217,8 +8217,15 @@ mod tests {
         std::fs::create_dir_all(&temp_root).unwrap();
         let source = temp_root.join(format!("persist-{}.png", uuid::Uuid::new_v4()));
         std::fs::write(&source, b"png").unwrap();
-        let stored = super::persist_sent_paste_in(app_data.path(), &source.canonicalize().unwrap()).unwrap();
-        assert!(stored.starts_with(app_data.path().join("multara-paste").canonicalize().unwrap()));
+        let stored =
+            super::persist_sent_paste_in(app_data.path(), &source.canonicalize().unwrap()).unwrap();
+        assert!(stored.starts_with(
+            app_data
+                .path()
+                .join("multara-paste")
+                .canonicalize()
+                .unwrap()
+        ));
         assert_eq!(std::fs::read(&stored).unwrap(), b"png");
         let _ = std::fs::remove_file(&source);
         assert!(stored.is_file());
@@ -8624,8 +8631,7 @@ mod tests {
             let owner = super::session_target_agent(&db, "session")
                 .unwrap()
                 .unwrap();
-            let lead =
-                crate::runtime_brief::session_is_lead(&db, "session", &owner).unwrap();
+            let lead = crate::runtime_brief::session_is_lead(&db, "session", &owner).unwrap();
             let lines = super::mention_hint_lines(&db, &mentioned, &[]);
             let hint = crate::runtime_brief::mention_hint("zh-CN", &lines, lead);
             let created = dispatch(

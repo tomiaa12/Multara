@@ -1,12 +1,10 @@
-const BLOCKING_SELECTOR = ".modal-backdrop, .ds-backdrop, .ui-sheet-backdrop";
+const BLOCKING_SELECTOR = ".modal-backdrop, .ds-backdrop, .ui-sheet-backdrop, .ds-drawer-backdrop, .image-preview-lightbox";
 const FLOATING_SELECTOR = [
   "[role='dialog']",
   "[role='alertdialog']",
   "[role='menu']",
-  "[role='tooltip']",
   ".context-menu",
   ".ds-select-popover",
-  ".ds-tooltip",
   ".quick-pick",
 ].join(", ");
 

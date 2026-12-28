@@ -53,15 +53,21 @@ const pickerQuery = ref("");
 const pickerIndex = ref(0);
 const pickerInput = ref<HTMLInputElement | null>(null);
 const frameHost = ref<HTMLElement | null>(null);
+const freezeImg = ref<HTMLImageElement | null>(null);
+const freezeSrc = ref("");
 const chatMenuOpen = ref(false);
 const chatBusy = ref(false);
 const pickMode = ref<"" | "select" | "comment" | "area">("");
 
 const pageLive = ref(true);
 let resizeObserver: ResizeObserver | undefined;
+let overlayObserver: MutationObserver | undefined;
 let unlistenNavigated: UnlistenFn | undefined;
 let syncTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSyncedUrl = "";
+let frozen = false;
+let overlayHeld = false;
+let syncChain = Promise.resolve();
 let pickPollTimer: ReturnType<typeof setInterval> | undefined;
 let chatMenuPollTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -197,7 +203,23 @@ function readBounds() {
     y: rect.top,
     width: rect.width,
     height: rect.height,
+    left: rect.left,
+    top: rect.top,
+    right: rect.right,
+    bottom: rect.bottom,
   };
+}
+
+function overlayBlocksBrowser() {
+  const bounds = readBounds();
+  return !!picker.value || hostOverlayBlocksBrowser(bounds);
+}
+
+function onHostOverlayMaybeChanged() {
+  const next = overlayBlocksBrowser();
+  if (next === overlayHeld) return;
+  overlayHeld = next;
+  scheduleSync(false);
 }
 
 function scheduleSync(forceUrl: boolean) {
@@ -205,33 +227,71 @@ function scheduleSync(forceUrl: boolean) {
   if (syncTimer) clearTimeout(syncTimer);
   syncTimer = setTimeout(() => {
     syncTimer = undefined;
-    void syncNative(forceUrl);
+    syncChain = syncChain.then(() => syncNative(forceUrl), () => syncNative(forceUrl));
   }, 16);
+}
+
+function nextPaint() {
+  return new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
+async function hideNative() {
+  await backend.inboxBrowserSet({
+    browserId: props.browserId,
+    url: null,
+    x: -10_000,
+    y: -10_000,
+    width: 1,
+    height: 1,
+    visible: false,
+    logLabel: props.logLabel,
+  });
+}
+
+async function freezeThenHide() {
+  if (!frozen) {
+    try {
+      const base64 = await backend.inboxBrowserFreezeSnapshot(props.browserId);
+      freezeSrc.value = `data:image/png;base64,${base64}`;
+      await nextTick();
+      if (freezeImg.value) await freezeImg.value.decode().catch(() => undefined);
+      await nextPaint();
+    } catch (error) {
+      console.warn(`[browser:${props.logLabel || "浏览器"}]`, error);
+    }
+    frozen = true;
+  }
+  await hideNative();
+}
+
+async function unfreeze() {
+  if (!frozen) return;
+  frozen = false;
+  freezeSrc.value = "";
 }
 
 async function syncNative(forceUrl: boolean) {
   if (!useNative) return;
   const url = current.value;
   // 选元素 / 区域截图 / 页内悬浮菜单时必须保持 webview 可见
-  const visible =
+  const live =
     pageLive.value &&
     !!props.active &&
     !!url &&
-    !picker.value &&
     document.visibilityState !== "hidden";
   const bounds = readBounds();
+  const blocked = live && !!bounds && overlayBlocksBrowser();
+  overlayHeld = blocked;
   try {
-    if (!visible || !bounds) {
-      await backend.inboxBrowserSet({
-        browserId: props.browserId,
-        url: null,
-        x: -10_000,
-        y: -10_000,
-        width: 1,
-        height: 1,
-        visible: false,
-        logLabel: props.logLabel,
-      });
+    if (blocked) {
+      await freezeThenHide();
+      return;
+    }
+    if (!live || !bounds) {
+      await unfreeze();
+      await hideNative();
       return;
     }
     const nextUrl = forceUrl || url !== lastSyncedUrl ? url : null;
@@ -246,6 +306,10 @@ async function syncNative(forceUrl: boolean) {
       logLabel: props.logLabel,
     });
     if (nextUrl) lastSyncedUrl = nextUrl;
+    if (frozen) {
+      await nextPaint();
+      await unfreeze();
+    }
   } catch (error) {
     console.error(`[browser:${props.logLabel || "浏览器"}]`, error);
   }
@@ -303,6 +367,13 @@ onMounted(async () => {
   }
   window.addEventListener("resize", onWindowResize);
   document.addEventListener("visibilitychange", onVisibility);
+  overlayObserver = new MutationObserver(() => onHostOverlayMaybeChanged());
+  overlayObserver.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["class", "style", "hidden", "aria-hidden"],
+  });
   unlistenNavigated = await onLocalEvent<{ id?: string; url: string }>("inbox-browser:navigated", (event) => {
     if (event.payload?.id !== props.browserId) return;
     onNativeNavigated(event.payload?.url ?? "");
@@ -595,7 +666,10 @@ onBeforeUnmount(() => {
   stopChatMenuPolling();
   window.removeEventListener("resize", onWindowResize);
   document.removeEventListener("visibilitychange", onVisibility);
+  overlayObserver?.disconnect();
   resizeObserver?.disconnect();
+  freezeSrc.value = "";
+  frozen = false;
   void unlistenNavigated?.();
   if (useNative) void backend.inboxBrowserDestroy(props.browserId);
 });
@@ -652,6 +726,13 @@ onBeforeUnmount(() => {
       class="inbox-browser-frame"
       :data-native="useNative ? '1' : undefined"
     >
+      <img
+        v-if="freezeSrc"
+        ref="freezeImg"
+        class="inbox-browser-freeze"
+        :src="freezeSrc"
+        alt=""
+      />
       <iframe
         v-if="!useNative && current"
         :key="`${current}\n${reloadNonce}`"

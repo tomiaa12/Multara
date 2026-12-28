@@ -1,7 +1,6 @@
 //! 收件箱内置浏览器：主窗口 child Webview（对齐 VS Code BrowserView），
 //! 顶层浏览上下文可写 Cookie，避免 iframe 第三方 Cookie 被拦。
 
-#[cfg(target_os = "macos")]
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::Serialize;
 use std::{
@@ -695,6 +694,157 @@ pub async fn inbox_browser_screenshot(
         }
         Ok(BASE64.encode(bytes))
     }
+}
+
+/// 截取子 webview 自己的当前画面，给弹窗遮挡时贴回 tab。不走屏幕截图。
+#[tauri::command]
+pub async fn inbox_browser_freeze_snapshot(
+    app: AppHandle,
+    browser_id: String,
+) -> Result<String, String> {
+    let (webview, label) = require_webview(&app, &browser_id)?;
+    let bytes = snapshot_webview_png(&webview).await.map_err(|error| {
+        browser_log(&label, &format!("冻帧截图失败 {error}"));
+        error
+    })?;
+    if bytes.is_empty() {
+        return Err(tr!("截图为空"));
+    }
+    Ok(BASE64.encode(bytes))
+}
+
+async fn snapshot_webview_png(webview: &tauri::Webview) -> Result<Vec<u8>, String> {
+    let (tx, rx) = mpsc::channel();
+    #[cfg(target_os = "macos")]
+    {
+        snapshot_macos(webview, tx)?;
+    }
+    #[cfg(windows)]
+    {
+        snapshot_windows(webview, tx)?;
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (webview, tx);
+        return Err(tr!("当前平台暂不支持浏览器截图"));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        rx.recv_timeout(Duration::from_secs(5))
+            .map_err(|_| tr!("截图失败"))?
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[cfg(target_os = "macos")]
+fn snapshot_macos(
+    webview: &tauri::Webview,
+    tx: mpsc::Sender<Result<Vec<u8>, String>>,
+) -> Result<(), String> {
+    webview
+        .with_webview(move |platform| unsafe {
+            let wk: &objc2_web_kit::WKWebView = &*platform.inner().cast();
+            let keep = std::sync::Arc::new(Mutex::new(
+                None::<
+                    block2::RcBlock<
+                        dyn Fn(*mut objc2_app_kit::NSImage, *mut objc2_foundation::NSError),
+                    >,
+                >,
+            ));
+            let keep_cb = keep.clone();
+            let done = block2::RcBlock::new(
+                move |img: *mut objc2_app_kit::NSImage, _err: *mut objc2_foundation::NSError| {
+                    let png = img.as_ref().and_then(macos_image_png);
+                    let result = png.ok_or_else(|| tr!("截图失败"));
+                    let _ = tx.send(result);
+                    let _ = keep_cb.lock().map(|mut slot| slot.take());
+                },
+            );
+            if let Ok(mut slot) = keep.lock() {
+                *slot = Some(done.clone());
+            }
+            wk.takeSnapshotWithConfiguration_completionHandler(None, &done);
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn macos_image_png(image: &objc2_app_kit::NSImage) -> Option<Vec<u8>> {
+    let tiff = image.TIFFRepresentation()?;
+    let rep = objc2_app_kit::NSBitmapImageRep::imageRepWithData(&tiff)?;
+    let props = objc2_foundation::NSDictionary::new();
+    let data = unsafe {
+        rep.representationUsingType_properties(objc2_app_kit::NSBitmapImageFileType::PNG, &props)
+    }?;
+    Some(data.to_vec())
+}
+
+#[cfg(windows)]
+fn snapshot_windows(
+    webview: &tauri::Webview,
+    tx: mpsc::Sender<Result<Vec<u8>, String>>,
+) -> Result<(), String> {
+    webview
+        .with_webview(move |platform| {
+            let started = (|| -> Result<(), String> {
+                let controller = platform.controller();
+                let core = unsafe { controller.CoreWebView2() }.map_err(|error| error.to_string())?;
+                let stream: windows::Win32::System::Com::IStream = unsafe {
+                    windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal(
+                        windows::Win32::Foundation::HGLOBAL::default(),
+                        true,
+                    )
+                }
+                .map_err(|error| error.to_string())?;
+                let stream_cb = stream.clone();
+                let handler = webview2_com::CapturePreviewCompletedHandler::create(Box::new(
+                    move |result| {
+                        let captured = match result {
+                            Ok(()) => read_windows_stream(&stream_cb),
+                            Err(error) => Err(error.to_string()),
+                        };
+                        let _ = tx.send(captured);
+                        Ok(())
+                    },
+                ));
+                unsafe {
+                    core.CapturePreview(
+                        webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+                        &stream,
+                        &handler,
+                    )
+                }
+                .map_err(|error| error.to_string())?;
+                Ok(())
+            })();
+            if let Err(error) = started {
+                let _ = tx.send(Err(error));
+            }
+        })
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+fn read_windows_stream(stream: &windows::Win32::System::Com::IStream) -> Result<Vec<u8>, String> {
+    use windows::Win32::System::Com::{STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET};
+    let mut stat = STATSTG::default();
+    unsafe { stream.Stat(&mut stat, STATFLAG_NONAME) }.map_err(|error| error.to_string())?;
+    let size = usize::try_from(stat.cbSize).map_err(|_| tr!("截图失败"))?;
+    if size == 0 {
+        return Err(tr!("截图为空"));
+    }
+    unsafe { stream.Seek(0, STREAM_SEEK_SET, None) }.map_err(|error| error.to_string())?;
+    let mut png = vec![0u8; size];
+    let mut read = 0u32;
+    let length = u32::try_from(size).map_err(|_| tr!("截图失败"))?;
+    unsafe { stream.Read(png.as_mut_ptr().cast(), length, Some(&mut read)) }
+        .ok()
+        .map_err(|error| error.to_string())?;
+    png.truncate(read as usize);
+    if png.is_empty() {
+        return Err(tr!("截图为空"));
+    }
+    Ok(png)
 }
 
 fn close_label(app: &AppHandle, label: &str) {

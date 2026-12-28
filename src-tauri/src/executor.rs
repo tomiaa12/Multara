@@ -795,8 +795,8 @@ pub(crate) fn drive_agent(
             .and_then(|_| {
                 server.ensure_thread(&cwd.to_string_lossy(), &agent.model, agent.mode, &tx)
             })
-            .and_then(
-                |_| match server.turn(prompt, &tx, Some(deadline), || {
+            .and_then(|_| {
+                match server.turn(prompt, &tx, Some(deadline), || {
                     stop.as_ref()
                         .is_some_and(|flag| flag.load(Ordering::Acquire))
                 }) {
@@ -804,8 +804,8 @@ pub(crate) fn drive_agent(
                     TurnEnd::Failed(message) => Err(message),
                     TurnEnd::TimedOut => Err("测试超时".into()),
                     TurnEnd::Stopped => Err("测试已停止".into()),
-                },
-            );
+                }
+            });
         drop(tx);
         drop(server);
         if child.try_wait().ok().flatten().is_none() {

@@ -10,6 +10,18 @@ function place(el: HTMLElement, box: { left: number; top: number; width: number;
   el.style.top = `${box.top}px`;
   el.style.width = `${box.width}px`;
   el.style.height = `${box.height}px`;
+  el.getBoundingClientRect = () =>
+    ({
+      x: box.left,
+      y: box.top,
+      left: box.left,
+      top: box.top,
+      width: box.width,
+      height: box.height,
+      right: box.left + box.width,
+      bottom: box.top + box.height,
+      toJSON: () => ({}),
+    }) as DOMRect;
 }
 
 afterEach(() => {
@@ -41,6 +53,15 @@ describe("hostOverlayBlocksBrowser", () => {
     place(menu, { left: 760, top: 120, width: 180, height: 160 });
     document.body.appendChild(menu);
     expect(hostOverlayBlocksBrowser(frame)).toBe(true);
+  });
+
+  it("ignores tooltips so hovering the toolbar does not freeze the page", () => {
+    const tip = document.createElement("div");
+    tip.className = "ds-tooltip";
+    tip.setAttribute("role", "tooltip");
+    place(tip, { left: 820, top: 90, width: 120, height: 28 });
+    document.body.appendChild(tip);
+    expect(hostOverlayBlocksBrowser(frame)).toBe(false);
   });
 
   it("ignores a hidden backdrop", () => {
