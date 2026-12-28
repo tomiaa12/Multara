@@ -43,35 +43,13 @@ function agentName(id: string) {
       {{ t("chat.delegation.next", { name: nextName }) }}
     </p>
     <p v-if="item.result && !discussion" class="delegation-result">{{ item.result }}</p>
-    <button v-if="open" type="button" class="delegation-cancel" @click="emit('cancel', item.id)">
-      {{ t("chat.delegation.cancel") }}
-    </button>
+    <UiButton
+      v-if="open"
+      type="button"
+      variant="ghost"
+      size="small"
+      class="delegation-cancel"
+      @click="emit('cancel', item.id)"
+    >{{ t("chat.delegation.cancel") }}</UiButton>
   </article>
 </template>
-
-<style scoped>
-.delegation-card {
-  margin: 8px 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border, #ddd);
-  border-radius: 10px;
-}
-.delegation-card header {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-}
-.delegation-brief,
-.delegation-result,
-.delegation-next {
-  white-space: pre-wrap;
-}
-.delegation-speeches {
-  margin: 8px 0 0;
-  padding-left: 18px;
-  white-space: pre-wrap;
-}
-.delegation-cancel {
-  margin-top: 6px;
-}
-</style>

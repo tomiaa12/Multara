@@ -262,7 +262,12 @@ export function assignmentReplies(
       openCards.set(message.audienceId, queued);
       continue;
     }
-    if (message.role !== "assistant" || message.messageKind === "assignment") continue;
+    if (
+      message.role !== "assistant"
+      || message.messageKind === "assignment"
+      || message.messageKind === "delegation"
+      || Boolean(message.sourceMeta?.delegationId)
+    ) continue;
     const memberCards = message.agentId ? openCards.get(message.agentId) : undefined;
     if (memberCards?.length) {
       const cardId = cardForMemberReply(message, index, messages, memberCards, runCard);
@@ -277,6 +282,7 @@ export function assignmentReplies(
       leaderCard
       && message.agentId === leaderCard.leaderId
       && (message.messageKind === "card_note" || message.messageKind === "message")
+      && !message.sourceMeta?.delegationId
     ) {
       byAssignment.get(leaderCard.id)?.push(message);
     }
@@ -422,6 +428,7 @@ export function parseAssignmentSubtask(content: string): AssignmentSubtaskRef | 
 export function shouldHideAssistantSpeaker(previous: ChatMessage | undefined, current: ChatMessage) {
   if (!previous || previous.role !== "assistant" || current.role !== "assistant") return false;
   if (current.messageKind === "assignment" || previous.messageKind === "assignment") return false;
+  if (current.messageKind === "delegation" || previous.messageKind === "delegation") return false;
   if (current.messageKind === "channel_outbound" || previous.messageKind === "channel_outbound") return false;
   if (previous.audienceType === "agent" || current.audienceType === "agent") return false;
   if (!previous.agentId || previous.agentId !== current.agentId) return false;

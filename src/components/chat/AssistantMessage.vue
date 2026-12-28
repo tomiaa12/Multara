@@ -20,6 +20,8 @@ import MessageFooter from "./MessageFooter.vue";
 import ProcessFold from "./ProcessFold.vue";
 import RichContent from "./RichContent.vue";
 import PlanArtifactCard from "./PlanArtifactCard.vue";
+import DelegationCard from "./DelegationCard.vue";
+import { delegationForMessage } from "./delegation-message";
 import SubtaskReplyEmbed from "./SubtaskReplyEmbed.vue";
 import { plansInMessage } from "./plan-state";
 import { useAppStore } from "../../stores/app";
@@ -211,6 +213,9 @@ const assignmentText = computed(() => {
   return bodyText.value.trim();
 });
 const showSpeaker = computed(() => Boolean(props.speaker) && !props.hideSpeaker);
+const delegationCard = computed(() =>
+  delegationForMessage(props.message, store.delegations[props.message.sessionId] ?? []),
+);
 
 // 生成式界面（实验功能）：正文按 ```multara-ui 切片，界面块原地换成组件。关闭时整段仍按 Markdown 渲染。
 // 给负责人的回执也要换：否则表格会留在 mention-line 里变成代码块。
@@ -275,9 +280,33 @@ const outboundRecipient = computed(() => {
 </script>
 
 <template>
+  <!-- 派单卡片跟在当时那条时间线消息上，宽度跟普通回复同一列 -->
+  <article
+    v-if="delegationCard"
+    class="chat-turn assistant-turn"
+  >
+    <div v-if="showSpeaker" class="speaker-row">
+      <AgentAvatar
+        class="assistant-avatar"
+        :class="speaker?.roleKind"
+        :value="speaker?.avatar"
+        :name="speaker?.name"
+        :size="22"
+      />
+      <div class="speaker-meta">
+        <b>{{ speaker?.name }}</b>
+        <span class="speaker-pill" :class="speaker?.roleKind">{{ speaker?.roleLabel }}</span>
+      </div>
+    </div>
+    <DelegationCard
+      :item="delegationCard"
+      @cancel="(id) => store.cancelDelegation(message.sessionId, id)"
+    />
+  </article>
+
   <!-- 派活：A 头像 + @B + 子任务链接，与小队内部互 @ 同一套对话样式 -->
   <article
-    v-if="hidesAssignment"
+    v-else-if="hidesAssignment"
     class="chat-turn assistant-turn internal assignment-turn"
   >
     <div v-if="showSpeaker" class="speaker-row">

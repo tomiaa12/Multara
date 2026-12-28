@@ -1156,6 +1156,56 @@
   background: var(--color-surface);
   color: inherit;
 }
+.delegation-card {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.chat-turn > .delegation-card {
+  width: 100%;
+}
+.delegation-card header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.delegation-card header span {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+.delegation-brief,
+.delegation-result,
+.delegation-next {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.delegation-card > p {
+  margin: 0;
+}
+.delegation-speeches {
+  margin: 0;
+  padding-left: 18px;
+  white-space: pre-wrap;
+}
+.delegation-cancel {
+  justify-self: start;
+}
+.delegation-orphans {
+  display: grid;
+  gap: 8px;
+  padding: 0 clamp(16px, 5vw, 72px) 8px;
+}
+.shared-chat-panel.compact .delegation-orphans {
+  padding: 0 14px 8px;
+}
+.task-activity.is-docked > .delegation-orphans {
+  padding: 0 0 8px;
+}
 .assignment-turn .assignment-card-head {
   margin: 0;
 }
@@ -13528,6 +13578,7 @@ body.is-dragging-inbox-float * {
 .inbox-float .ui-button[aria-pressed="true"] {
   background: var(--color-bg-tertiary);
 }
+.inbox-detail .delegation-orphans .chat-turn,
 .inbox-detail .chat-turn,
 .inbox-detail .assistant-working,
 .inbox-detail .chat-new-divider,

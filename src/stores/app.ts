@@ -670,6 +670,9 @@ export const useAppStore = defineStore("app", () => {
       return status === "queued" || status === "running";
     });
     messages.value[sessionId] = mergePersistedMessages(persisted, live);
+    const nextDelegations = await backend.listSessionDelegations(sessionId);
+    if (!messageLoadIsCurrent(sessionId, ticket)) return;
+    delegations.value[sessionId] = nextDelegations;
   }
 
   /** 批准 / 继续完善 / 拒绝计划；后端按 planId + revision + action 幂等 */

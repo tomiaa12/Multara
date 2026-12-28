@@ -43,6 +43,7 @@ import {
 import { messageIsRunning } from "../components/chat/message-run-state";
 import AssignmentStack from "../components/chat/AssignmentStack.vue";
 import DelegationCard from "../components/chat/DelegationCard.vue";
+import { orphanDelegations } from "../components/chat/delegation-message";
 import { collectLiveRuns } from "../components/agent-live-status";
 import {
   classifyClipboardEntry,
@@ -122,6 +123,9 @@ provide(chatMessagesKey, messages);
 
 /** 与 ChatPanel 一致：每轮用户提问 + 后续助手回复为一组（收件箱 thread 里即虚拟列表的一行）。 */
 const messageGroups = computed(() => groupMessagesByTurn(messages.value));
+const leftoverDelegations = computed(() =>
+  orphanDelegations(messages.value, store.delegations[props.sessionId] ?? []),
+);
 function keepGroupAlive(group: MessageGroup) {
   return groupNeedsKeepAlive(group, store.data?.settings);
 }
@@ -823,12 +827,14 @@ watch(
       </section>
       </template>
     </component>
-    <DelegationCard
-      v-for="item in store.delegations[sessionId] ?? []"
-      :key="item.id"
-      :item="item"
-      @cancel="(id) => store.cancelDelegation(sessionId, id)"
-    />
+    <div v-if="leftoverDelegations.length" class="delegation-orphans">
+      <div v-for="item in leftoverDelegations" :key="item.id" class="chat-turn">
+        <DelegationCard
+          :item="item"
+          @cancel="(id) => store.cancelDelegation(sessionId, id)"
+        />
+      </div>
+    </div>
     <p v-if="!messages.length && showFooterStatus" class="task-activity-empty">
       <span class="assistant-working" aria-live="polite">
         <AgentLiveStatus

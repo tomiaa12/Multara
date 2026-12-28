@@ -142,6 +142,32 @@ describe("assignmentReplies", () => {
     expect(foldedAssignmentReplyIds(messages).has("summary")).toBe(false);
   });
 
+  it("派单卡片留在时间线上，不收进派活卡片", () => {
+    const messages = [
+      message({ id: "u1", role: "user" }),
+      message({
+        id: "a1",
+        role: "assistant",
+        agentId: "lead",
+        messageKind: "assignment",
+        audienceType: "agent",
+        audienceId: "member",
+      }),
+      message({
+        id: "d1",
+        role: "assistant",
+        agentId: "lead",
+        messageKind: "delegation",
+        audienceType: "agent",
+        audienceId: "member",
+        sourceMeta: { delegationId: "del-1" },
+        content: "去测一下",
+      }),
+    ];
+    expect(assignmentReplies(messages).get("a1")?.map((item) => item.id)).toEqual([]);
+    expect(foldedAssignmentReplyIds(messages).has("d1")).toBe(false);
+  });
+
   it("队员只评论时仍收回这张卡片，不另开一条给用户的回复", () => {
     const messages = [
       message({ id: "u1", role: "user" }),

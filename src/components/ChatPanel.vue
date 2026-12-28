@@ -34,6 +34,7 @@ import ChatMessageItem from "./ChatMessageItem.vue";
 import AgentLiveStatus from "./AgentLiveStatus.vue";
 import AssignmentStack from "./chat/AssignmentStack.vue";
 import DelegationCard from "./chat/DelegationCard.vue";
+import { orphanDelegations } from "./chat/delegation-message";
 import {
   assignmentReplies,
   cardLiveAgentId,
@@ -333,6 +334,9 @@ function subtaskEmbedForIndex(message: ChatMessage) {
 }
 
 const messageGroups = computed(() => groupMessagesByTurn(displayMessages.value));
+const leftoverDelegations = computed(() =>
+  orphanDelegations(displayMessages.value, store.delegations[session.value?.id ?? ""] ?? []),
+);
 const lastGroupId = computed(() => messageGroups.value.at(-1)?.id ?? "");
 function keepGroupAlive(group: MessageGroup) {
   return groupNeedsKeepAlive(group, store.data?.settings);
@@ -2178,12 +2182,14 @@ defineExpose({
         </section>
         </template>
       </ChatThreadList>
-      <DelegationCard
-        v-for="item in store.delegations[session?.id ?? ''] ?? []"
-        :key="item.id"
-        :item="item"
-        @cancel="(id) => session?.id && store.cancelDelegation(session.id, id)"
-      />
+      <div v-if="leftoverDelegations.length" class="delegation-orphans">
+        <div v-for="item in leftoverDelegations" :key="item.id" class="chat-turn">
+          <DelegationCard
+            :item="item"
+            @cancel="(id) => session?.id && store.cancelDelegation(session.id, id)"
+          />
+        </div>
+      </div>
       <div v-if="pendingFailure" class="chat-send-failure vs-scroll">
         <div class="chat-queue-heading">
           <span>{{ t("chat.sendNotDelivered") }}</span>

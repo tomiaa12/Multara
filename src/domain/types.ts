@@ -378,7 +378,7 @@ export interface ChatMessage {
   targetId?: string | null;
   failureReason: string | null;
   elapsedMs: number | null;
-  messageKind: "message" | "no_response" | "assignment" | "channel_outbound" | "card_note";
+  messageKind: "message" | "no_response" | "assignment" | "channel_outbound" | "card_note" | "delegation";
   feishuSends?: FeishuSendView[];
   quickActions: QuickAction[];
   timeline: TimelineItem[];

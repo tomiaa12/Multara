@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createApp, h, nextTick } from "vue";
 import DelegationCard from "./DelegationCard.vue";
+import UiButton from "../ui/UiButton.vue";
 import type { SessionDelegation } from "../../services/backend";
 import { applyLanguageSetting } from "../../i18n";
 
@@ -29,6 +30,7 @@ function mount(item: SessionDelegation, onCancel?: (id: string) => void) {
     item,
     onCancel,
   }));
+  app.component("UiButton", UiButton);
   app.mount(host);
   unmount = () => { app.unmount(); host.remove(); };
   return host;
