@@ -33,6 +33,7 @@ import {
 import { createComposerIme } from "./composer-ime";
 import { listOsDroppedEntries, type OsDroppedEntry } from "./workspace-file-drag";
 import { insertComposerLineBreak, LINE_BREAK_PAD, stripLineBreakPad } from "./composer-linebreak";
+import { stripNonCharacterKeyText } from "../../ui/non-character-input";
 
 export type { ComposerNode };
 
@@ -349,7 +350,7 @@ function contextFromChip(chip: HTMLElement): ComposerNode & { type: "chip" } {
 function walk(node: Node, nodes: ComposerNode[]) {
   if (node.nodeType === Node.TEXT_NODE) {
     const raw = (node.textContent ?? "").replace(/\u00a0/g, " ");
-    const value = stripLineBreakPad(raw);
+    const value = stripNonCharacterKeyText(stripLineBreakPad(raw));
     if (!value && raw.includes(LINE_BREAK_PAD)) return;
     nodes.push({ type: "text", value });
     return;
@@ -396,7 +397,7 @@ function isEmpty(nodes = snapshot()) {
 
 function hasFieldContent(nodes = snapshot()) {
   if (nodes.some((node) => node.type === "chip")) return true;
-  return nodes.some((node) => node.type === "text" && stripLineBreakPad(node.value.replace(/\u00a0/g, " ")).length > 0);
+  return nodes.some((node) => node.type === "text" && stripNonCharacterKeyText(stripLineBreakPad(node.value.replace(/\u00a0/g, " "))).length > 0);
 }
 
 function refreshEmpty(nodes = snapshot()) {
@@ -433,7 +434,7 @@ function insertText(value: string) {
 
 function isPlaceholderOnly(root: HTMLElement) {
   if (root.querySelector(".composer-chip, br")) return false;
-  return !stripLineBreakPad((root.textContent ?? "").replace(/\u00a0/g, " ")).length;
+  return !stripNonCharacterKeyText(stripLineBreakPad((root.textContent ?? "").replace(/\u00a0/g, " "))).length;
 }
 
 function insertChip(item: EditorSelectionContext) {

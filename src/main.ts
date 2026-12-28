@@ -2,6 +2,7 @@ import "./web/crypto-compat";
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import { installViewport } from "./ui/viewport";
+import { installNonCharacterInputGuard } from "./ui/non-character-input";
 import { isWebClient } from "./services/runtime-env";
 import { webTransport } from "./services/web-transport";
 import { fetchSession, type WebSession } from "./web/web-session";
@@ -111,6 +112,7 @@ try {
 
 installViewport();
 installWindowZoom();
+installNonCharacterInputGuard();
 
 if (import.meta.env.DEV && !isWebClient()) {
   void import("./e2e/devBridge");
