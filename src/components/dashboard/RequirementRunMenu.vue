@@ -405,19 +405,19 @@ const orderedRows = computed(() => applyStoredOrder(props.rows, runMenuOrder.val
             <button
               type="button"
               class="req-run-menu-action"
-              :aria-label="t('chat.newChat')"
-              @click="createChat(row.id)"
-            >
-              <Codicon name="add" :size="16" />
-            </button>
-            <button
-              type="button"
-              class="req-run-menu-action"
               :aria-label="t('chat.closeAll')"
               :disabled="!closableSessionIds(row.id).length"
               @click="closeSessions(row.id, closableSessionIds(row.id))"
             >
               <Codicon name="check" :size="16" />
+            </button>
+            <button
+              type="button"
+              class="req-run-menu-action"
+              :aria-label="t('chat.newChat')"
+              @click="createChat(row.id)"
+            >
+              <Codicon name="add" :size="16" />
             </button>
           </span>
         </span>

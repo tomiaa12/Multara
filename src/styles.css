@@ -16430,7 +16430,7 @@ label.settings-row:hover {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  padding: 0 var(--spacing-3);
+  padding: 0 0 0 var(--spacing-3);
 }
 .req-run-menu-toolbar {
   display: flex;
@@ -16440,6 +16440,7 @@ label.settings-row:hover {
   flex: 0 0 auto;
   height: 22px;
   margin-top: var(--spacing-2);
+  padding-right: var(--spacing-3);
 }
 .req-run-menu-toolbar .ui-button,
 .req-run-menu-toolbar .ui-button[data-size="icon"] {
@@ -16471,7 +16472,7 @@ label.settings-row:hover {
   min-width: 0;
   min-height: 0;
   margin: 0;
-  padding: 0 0 20px;
+  padding: 0 var(--spacing-3) 20px 0;
   overflow: auto;
   list-style: none;
 }
@@ -16515,6 +16516,12 @@ label.settings-row:hover {
   position: relative;
   padding-left: var(--req-run-indent);
 }
+.req-run-menu-item.expanded {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--color-bg-secondary);
+}
 .req-run-menu-item.expanded::after {
   content: "";
   position: absolute;
@@ -16539,6 +16546,17 @@ label.settings-row:hover {
 .req-run-menu-tabs > li.selected:hover > .req-run-menu-tab {
   background: var(--color-selection);
   color: var(--color-text-strong);
+}
+.req-run-menu-item.expanded:hover {
+  background:
+    linear-gradient(var(--color-surface-hover), var(--color-surface-hover)),
+    var(--color-bg-secondary);
+}
+.req-run-menu-item.expanded.selected,
+.req-run-menu-item.expanded.selected:hover {
+  background:
+    linear-gradient(var(--color-selection), var(--color-selection)),
+    var(--color-bg-secondary);
 }
 .req-run-menu-more,
 .req-run-menu-more:hover,

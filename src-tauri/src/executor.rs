@@ -2217,6 +2217,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 return;
             }
         };
+        crate::runtime_procs::remember(child.id());
         if let Some(overlay) = warm_overlay.take() {
             let fingerprint = warm_fingerprint.unwrap_or_default();
             let generation = warm_generation.unwrap_or(0);
@@ -2474,6 +2475,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
         // 正常退出也清一遍进程组：CLI 退出后它起的 MCP 服务器、后台进程不该留下来。
         if let Some(pid) = pid {
             kill_process_group(pid);
+            crate::runtime_procs::forget(pid);
         }
         let grace = Instant::now() + READER_KILL_GRACE;
         for reader in readers {
@@ -3074,6 +3076,7 @@ fn drive_warm(
     }
     kill_child(&child);
     kill_process_group(pid);
+    crate::runtime_procs::forget(pid);
     clear_forward(&stdout_forward);
     clear_forward(&stderr_forward);
     let grace = Instant::now() + READER_JOIN_TIMEOUT;
@@ -3112,6 +3115,7 @@ fn drive_codex_warm(
         let _ = overlay.clear();
         kill_child(&child);
         kill_process_group(pid);
+        crate::runtime_procs::forget(pid);
         clear_forward(&stderr_forward);
         if let Some(pump) = stderr_pump {
             finish_reader(pump, Instant::now() + READER_JOIN_TIMEOUT);
@@ -3335,6 +3339,7 @@ fn drive_cursor_warm(
         let _ = overlay.clear();
         kill_child(&child);
         kill_process_group(pid);
+        crate::runtime_procs::forget(pid);
         clear_forward(&stderr_forward);
         if let Some(pump) = stderr_pump {
             finish_reader(pump, Instant::now() + READER_JOIN_TIMEOUT);

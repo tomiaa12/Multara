@@ -59,6 +59,7 @@ pub mod runtime;
 pub mod runtime_accounts;
 pub mod runtime_brief;
 pub mod runtime_models;
+pub mod runtime_procs;
 pub mod runtime_usage;
 pub mod session;
 pub mod session_ctl;
@@ -355,6 +356,9 @@ pub fn run() {
                 });
             }
             app.manage(state);
+            if let Ok(data_dir) = app.handle().path().app_data_dir() {
+                runtime_procs::prepare(&data_dir);
+            }
             app.manage(canvas::CanvasHost::default());
             app.manage(mcp_app::McpAppHost::default());
             mcp_app::start_reaper(app.handle().clone());
@@ -770,6 +774,7 @@ fn stop_children_once(app: &tauri::AppHandle) {
     static STOPPED: std::sync::Once = std::sync::Once::new();
     STOPPED.call_once(|| {
         executor::shutdown_warm_pool();
+        runtime_procs::kill_live();
         let run_ids = app
             .try_state::<database::AppState>()
             .and_then(|state| {
