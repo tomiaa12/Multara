@@ -900,7 +900,7 @@ multara device install <id> <path-to-.app-or-.apk>
 multara device alert <id> accept|dismiss
 multara device settings <id> appearance light|dark | text-size small|default|large|extra-large | permission grant|revoke <name> <app>
 multara device record <id> start <file.mp4> | stop
-Device ids come from `multara device list`. `snapshot -i` is the accessibility tree with @eN refs. press \"@eN\" and fill \"@eN\" look that node up on a fresh tree and act on it; prefer refs over coordinates. `screen` is only for looking at the PNG. Read each PNG before the next action.
+Device ids come from `multara device list`. Boot a device only if it is not already booted. `snapshot -i` is the accessibility tree with @eN refs. press \"@eN\" and fill \"@eN\" look that node up on a fresh tree and act on it; prefer refs over coordinates. iOS coordinates are points, as reported by `snapshot` and `screen`; Android coordinates are screenshot pixels. `screen` is only for looking at the PNG. Read each PNG before the next action. Multara starts its own device hub automatically for iOS input and accessibility; if a device command fails, report the error instead of installing additional simulator tools.
 When asked to test an app, write both files with the editor, not the shell:
 - `device-results/<device-id>/report.md`: a 5-line summary naming the device; issues most severe first, each with screenshot number(s), steps, actual result, expected result, and severity blocker|major|minor|cosmetic; shorter layout notes; a one-paragraph opinion and a score out of 10.
 - `device-results/<device-id>/findings.json`: {{\"score\": 7, \"issues\": [{{\"title\": \"...\", \"severity\": \"major\", \"screen\": \"Sign-up\", \"screens\": [\"01\", \"06\"]}}]}}

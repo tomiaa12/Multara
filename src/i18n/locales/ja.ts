@@ -2259,7 +2259,7 @@ const catalog: MessageCatalog = {
   "device.noSdk": "Android SDK が見つかりません。Android Studio で入れるか、ANDROID_HOME を設定してください。",
   "device.noAdb": "この Android SDK の adb が実行できません。SDK Manager で Platform-Tools を入れ直してください。",
   "device.noPlatformTools": "Android SDK に Platform-Tools がありません。Android Studio の SDK Manager で入れてください。",
-  "device.iosTouch": "iOS の画面は表示できます。タップするにはこのコンピュータに idb が必要です。",
+  "device.iosTouch": "iOS デバイスを操作できませんでした。シミュレーターが起動していることを確認して、再試行してください。",
   "device.notRunning": "このデバイスは起動していません。",
   "device.unknown": "このデバイスはありません。",
   "device.failed": "起動に失敗しました。",

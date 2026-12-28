@@ -2273,7 +2273,7 @@ const catalog: MessageCatalog = {
   "device.sourceLocal": "本機的 iOS 模擬器、Android 模擬器和 adb 實機",
   "device.retry": "重試",
   "device.details": "詳情",
-  "device.iosTouch": "iOS 畫面可以看。要點按，需要這台電腦安裝 idb。",
+  "device.iosTouch": "iOS 裝置控制失敗，請確認模擬器已啟動後重試。",
   "device.notRunning": "這台裝置還沒啟動。",
   "device.unknown": "沒有這個裝置。",
   "device.failed": "啟動失敗。",

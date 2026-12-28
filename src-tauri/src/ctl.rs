@@ -215,6 +215,7 @@ fn handle_request(app: &AppHandle, mut request: tiny_http::Request, port: u16) {
             Ok(value) => value,
             Err(error) => error.to_json(),
         },
+        "device" => crate::device_hub::input::dispatch(&method, &args),
         "session" => match session_ctl::dispatch(app, &ctx, &method, &args) {
             Ok(value) => value,
             Err(error) => error.to_json(),

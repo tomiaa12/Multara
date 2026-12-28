@@ -10,6 +10,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+#[path = "device_hub_input.rs"]
+pub(crate) mod input;
+
 const HUB_VERSION: &str = "0.26.1";
 const HUB_PACKAGE: &str = "expo-device-hub";
 
@@ -181,6 +184,7 @@ fn forget_remote_hub(alias: &str) {
     else {
         return;
     };
+    input::unregister_remote(&running);
     let _ = running.child.kill();
 }
 
@@ -287,12 +291,14 @@ exec node "$ENTRY" --port {port} --host 127.0.0.1 --require-token --hide-sidebar
         .map_err(|error| error.to_string())?;
     let token_for_proxy = token.clone();
     std::thread::spawn(move || serve_proxy(proxy_listener, hub, token_for_proxy));
-    Ok(RunningHub {
+    let running = RunningHub {
         child,
         token,
         hub,
         proxy,
-    })
+    };
+    input::register_remote(target, &running);
+    Ok(running)
 }
 
 fn ensure_hub() -> Result<SocketAddr, String> {

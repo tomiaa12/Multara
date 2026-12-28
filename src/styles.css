@@ -8373,10 +8373,11 @@ body.is-dragging-workspace-file * {
 .device-catalog-body {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 16px;
+  box-sizing: border-box;
   width: min(100%, 560px);
   margin: 0 auto;
-  padding: 32px 20px 40px;
+  padding: 24px 20px 32px;
 }
 .device-catalog-group h3 {
   display: flex;
@@ -8387,8 +8388,17 @@ body.is-dragging-workspace-file * {
   font-size: var(--font-size-sm);
   font-weight: 500;
 }
+.device-catalog-group.device-sources h3 {
+  flex-wrap: wrap;
+  margin: 0;
+}
 .device-sources h3 .ui-button {
   margin-left: auto;
+  flex: none;
+}
+.device-source-local {
+  color: var(--color-text);
+  font-weight: 500;
 }
 .device-catalog-row {
   display: flex;
@@ -8429,6 +8439,8 @@ body.is-dragging-workspace-file * {
 .device-catalog-text small {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-sm);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .device-catalog-actions {
   display: flex;
@@ -8544,8 +8556,28 @@ body.is-dragging-workspace-file * {
   flex: none;
   padding: 0 72px 12px 16px;
 }
-.device-sources {
-  margin-bottom: 8px;
+.device-catalog-empty + .device-catalog-actions {
+  justify-content: center;
+}
+.device-catalog-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px 16px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--color-text-tertiary);
+  text-align: center;
+}
+.device-catalog-empty svg {
+  display: block;
+  flex: none;
+}
+.device-catalog .device-empty,
+.device-catalog .device-note {
+  padding: 0;
 }
 .device-host {
   display: flex;
@@ -8555,10 +8587,7 @@ body.is-dragging-workspace-file * {
 }
 .device-host-row button {
   margin-left: auto;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-secondary);
-  cursor: pointer;
+  flex: none;
 }
 .device-host .ui-input {
   min-width: 0;
@@ -8568,16 +8597,28 @@ body.is-dragging-workspace-file * {
 .device-host-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px 6px;
+  gap: 8px;
+  padding: 10px 0 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
+.device-host-row strong,
 .device-host-row small {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.device-host-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.device-host-row strong {
+  color: var(--color-text);
+  font-weight: 500;
 }
 .device-host .ui-input,
 .device-text .ui-input {
@@ -16702,6 +16743,11 @@ label.settings-row:hover {
   color: var(--color-text-tertiary);
   font-size: var(--font-size-sm);
   cursor: default;
+}
+/* 空状态文案直接写在画竖线的 li 上，左间距要相对竖线，不能跟着子项的外边距一起平移。 */
+.req-run-menu-tabs > li.req-run-menu-empty {
+  margin-left: 0;
+  padding-left: calc(var(--req-run-guide) + 10px);
 }
 .req-run .inbox-list button > .req-project-row {
   width: 100%;

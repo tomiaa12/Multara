@@ -2259,7 +2259,7 @@ Who is this for? Any constraints?
   "device.noSdk": "Android SDK was not found. Install it with Android Studio or set ANDROID_HOME.",
   "device.noAdb": "adb in this Android SDK failed to run. Reinstall Android SDK Platform-Tools.",
   "device.noPlatformTools": "Android SDK Platform-Tools are missing. Install them in Android Studio SDK Manager.",
-  "device.iosTouch": "The iOS screen is visible. Taps need idb installed on this computer.",
+  "device.iosTouch": "iOS device control failed. Make sure the simulator is booted and try again.",
   "device.notRunning": "This device is not running.",
   "device.unknown": "That device is not available.",
   "device.failed": "The emulator failed to start.",

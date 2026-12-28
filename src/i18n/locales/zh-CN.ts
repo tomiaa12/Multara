@@ -2274,7 +2274,7 @@ const catalog: MessageCatalog = {
   "device.sourceLocal": "本机的 iOS 模拟器、Android 模拟器和 adb 真机",
   "device.retry": "重试",
   "device.details": "详情",
-  "device.iosTouch": "iOS 画面可以看。要点按，需要本机安装 idb。",
+  "device.iosTouch": "iOS 设备控制失败，请确认模拟器已启动后重试。",
   "device.notRunning": "这台设备还没启动。",
   "device.unknown": "没有这个设备。",
   "device.failed": "启动失败。",

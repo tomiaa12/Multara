@@ -19,6 +19,7 @@ import {
 } from "../../services/backend";
 import { inTauri } from "../../services/runtime-env";
 import UiButton from "../ui/UiButton.vue";
+import Codicon from "../ui/Codicon.vue";
 import UiInput from "../ui/UiInput.vue";
 import UiModal from "../ui/UiModal.vue";
 import { captureHubScreenshot, fetchDeviceAxTree, readAndroidFold, setAndroidFold, type AndroidFoldPosture, type AndroidFoldState, type DeviceAxElement } from "./device-hub-api";
@@ -1014,15 +1015,18 @@ onBeforeUnmount(() => {
       <section class="device-catalog-group device-sources">
         <h3>
           {{ t("device.sources") }}
-          <UiButton type="button" size="small" variant="ghost" @click="openHostDialog">{{ t("device.addSource") }}</UiButton>
+          <span class="device-source-local">{{ t("device.thisMachine") }}</span>
+          <UiButton type="button" size="small" variant="default" @click="openHostDialog">
+            <Codicon name="add" :size="14" />
+            {{ t("device.addSource") }}
+          </UiButton>
         </h3>
-        <div class="device-host-row">
-          <strong>{{ t("device.thisMachine") }}</strong>
-        </div>
         <div v-for="host in hosts" :key="host.alias" class="device-host-row">
-          <strong>{{ host.label || host.alias }}</strong>
-          <small>{{ host.target }}</small>
-          <button type="button" @click="deleteHost(host.alias)">{{ t("device.removeHost") }}</button>
+          <span class="device-host-text">
+            <strong>{{ host.label || host.alias }}</strong>
+            <small>{{ host.target }}</small>
+          </span>
+          <UiButton type="button" size="small" variant="default" @click="deleteHost(host.alias)">{{ t("device.removeHost") }}</UiButton>
         </div>
         <UiModal v-if="hostDialog" @close="hostDialog = false">
           <form class="modal domain-modal" @submit.prevent="addHost">
@@ -1044,8 +1048,10 @@ onBeforeUnmount(() => {
           </form>
         </UiModal>
       </section>
-      <DeviceIcon v-if="!catalog.length" name="phone" :size="24" />
-      <p v-if="!catalog.length" class="device-empty">{{ t("device.empty") }}</p>
+      <div v-if="!catalog.length" class="device-catalog-empty">
+        <DeviceIcon name="phone" :size="24" />
+        <p class="device-empty">{{ t("device.empty") }}</p>
+      </div>
       <section v-for="group in catalog" :key="group.id" class="device-catalog-group">
         <h3>
           <DeviceIcon name="phone" :size="16" />
@@ -1088,8 +1094,11 @@ onBeforeUnmount(() => {
         </div>
       </section>
       <div class="device-catalog-actions">
-        <UiButton variant="ghost" size="small" @click="refresh">{{ t("device.refreshDevices") }}</UiButton>
-        <UiButton v-if="stoppable.length" variant="ghost" size="small" @click="stopAll">{{ t("device.stopAll") }}</UiButton>
+        <UiButton variant="default" size="small" @click="refresh">
+          <Codicon name="refresh" :size="14" />
+          {{ t("device.refreshDevices") }}
+        </UiButton>
+        <UiButton v-if="stoppable.length" variant="default" size="small" @click="stopAll">{{ t("device.stopAll") }}</UiButton>
       </div>
     </div>
   </div>

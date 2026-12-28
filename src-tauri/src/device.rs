@@ -595,34 +595,18 @@ fn ios_input(
     if action == "rotate" {
         return simctl(&["ui", udid, "orientation", text.unwrap_or("portrait")]).map(|_| ());
     }
-    let Some(idb) = resolve_idb() else {
-        return Err("device.iosTouch".into());
-    };
-    let xs = x.unwrap_or(0).to_string();
-    let ys = y.unwrap_or(0).to_string();
     match action {
-        "tap" => command_status(&idb, &["ui", "tap", "--udid", udid, &xs, &ys]),
-        "swipe" | "long-press" => command_status(
-            &idb,
-            &[
-                "ui",
-                "swipe",
-                "--udid",
-                udid,
-                &xs,
-                &ys,
-                &x2.unwrap_or(0).to_string(),
-                &y2.unwrap_or(0).to_string(),
-            ],
+        "text" if text.unwrap_or("").is_empty() => Ok(()),
+        "tap" | "swipe" | "long-press" | "text" | "home" => crate::device_hub::input::input(
+            current_host().as_deref(),
+            udid,
+            action,
+            x,
+            y,
+            x2,
+            y2,
+            text,
         ),
-        "text" => {
-            let value = text.unwrap_or("");
-            if value.is_empty() {
-                return Ok(());
-            }
-            command_status(&idb, &["ui", "text", "--udid", udid, value])
-        }
-        "home" => command_status(&idb, &["ui", "button", "--udid", udid, "HOME"]),
         "back" | "recents" => Ok(()),
         _ => Err("device.unknown".into()),
     }
@@ -706,10 +690,6 @@ fn command_stdout_timeout(bin: &Path, args: &[&str], timeout: Duration) -> Resul
             Err(error) => return Err(error.to_string()),
         }
     }
-}
-
-fn command_status(bin: &Path, args: &[&str]) -> Result<(), String> {
-    command_stdout(bin, args).map(|_| ())
 }
 
 fn read_stderr(stderr: Option<&mut ChildStderr>) -> String {
@@ -1227,10 +1207,6 @@ fn resolve_emulator() -> Option<PathBuf> {
     sdk_tool("emulator/emulator").or_else(|| which("emulator"))
 }
 
-fn resolve_idb() -> Option<PathBuf> {
-    which("idb")
-}
-
 fn sdk_tool(relative: &str) -> Option<PathBuf> {
     let relative = if cfg!(windows) && !relative.ends_with(".exe") {
         format!("{relative}.exe")
@@ -1267,7 +1243,11 @@ pub fn cli(args: &[String]) -> Result<String, String> {
         "list" => serde_json::to_string(&list_devices()).map_err(|error| error.to_string()),
         "boot" => {
             let id = id.ok_or_else(|| "multara device boot <id>".to_string())?;
-            set_power(id, true)?;
+            if let Err(error) = set_power(id, true) {
+                if !(id.contains("ios:") && error.contains("Unable to boot device in current state: Booted")) {
+                    return Err(error);
+                }
+            }
             Ok(r#"{"ok":true}"#.into())
         }
         "screen" => {
@@ -1348,7 +1328,7 @@ pub fn cli(args: &[String]) -> Result<String, String> {
             Ok(r#"{"ok":true}"#.into())
         }
         _ => Err(
-            "multara device list|boot <id>|screen <id> [file.png]|gesture <id> tap|press @eN|swipe|scroll|back|home|press <id> @eN|fill <id> @eN <text>|type <id> <text>|open <id> <app> [--relaunch] [url]|install <id> <path>|alert <id> accept|dismiss|settings <id> appearance|text-size|permission ...|record <id> start <file>|stop"
+            "multara device list|boot <id>|screen <id> [file.png]|snapshot <id> -i|tap <id> <x> <y>|home <id>|gesture <id> tap|press @eN|swipe|scroll|long-press|back|home|press <id> @eN|fill <id> @eN <text>|type <id> <text>|open <id> <app> [--relaunch] [url]|install <id> <path>|alert <id> accept|dismiss|settings <id> appearance|text-size|permission ...|record <id> start <file>|stop\niOS coordinates are points (see snapshot); Android coordinates are screenshot pixels."
                 .into(),
         ),
     }
@@ -1366,18 +1346,44 @@ fn agent_screen(id: &str, file: Option<&str>) -> Result<String, String> {
         }
     }
     fs::write(&path, &bytes).map_err(|error| error.to_string())?;
-    if let Ok(xml) = android_screen_xml(id) {
-        let _ = fs::write(path.with_extension("xml"), xml);
-    } else if let Ok(tree) = agent_snapshot(id) {
+    let ios = device_kind(id)?.0 == "ios";
+    let mut save_tree = ios;
+    if !ios {
+        match android_screen_xml(id) {
+            Ok(xml) => {
+                let _ = fs::write(path.with_extension("xml"), xml);
+            }
+            Err(_) => save_tree = true,
+        }
+    }
+    let report = element_report(id, shot.width, shot.height);
+    let available = report.is_ok();
+    let (lines, note) = report.unwrap_or_else(|error| {
+        (
+            Vec::new(),
+            format!(
+                "image {}x{} px; elements unavailable: {error}",
+                shot.width, shot.height
+            ),
+        )
+    });
+    let lines = assign_refs(id, lines);
+    if save_tree && available {
+        let tree = format!("snapshot -i ({note})\n{}", lines.join("\n"));
         let _ = fs::write(path.with_extension("tree"), tree);
     }
-    let (lines, note) = element_report(id, shot.width, shot.height)
-        .unwrap_or_else(|error| (Vec::new(), format!("elements unavailable: {error}")));
-    let lines = assign_refs(id, lines);
+    let hint = if !available {
+        "The screenshot is still available. Run snapshot again to retry reading elements."
+    } else if lines.is_empty() {
+        "No elements were reported. Use the screenshot and the coordinate space above."
+    } else {
+        "Use snapshot -i refs. press \"@eN\" and fill \"@eN\" hit that node on a fresh tree, not the old point."
+    };
     let mut out = format!(
-        "screenshot: {} ({})\nUse snapshot -i refs. press \"@eN\" and fill \"@eN\" hit that node on a fresh tree, not the old point.\n{}",
+        "screenshot: {} ({})\n{}\n{}",
         path.display(),
         note,
+        hint,
         lines.join("\n")
     );
     if lines.is_empty() {
@@ -1872,13 +1878,16 @@ pub(crate) fn device_kind(id: &str) -> Result<(String, String), String> {
 }
 
 fn device_point_size(id: &str) -> Result<(u32, u32), String> {
+    if id.starts_with("ssh:") {
+        let (host, inner) = unprefix(id)?;
+        return with_host(host, || device_point_size(&inner));
+    }
     let (kind, value) = device_kind(id)?;
     if kind == "ios" {
-        return Ok(ios_elements(&value)
-            .ok()
-            .and_then(|(_, size)| size)
+        return ios_elements(&value)?
+            .1
             .filter(|&(w, h)| w > 0 && h > 0)
-            .unwrap_or((390, 844)));
+            .ok_or_else(|| "Could not determine the iOS screen size in points.".to_string());
     }
     let text = adb(&[&value, "shell", "wm", "size"])?;
     parse_wm_size(&text).ok_or_else(|| "device.unknown".into())
@@ -1893,6 +1902,10 @@ fn parse_wm_size(text: &str) -> Option<(u32, u32)> {
 }
 
 fn element_report(id: &str, image_w: u32, image_h: u32) -> Result<(Vec<String>, String), String> {
+    if id.starts_with("ssh:") {
+        let (host, inner) = unprefix(id)?;
+        return with_host(host, || element_report(&inner, image_w, image_h));
+    }
     let (kind, value) = device_kind(id)?;
     if kind == "ios" {
         let (lines, points) = ios_elements(&value)?;
@@ -2028,17 +2041,7 @@ fn ios_elements(udid: &str) -> Result<(Vec<String>, Option<(u32, u32)>), String>
 }
 
 fn ios_tree(udid: &str) -> Result<String, String> {
-    if let Some(idb) = resolve_idb() {
-        if let Ok(text) = command_stdout(&idb, &["ui", "describe-all", "--udid", udid]) {
-            if text.trim_start().starts_with('{') || text.trim_start().starts_with('[') {
-                return Ok(text);
-            }
-        }
-    }
-    if let Some(axe) = which("axe") {
-        return command_stdout(&axe, &["describe-ui", "--udid", udid]);
-    }
-    Err("device.iosTouch".into())
+    crate::device_hub::input::tree(current_host().as_deref(), udid)
 }
 
 fn walk_ios_tree(node: &Value, lines: &mut Vec<String>, points: &mut Option<(u32, u32)>) {

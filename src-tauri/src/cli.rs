@@ -35,7 +35,7 @@ multara — Multara 内置 CLI
   runtime      list
   session      history|delegate|reference|cancel|discuss|next|note|resume|reply
   terminal     list|read|open|run|write|focus
-  device       list|boot|tap|text|home
+  device       list|boot|screen|snapshot|press|fill|gesture|tap|type|home
   web          snapshot|screen|click|fill|tap|swipe|type|enter|scroll|back
   ext          list|get|install|dev|scaffold|export
   workflow     list|get|draft|create|rename|delete|enable|disable|publish|duplicate|node|edge|input|runs|run
@@ -189,7 +189,11 @@ pub fn run_args(
         };
     }
     if args.first().map(String::as_str) == Some("device") {
-        return match crate::device::cli(args) {
+        let guard = crate::device_hub::input::CliGuard::new();
+        let result = crate::device::cli(args);
+        crate::device_hub::input::finish_cli();
+        drop(guard);
+        return match result {
             Ok(json) => {
                 let _ = writeln!(stdout, "{json}");
                 Ok(())
