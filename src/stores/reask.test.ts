@@ -124,6 +124,35 @@ describe("executeReask", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  test("sends the edited prompt before the diff reload finishes", async () => {
+    const order: string[] = [];
+    let releaseReload: () => void = () => undefined;
+    const reloadGate = new Promise<void>((resolve) => {
+      releaseReload = resolve;
+    });
+    const pending = executeReask({
+      rollback: false,
+      dirtyPaths: [],
+      confirmDirty: async () => true,
+      rollbackToTurn: async () => undefined,
+      truncateSession: async () => {
+        order.push("truncate");
+      },
+      send: () => {
+        order.push("send");
+      },
+      reloadDiff: async () => {
+        order.push("reload");
+        await reloadGate;
+      },
+    });
+    await vi.waitFor(() => {
+      expect(order).toEqual(["truncate", "send", "reload"]);
+    });
+    releaseReload();
+    await expect(pending).resolves.toBe("sent");
+  });
+
   test("rollback failure can still truncate when the user confirms", async () => {
     const truncateSession = vi.fn();
     const result = await executeReask({

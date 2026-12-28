@@ -49,7 +49,12 @@ export async function executeReask(input: {
     }
   }
   await input.truncateSession();
-  await input.reloadDiff();
+  // 发送不依赖快照。先发出去，避免等全部未处理文件快照时对话里空一截。
   input.send();
+  try {
+    await input.reloadDiff();
+  } catch (cause) {
+    console.error("[reask] diff reload failed", cause);
+  }
   return "sent";
 }
