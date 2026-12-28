@@ -10,7 +10,9 @@ import { splitWorkAndSummary, timelineElapsedMs } from "./timeline-display";
 import {
   assignmentVisibleText,
   isLeaderAssignment,
+  isSelfAssignment,
   parseAssignmentSubtask,
+  taskIdFromBridgeMessage,
   type AssignmentSubtaskRef,
 } from "./message-speaker";
 import type { SpeakerInfo } from "./message-speaker";
@@ -127,6 +129,8 @@ const rawContent = computed(() => {
   return fallback;
 });
 const hidesAssignment = computed(() => isLeaderAssignment(props.message));
+const selfAssignment = computed(() => isSelfAssignment(props.message));
+const bridgeTaskId = computed(() => taskIdFromBridgeMessage(props.message));
 const bodyRaw = computed(() =>
   props.message.failureReason ? liveText.value : rawContent.value,
 );
@@ -164,8 +168,17 @@ const plans = computed(() => plansInMessage(store.planStates(props.message.sessi
 const assignmentSubtask = computed(() =>
   hidesAssignment.value ? parseAssignmentSubtask(bodyRaw.value) : null,
 );
+const bridgeSubtask = computed<AssignmentSubtaskRef | null>(() => {
+  const id = bridgeTaskId.value;
+  if (!id) return null;
+  const task = store.data?.tasks.find((item) => item.id === id);
+  return { id, title: task?.title || t("chat.assignmentSubtask") };
+});
+const taskCard = computed(() => assignmentSubtask.value ?? bridgeSubtask.value);
+const showsTaskCard = computed(() => Boolean(taskCard.value));
+const showsAssignmentMention = computed(() => hidesAssignment.value && !selfAssignment.value && !bridgeTaskId.value);
 const assignedTask = computed(() => {
-  const id = assignmentSubtask.value?.id;
+  const id = taskCard.value?.id;
   if (!id) return null;
   return store.data?.tasks.find((item) => item.id === id) ?? null;
 });
@@ -195,7 +208,7 @@ const audienceLabel = computed(() =>
     ?? null,
 );
 const isInternalReply = computed(() =>
-  !hidesAssignment.value
+  !showsTaskCard.value
   && props.message.messageKind !== "card_note"
   && props.message.audienceType === "agent"
   && Boolean(props.message.audienceId)
@@ -306,7 +319,7 @@ const outboundRecipient = computed(() => {
 
   <!-- 派活：A 头像 + @B + 子任务链接，与小队内部互 @ 同一套对话样式 -->
   <article
-    v-else-if="hidesAssignment"
+    v-else-if="showsTaskCard"
     class="chat-turn assistant-turn internal assignment-turn"
   >
     <div v-if="showSpeaker" class="speaker-row">
@@ -322,18 +335,18 @@ const outboundRecipient = computed(() => {
         <span class="speaker-pill" :class="speaker?.roleKind">{{ speaker?.roleLabel }}</span>
       </div>
     </div>
-    <div class="mention-line">
+    <div v-if="showsAssignmentMention" class="mention-line">
       <span class="at-name">@{{ assignedName }}</span>
       <span v-if="assignmentText && !assignmentIsBlock" class="assignment-instruction">{{ assignmentText }}</span>
     </div>
-    <RichContent v-if="assignmentText && assignmentIsBlock" class="assignment-body" :content="assignmentText" />
+    <RichContent v-if="showsAssignmentMention && assignmentText && assignmentIsBlock" class="assignment-body" :content="assignmentText" />
     <RouterLink
-      v-if="assignmentSubtask"
+      v-if="taskCard"
       class="assignment-subtask"
-      :to="`/tasks/${assignmentSubtask.id}`"
+      :to="`/tasks/${taskCard.id}`"
     >
       <span class="assignment-subtask-kicker">{{ t("chat.assignmentSubtask") }}</span>
-      <span class="assignment-subtask-title">{{ assignmentSubtask.title }}</span>
+      <span class="assignment-subtask-title">{{ taskCard.title }}</span>
       <AgentLiveStatus
         v-if="assignedFallback.length || assignedSessionIds.length"
         class="assignment-subtask-status"
@@ -342,10 +355,10 @@ const outboundRecipient = computed(() => {
         show-name
         stage-only
         :size="16"
-        :dialog-title="assignmentSubtask.title"
+        :dialog-title="taskCard.title"
       />
     </RouterLink>
-      </article>
+  </article>
 
   <article v-else class="chat-turn assistant-turn" :class="{ internal: isInternal }">
     <div v-if="showSpeaker && isChannelOutbound" class="speaker-row">

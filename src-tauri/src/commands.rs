@@ -4944,22 +4944,81 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 }
 
 const MAX_PASTED_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
+const PASTE_DIR_NAME: &str = "multara-paste";
+
+pub(crate) fn durable_paste_dir(app_data: &Path) -> PathBuf {
+    app_data.join(PASTE_DIR_NAME)
+}
+
+fn canonical_dir(path: &Path) -> Option<PathBuf> {
+    path.canonicalize().ok().filter(|dir| dir.is_dir())
+}
+
+pub(crate) fn paste_storage_roots(app_data: Option<&Path>) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(dir) = app_data.map(durable_paste_dir).as_deref().and_then(canonical_dir) {
+        roots.push(dir);
+    }
+    if let Some(dir) = canonical_dir(&std::env::temp_dir().join(PASTE_DIR_NAME)) {
+        roots.push(dir);
+    }
+    roots
+}
+
+fn persist_sent_paste(app: &AppHandle, canonical: &Path) -> Result<PathBuf, String> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
+    persist_sent_paste_in(&app_data, canonical)
+}
+
+fn persist_sent_paste_in(app_data: &Path, canonical: &Path) -> Result<PathBuf, String> {
+    let durable = durable_paste_dir(app_data);
+    std::fs::create_dir_all(&durable).map_err(|error| error.to_string())?;
+    let durable_root = durable.canonicalize().unwrap_or(durable.clone());
+    if canonical.starts_with(&durable_root) {
+        return Ok(canonical.to_path_buf());
+    }
+    let temp_root = canonical_dir(&std::env::temp_dir().join(PASTE_DIR_NAME));
+    let from_temp = temp_root
+        .as_ref()
+        .is_some_and(|root| canonical.starts_with(root));
+    if !from_temp {
+        return Ok(canonical.to_path_buf());
+    }
+    let name = canonical
+        .file_name()
+        .ok_or_else(|| tr!("附件无效或超过 25 MB：{name}", name = canonical.display()))?;
+    let dest = durable.join(name);
+    if dest != canonical {
+        std::fs::copy(canonical, &dest).map_err(|error| tr!("无法读取附件：{error}", error = error))?;
+    }
+    Ok(dest.canonicalize().unwrap_or(dest))
+}
 
 #[tauri::command]
 pub async fn save_pasted_attachment(
     bytes_base64: String,
     mime_type: String,
     name: Option<String>,
+    app: AppHandle,
 ) -> Result<MessageAttachmentInput, String> {
     let _span = crate::diag::span("save_pasted_attachment");
+    let directory = durable_paste_dir(
+        &app.path()
+            .app_data_dir()
+            .map_err(|error| error.to_string())?,
+    );
     tauri::async_runtime::spawn_blocking(move || {
-        save_pasted_attachment_blocking(&bytes_base64, mime_type, name)
+        save_pasted_attachment_blocking(&directory, &bytes_base64, mime_type, name)
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
 fn save_pasted_attachment_blocking(
+    directory: &Path,
     bytes_base64: &str,
     mime_type: String,
     name: Option<String>,
@@ -4987,8 +5046,7 @@ fn save_pasted_attachment_blocking(
         "image/webp" => "webp",
         _ => "png",
     };
-    let directory = std::env::temp_dir().join("multara-paste");
-    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     let path = directory.join(format!("{}.{}", Uuid::new_v4(), extension));
     std::fs::write(&path, &bytes).map_err(|error| error.to_string())?;
     let _name = name;
@@ -5320,7 +5378,8 @@ fn send_message_inner_ext(
             let canonical = PathBuf::from(&attachment.path)
                 .canonicalize()
                 .map_err(|_| tr!("附件不存在：{name}", name = attachment.name))?;
-            let metadata = canonical
+            let stored = persist_sent_paste(&app, &canonical)?;
+            let metadata = stored
                 .metadata()
                 .map_err(|error| tr!("无法读取附件：{error}", error = error))?;
             if !metadata.is_file()
@@ -5332,7 +5391,7 @@ fn send_message_inner_ext(
             Ok(MessageAttachment {
                 id: Uuid::new_v4().to_string(),
                 name: attachment.name,
-                path: canonical.to_string_lossy().to_string(),
+                path: stored.to_string_lossy().to_string(),
                 mime_type: attachment.mime_type,
                 size: metadata.len(),
             })
@@ -8149,6 +8208,30 @@ mod tests {
         std::fs::write(other.join("nested.txt"), "xxxxxxxx").unwrap();
         std::os::unix::fs::symlink(&other, folder.join("linkdir")).unwrap();
         assert_eq!(super::directory_bytes(&folder), 4);
+    }
+
+    #[test]
+    fn pasted_images_are_copied_out_of_temp_on_send() {
+        let app_data = tempfile::tempdir().unwrap();
+        let temp_root = std::env::temp_dir().join("multara-paste");
+        std::fs::create_dir_all(&temp_root).unwrap();
+        let source = temp_root.join(format!("persist-{}.png", uuid::Uuid::new_v4()));
+        std::fs::write(&source, b"png").unwrap();
+        let stored = super::persist_sent_paste_in(app_data.path(), &source.canonicalize().unwrap()).unwrap();
+        assert!(stored.starts_with(app_data.path().join("multara-paste").canonicalize().unwrap()));
+        assert_eq!(std::fs::read(&stored).unwrap(), b"png");
+        let _ = std::fs::remove_file(&source);
+        assert!(stored.is_file());
+    }
+
+    #[test]
+    fn user_picked_files_keep_their_original_path() {
+        let app_data = tempfile::tempdir().unwrap();
+        let picked = app_data.path().join("notes.png");
+        std::fs::write(&picked, b"png").unwrap();
+        let canonical = picked.canonicalize().unwrap();
+        let stored = super::persist_sent_paste_in(app_data.path(), &canonical).unwrap();
+        assert_eq!(stored, canonical);
     }
 
     fn sample_message(id: &str, run_id: Option<&str>, created_at: &str) -> ChatMessage {

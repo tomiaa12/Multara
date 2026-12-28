@@ -190,6 +190,19 @@ describe("run-event surface refresh", () => {
     expect(backend.bootstrap).toHaveBeenCalledTimes(1);
   });
 
+  test("a new origin task reloads the source chat so the task card appears", async () => {
+    const store = useAppStore();
+    await store.initialize();
+    backend.listChatMessages.mockClear();
+    backend.listTaskInboxSurfaces.mockResolvedValueOnce(surfaces([{
+      ...task(),
+      originSessionId: "welcome",
+    }]));
+    await emit({ status: "queued" });
+    await flush();
+    expect(backend.listChatMessages).toHaveBeenCalledWith("welcome");
+  });
+
   test("initial queued event discovers a CLI task for an already known chat", async () => {
     const store = useAppStore();
     await store.initialize();

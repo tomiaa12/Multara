@@ -33,6 +33,7 @@ import {
 import {
   assignmentReplies,
   cardLiveAgentId,
+  coveredBridgeIds,
   foldedAssignmentReplyIds,
   openAssignmentAssigneeIds,
   sessionCardOwnerId,
@@ -208,7 +209,11 @@ const cardOwnerId = computed(() => {
   return sessionCardOwnerId(session, store.data?.squads ?? []) ?? props.agentId;
 });
 const assignmentReplyMap = computed(() => assignmentReplies(messages.value, cardOwnerId.value));
-const foldedReplyIds = computed(() => foldedAssignmentReplyIds(messages.value, cardOwnerId.value));
+const foldedReplyIds = computed(() => {
+  const ids = foldedAssignmentReplyIds(messages.value, cardOwnerId.value);
+  for (const id of coveredBridgeIds(messages.value)) ids.add(id);
+  return ids;
+});
 const cardAssigneeIds = computed(() => openAssignmentAssigneeIds(messages.value, cardOwnerId.value));
 const footerSessionIds = computed(() => [props.sessionId]);
 const footerExcludeAgentIds = computed(() => [...cardAssigneeIds.value]);
@@ -220,7 +225,8 @@ const showFooterStatus = computed(() => {
 });
 
 function repliesOf(message: ChatMessage) {
-  return assignmentReplyMap.value.get(message.id) ?? [];
+  const hidden = coveredBridgeIds(messages.value);
+  return (assignmentReplyMap.value.get(message.id) ?? []).filter((reply) => !hidden.has(reply.id));
 }
 
 function cardWorkingAgentId(message: ChatMessage) {

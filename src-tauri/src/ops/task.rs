@@ -266,10 +266,6 @@ fn record_assignment(
     child_id: &str,
     now: &str,
 ) -> Result<(), String> {
-    // 自己建给自己的任务不是派活，不在会话里插一条自己 @ 自己。
-    if assigner_id == assignee_id {
-        return Ok(());
-    }
     let spoken = tr!(
         "请处理子任务「{child_title}」（`{child_id}`），完成后向我汇报。",
         child_title = child_title,
@@ -2165,7 +2161,7 @@ mod tests {
     }
 
     #[test]
-    fn creating_a_task_for_yourself_does_not_mention_yourself() {
+    fn creating_a_task_for_yourself_still_records_the_task_card() {
         let mut db = Connection::open_in_memory().unwrap();
         origin_fixture(&mut db);
         let task = create(
@@ -2185,14 +2181,16 @@ mod tests {
         )
         .unwrap()
         .task;
-        let count: i64 = db
+        let (kind, content): (String, String) = db
             .query_row(
-                "SELECT COUNT(*) FROM messages WHERE id=?1",
+                "SELECT message_kind, content FROM messages WHERE id=?1",
                 [format!("assign:{}", task.id)],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .unwrap();
-        assert_eq!(count, 0);
+        assert_eq!(kind, "assignment");
+        assert!(content.contains(&task.id));
+        assert!(content.contains("自己改标题"));
     }
 
     #[test]

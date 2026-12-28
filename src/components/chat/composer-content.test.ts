@@ -61,6 +61,11 @@ describe("isPastedImage", () => {
       mimeType: "image/png",
       path: "/tmp/multara-paste/abc.png",
     })).toBe(true);
+    expect(isPastedImage({
+      name: "截图.png",
+      mimeType: "image/png",
+      path: "/Users/a/Library/Application Support/com.multara.desktop/multara-paste/abc.png",
+    })).toBe(true);
     expect(isPastedImage({ name: "notes.png", mimeType: "image/png", path: "/Users/a/notes.png" })).toBe(false);
   });
 });

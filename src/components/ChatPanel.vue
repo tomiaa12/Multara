@@ -38,6 +38,7 @@ import { orphanDelegations } from "./chat/delegation-message";
 import {
   assignmentReplies,
   cardLiveAgentId,
+  coveredBridgeIds,
   foldedAssignmentReplyIds,
   openAssignmentAssigneeIds,
   sessionCardOwnerId,
@@ -449,7 +450,11 @@ const previewWorkLabel = computed(() => {
 });
 const cardOwnerId = computed(() => sessionCardOwnerId(session.value, store.data?.squads ?? []));
 const assignmentReplyMap = computed(() => assignmentReplies(displayMessages.value, cardOwnerId.value));
-const foldedReplyIds = computed(() => foldedAssignmentReplyIds(displayMessages.value, cardOwnerId.value));
+const foldedReplyIds = computed(() => {
+  const ids = foldedAssignmentReplyIds(displayMessages.value, cardOwnerId.value);
+  for (const id of coveredBridgeIds(displayMessages.value)) ids.add(id);
+  return ids;
+});
 const cardAssigneeIds = computed(() => openAssignmentAssigneeIds(displayMessages.value, cardOwnerId.value));
 const footerSessionIds = computed(() => (session.value ? [session.value.id] : []));
 const footerExcludeAgentIds = computed(() => [...cardAssigneeIds.value]);
@@ -466,7 +471,8 @@ function questionAnswerFor(message: ChatMessage) {
 }
 
 function repliesOf(message: ChatMessage) {
-  return assignmentReplyMap.value.get(message.id) ?? [];
+  const hidden = coveredBridgeIds(displayMessages.value);
+  return (assignmentReplyMap.value.get(message.id) ?? []).filter((reply) => !hidden.has(reply.id));
 }
 
 function cardWorkingAgentId(message: ChatMessage) {

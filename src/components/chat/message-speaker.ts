@@ -396,6 +396,34 @@ export function isLeaderAssignment(message: ChatMessage): boolean {
     && Boolean(message.audienceId);
 }
 
+/** 负责人把任务派给自己：会话里只出任务卡片，不画 @自己。 */
+export function isSelfAssignment(message: ChatMessage): boolean {
+  return isLeaderAssignment(message) && message.agentId === message.audienceId;
+}
+
+/** 子任务收口写回原会话的消息 id 是 `bridge:{taskId}`。 */
+export function taskIdFromBridgeMessage(message: Pick<ChatMessage, "id">): string | null {
+  if (!message.id.startsWith("bridge:")) return null;
+  const id = message.id.slice("bridge:".length).trim();
+  return id || null;
+}
+
+/** 已经有派活卡片时，收口桥接不再单独铺开内容和 @。 */
+export function coveredBridgeIds(messages: readonly ChatMessage[]): Set<string> {
+  const assigned = new Set<string>();
+  for (const message of messages) {
+    if (!isLeaderAssignment(message)) continue;
+    const parsed = parseAssignmentSubtask(message.content);
+    if (parsed) assigned.add(parsed.id);
+  }
+  const hidden = new Set<string>();
+  for (const message of messages) {
+    const id = taskIdFromBridgeMessage(message);
+    if (id && assigned.has(id)) hidden.add(message.id);
+  }
+  return hidden;
+}
+
 /** 派活消息的可见文字：整段指令，去掉残留的 mention 链接标记。 */
 export function assignmentVisibleText(content: string): string {
   const text = content.trim();

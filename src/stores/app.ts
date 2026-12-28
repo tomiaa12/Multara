@@ -1096,9 +1096,14 @@ export const useAppStore = defineStore("app", () => {
         taskInboxRefreshQueued = false;
         const next = await backend.listTaskInboxSurfaces();
         if (!data.value) return;
+        const knownTaskIds = new Set(data.value.tasks.map((item) => item.id));
         data.value.tasks = mergeById(data.value.tasks, next.tasks);
         data.value.sessions = mergeById(data.value.sessions, next.sessions);
         data.value.inbox = mergeById(data.value.inbox, next.inbox);
+        for (const task of next.tasks) {
+          if (knownTaskIds.has(task.id) || !task.originSessionId) continue;
+          void reloadPersistedMessages(task.originSessionId);
+        }
       } while (taskInboxRefreshQueued);
     })().finally(() => {
       taskInboxRefresh = undefined;

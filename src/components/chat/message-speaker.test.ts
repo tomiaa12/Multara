@@ -4,10 +4,12 @@ import type { Agent, ChatMessage, ChatSession, RunEvent, Squad } from "../../dom
 import {
   assignmentReplies,
   cardLiveAgentId,
+  coveredBridgeIds,
   foldedAssignmentReplyIds,
   liveAssignmentAudience,
   openAssignmentAssigneeIds,
   parseAssignmentSubtask,
+  taskIdFromBridgeMessage,
   resolveTurnTarget,
   shouldHideAssistantSpeaker,
   speakerForMessage,
@@ -465,6 +467,29 @@ describe("resolveTurnTarget / speaker role", () => {
 });
 
 describe("assignment / speaker collapse", () => {
+  it("keeps a self-assigned task as a card and hides the later bridge text", () => {
+    const assignment = message({
+      id: "assign:task-1",
+      role: "assistant",
+      agentId: "lead",
+      messageKind: "assignment",
+      audienceType: "agent",
+      audienceId: "lead",
+      content: "请处理子任务「修复支付机构 CA」（`66309320-4eb5-4e22-903f-badc0dd84686`），完成后向我汇报。",
+    });
+    const bridge = message({
+      id: "bridge:66309320-4eb5-4e22-903f-badc0dd84686",
+      role: "assistant",
+      agentId: "lead",
+      audienceType: "agent",
+      audienceId: "lead",
+      content: "PC 和中台这两处已经改完。",
+    });
+    expect(taskIdFromBridgeMessage(bridge)).toBe("66309320-4eb5-4e22-903f-badc0dd84686");
+    expect(coveredBridgeIds([assignment, bridge]).has(bridge.id)).toBe(true);
+    expect(coveredBridgeIds([bridge]).has(bridge.id)).toBe(false);
+  });
+
   it("parses subtask title and id from assignment text", () => {
     expect(parseAssignmentSubtask(
       "请处理子任务「实现：交收审驳回后认证审自动驳回」（`39187a5c-aaaa-bbbb-cccc-ddddeeeeffff`），完成后向我汇报。",

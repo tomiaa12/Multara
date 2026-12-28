@@ -19,7 +19,6 @@ use crate::{
 
 const REMOTE_SOURCE: &str = "remote";
 const GENUI_SOURCE: &str = "genui";
-const PASTE_DIR: &str = "multara-paste";
 
 fn internal(error: impl ToString) -> RemoteError {
     RemoteError::new("internal", error.to_string())
@@ -46,14 +45,15 @@ fn source_meta(ctx: &DeviceCtx, base: Option<&Value>) -> Value {
     Value::Object(meta)
 }
 
-/// 远程只能附带先经 `save_pasted_attachment` 上传到主机临时目录的文件，不能引用主机上的任意路径。
-fn check_attachments(attachments: &[MessageAttachmentInput]) -> Result<(), RemoteError> {
-    let root = std::env::temp_dir().join(PASTE_DIR).canonicalize().ok();
+/// 远程只能附带先经 `save_pasted_attachment` 上传到主机粘贴目录的文件，不能引用主机上的任意路径。
+fn check_attachments(app: &AppHandle, attachments: &[MessageAttachmentInput]) -> Result<(), RemoteError> {
+    let app_data = app.path().app_data_dir().ok();
+    let roots = commands::paste_storage_roots(app_data.as_deref());
     let outside = attachments.iter().any(|attachment| {
         let real = PathBuf::from(&attachment.path).canonicalize().ok();
-        match (&root, real) {
-            (Some(root), Some(real)) => !real.starts_with(root),
-            _ => true,
+        match real {
+            Some(real) => !roots.iter().any(|root| real.starts_with(root)),
+            None => true,
         }
     });
     if outside {
@@ -263,7 +263,7 @@ pub fn send_message(app: &AppHandle, ctx: &DeviceCtx, args: &Value) -> Result<Va
     let content = arg(args, "content").unwrap_or_default().to_string();
     let attachments: Vec<MessageAttachmentInput> = parse(args, "attachments")?;
     let requested_mode: Option<RunMode> = parse(args, "requestedMode")?;
-    check_attachments(&attachments)?;
+    check_attachments(app, &attachments)?;
     check_referenced(ctx, &content)?;
     let state = app.state::<AppState>();
     let mode = {
