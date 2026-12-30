@@ -123,8 +123,13 @@ fn parse_ps_line(line: &str) -> Option<(u32, u32, &str)> {
     Some((pid, ppid, command))
 }
 
+/// Cursor 编辑器常驻的 worker，用编辑器自己给的凭据和数据目录。
+pub(crate) fn is_cursor_editor_worker(command: &str) -> bool {
+    command.contains("anysphere.cursor-agent-worker")
+}
+
 fn is_runtime_command(command: &str) -> bool {
-    if command.contains("anysphere.cursor-agent-worker") {
+    if is_cursor_editor_worker(command) {
         return false;
     }
     command.contains("/.local/bin/cursor-agent")

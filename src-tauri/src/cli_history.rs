@@ -96,8 +96,9 @@ fn write_http1_flag(path: &Path, enabled: bool) -> Result<(), String> {
 }
 
 pub fn read_cursor_http1_for_agent(app: &AppHandle) -> Result<bool, String> {
-    for path in cursor_cli_config_paths(app)? {
-        if let Some(enabled) = read_http1_flag(&path)? {
+    // 下次启动会把私有副本重新链接回原生配置，所以原生配置优先。
+    for path in cursor_cli_config_paths(app)?.iter().rev() {
+        if let Some(enabled) = read_http1_flag(path)? {
             return Ok(enabled);
         }
     }

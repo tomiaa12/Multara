@@ -7,15 +7,38 @@ pub fn process_running(command: &str) -> bool {
     }
     #[cfg(unix)]
     {
-        std::process::Command::new("pgrep")
+        let Ok(found) = std::process::Command::new("pgrep")
             .args(["-x", command])
             .output()
-            .is_ok_and(|output| output.status.success())
+        else {
+            return false;
+        };
+        if !found.status.success() {
+            return false;
+        }
+        let pids = String::from_utf8_lossy(&found.stdout)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(",");
+        match std::process::Command::new("ps")
+            .args(["-ww", "-o", "command=", "-p", &pids])
+            .output()
+        {
+            Ok(listed) => any_shared_login(&String::from_utf8_lossy(&listed.stdout)),
+            Err(_) => true,
+        }
     }
     #[cfg(not(unix))]
     {
         false
     }
+}
+
+#[cfg(any(unix, test))]
+fn any_shared_login(commands: &str) -> bool {
+    commands
+        .lines()
+        .any(|line| !line.trim().is_empty() && !crate::runtime_procs::is_cursor_editor_worker(line))
 }
 
 fn shell_quote(value: &str) -> String {
@@ -49,6 +72,16 @@ mod tests {
     fn command_line_quotes_path_and_args() {
         let line = command_line("/Applications/My Tools/codex", &["login"]);
         assert!(line.ends_with("'/Applications/My Tools/codex' 'login'"));
+    }
+
+    #[test]
+    fn cursor_editor_workers_are_not_running_elsewhere() {
+        let worker = "/Users/me/Library/Application Support/Cursor/User/globalStorage/anysphere.cursor-agent-worker/agent-cli/.local/bin/cursor-agent worker start";
+        assert!(!any_shared_login(&format!("{worker}\n{worker}\n")));
+        assert!(any_shared_login(&format!(
+            "{worker}\n/Users/me/.local/bin/cursor-agent\n"
+        )));
+        assert!(!any_shared_login(""));
     }
 
     #[test]

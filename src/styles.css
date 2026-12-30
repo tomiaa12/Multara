@@ -4429,6 +4429,9 @@ svg.process-spinner {
   width: fit-content;
   max-width: 180px;
 }
+.failure-actions .failure-http-select {
+  width: 108px;
+}
 .failure-http-notice,
 .failure-http-error {
   margin: 0;

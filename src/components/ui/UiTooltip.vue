@@ -27,7 +27,7 @@ const props = withDefaults(defineProps<{
 });
 
 const TOOLTIP_SHOW_DELAY_MS = 500;
-const ACTIONABLE_SELECTOR = "button, a[href], input, select, textarea, [role='button']";
+const ACTIONABLE_SELECTOR = "button, a[href], input, select, textarea, [role='button'], [role='combobox']";
 
 const { hover } = useViewport();
 const open = ref(false);

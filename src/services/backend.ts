@@ -194,13 +194,15 @@ export async function detectRuntimes(): Promise<BootstrapData["runtimes"]> {
   return invoke<BootstrapData["runtimes"]>("detect_runtimes");
 }
 
+let previewCursorHttp1 = false;
+
 export async function getCursorHttp1ForAgent(): Promise<boolean> {
-  if (!hasBackend()) return false;
+  if (!hasBackend()) return previewCursorHttp1;
   return invoke<boolean>("get_cursor_http1_for_agent");
 }
 
 export async function setCursorHttp1ForAgent(enabled: boolean): Promise<boolean> {
-  if (!hasBackend()) return enabled;
+  if (!hasBackend()) return (previewCursorHttp1 = enabled);
   return invoke<boolean>("set_cursor_http1_for_agent", { enabled });
 }
 
