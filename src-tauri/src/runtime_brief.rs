@@ -716,38 +716,53 @@ fn ui_commands(locale: &str, _workflow_node: bool, terminal: bool) -> String {
         "en" => "\
 multara surface list
 multara surface open-file --path <path>
-multara surface browser open --url <url>
-multara surface browser list
-multara surface browser back|forward|reload
-This chat's UI: `surface list` shows open tabs and browsers. `surface open-file` previews a file (the inbox opens it in the side panel; a requirement workbench opens an editor tab). `surface browser` opens and drives the inbox browser.",
+multara browser open --url <url>
+multara browser snapshot
+multara browser click --ref <e1> | --selector <css> | --text <text>
+multara browser fill --ref <e1> --value <text>
+multara browser eval --code <js>
+multara browser screenshot
+This chat's UI: `surface list` shows open tabs and browsers. `surface open-file` previews a file (the inbox opens it in the side panel; a requirement workbench opens an editor tab). `multara browser` drives Multara's built-in browser and is separate from any browser MCP. It also has goto, back, forward, reload, tabs, type, press, hover, scroll, drag, upload, fill-form, wait, automate, console, network, viewport, dom-snapshot, dialog; run `multara browser --help` for flags.",
         "zh-TW" => "\
 multara surface list
 multara surface open-file --path <路徑>
-multara surface browser open --url <url>
-multara surface browser list
-multara surface browser back|forward|reload
-這次聊天的介面：`surface list` 看已打開的標籤和瀏覽器。`surface open-file` 預覽檔案（收件箱在右側打開，需求工作台打開編輯器標籤）。`surface browser` 打開並操作收件箱裡的瀏覽器。",
+multara browser open --url <url>
+multara browser snapshot
+multara browser click --ref <e1> | --selector <css> | --text <text>
+multara browser fill --ref <e1> --value <text>
+multara browser eval --code <js>
+multara browser screenshot
+這次聊天的介面：`surface list` 看已打開的標籤和瀏覽器。`surface open-file` 預覽檔案（收件箱在右側打開，需求工作台打開編輯器標籤）。`multara browser` 操作 Multara 內建瀏覽器，和瀏覽器 MCP 是兩套工具。另有 goto, back, forward, reload, tabs, type, press, hover, scroll, drag, upload, fill-form, wait, automate, console, network, viewport, dom-snapshot, dialog，參數見 `multara browser --help`。",
         "ja" => "\
 multara surface list
 multara surface open-file --path <path>
-multara surface browser open --url <url>
-multara surface browser list
-multara surface browser back|forward|reload
-このチャットの画面：`surface list` で開いているタブとブラウザを見ます。`surface open-file` でファイルをプレビューします（受信箱は右のパネル、要件ワークベンチはエディタタブ）。`surface browser` で受信箱のブラウザを開いて操作します。",
+multara browser open --url <url>
+multara browser snapshot
+multara browser click --ref <e1> | --selector <css> | --text <text>
+multara browser fill --ref <e1> --value <text>
+multara browser eval --code <js>
+multara browser screenshot
+このチャットの画面：`surface list` で開いているタブとブラウザを見ます。`surface open-file` でファイルをプレビューします（受信箱は右のパネル、要件ワークベンチはエディタタブ）。`multara browser` は Multara 内蔵ブラウザを操作し、ブラウザ MCP とは別のツールです。ほかに goto, back, forward, reload, tabs, type, press, hover, scroll, drag, upload, fill-form, wait, automate, console, network, viewport, dom-snapshot, dialog があり、引数は `multara browser --help` を見てください。",
         "ko" => "\
 multara surface list
 multara surface open-file --path <path>
-multara surface browser open --url <url>
-multara surface browser list
-multara surface browser back|forward|reload
-이 채팅의 화면: `surface list`로 열린 탭과 브라우저를 봅니다. `surface open-file`로 파일을 미리 봅니다(받은편지함은 오른쪽 패널, 요구사항 작업대는 편집기 탭). `surface browser`로 받은편지함 브라우저를 열고 조작합니다.",
+multara browser open --url <url>
+multara browser snapshot
+multara browser click --ref <e1> | --selector <css> | --text <text>
+multara browser fill --ref <e1> --value <text>
+multara browser eval --code <js>
+multara browser screenshot
+이 채팅의 화면: `surface list`로 열린 탭과 브라우저를 봅니다. `surface open-file`로 파일을 미리 봅니다(받은편지함은 오른쪽 패널, 요구사항 작업대는 편집기 탭). `multara browser`는 Multara 내장 브라우저를 조작하며 브라우저 MCP와는 별개의 도구입니다. goto, back, forward, reload, tabs, type, press, hover, scroll, drag, upload, fill-form, wait, automate, console, network, viewport, dom-snapshot, dialog도 있으며 인자는 `multara browser --help`를 보세요.",
         _ => "\
 multara surface list
 multara surface open-file --path <路径>
-multara surface browser open --url <url>
-multara surface browser list
-multara surface browser back|forward|reload
-这次聊天的界面：`surface list` 看已打开的标签和浏览器。`surface open-file` 预览文件（收件箱在右侧打开，需求工作台打开编辑器标签）。`surface browser` 打开并操作收件箱里的浏览器。",
+multara browser open --url <url>
+multara browser snapshot
+multara browser click --ref <e1> | --selector <css> | --text <text>
+multara browser fill --ref <e1> --value <text>
+multara browser eval --code <js>
+multara browser screenshot
+这次聊天的界面：`surface list` 看已打开的标签和浏览器。`surface open-file` 预览文件（收件箱在右侧打开，需求工作台打开编辑器标签）。`multara browser` 操作 Multara 内置浏览器，和浏览器 MCP 是两套独立工具。另有 goto, back, forward, reload, tabs, type, press, hover, scroll, drag, upload, fill-form, wait, automate, console, network, viewport, dom-snapshot, dialog，参数见 `multara browser --help`。",
     };
     if !terminal {
         return surface.to_string();

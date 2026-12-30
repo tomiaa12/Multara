@@ -154,7 +154,8 @@ export const useAppStore = defineStore("app", () => {
     nonce: number;
   } | null>(null);
   /** 执行模式右侧浏览器：AI 导航到某 URL 时主动打开。 */
-  const browserReveal = ref<{ url: string; nonce: number } | null>(null);
+  const browserReveal = ref<{ url: string; nonce: number; sessionId?: string } | null>(null);
+  /** 智能体的点击、填写等浏览器操作，侧栏跟着做。 */
   /** 执行/编码模式集成终端：控制通道或预览请求主动展开。 */
   const terminalReveal = ref<{ workspaceId?: string; terminalId?: string; nonce: number } | null>(null);
   const workspaceJobs = ref<WorkspacePrepJob[]>([]);
@@ -2121,7 +2122,7 @@ export const useAppStore = defineStore("app", () => {
       item.path === input.path
       && item.startLine === input.startLine
       && item.endLine === input.endLine
-      && (input.path !== "" || item.workspaceId === input.workspaceId),
+      && item.workspaceId === input.workspaceId,
     );
     if (existing) {
       existing.text = input.text;
@@ -2191,10 +2192,10 @@ export const useAppStore = defineStore("app", () => {
     fileReveal.value = { path: trimmed, startLine, endLine, workspaceId, nonce: Date.now() };
   }
 
-  function revealBrowser(url: string) {
+  function revealBrowser(url: string, sessionId?: string) {
     const trimmed = url.trim();
     if (!trimmed) return;
-    browserReveal.value = { url: trimmed, nonce: Date.now() };
+    browserReveal.value = { url: trimmed, nonce: Date.now(), sessionId };
   }
 
   function revealTerminal(workspaceId?: string, terminalId?: string) {
@@ -2211,10 +2212,6 @@ export const useAppStore = defineStore("app", () => {
         preview.endLine,
         payload.workspaceId ?? undefined,
       );
-      return;
-    }
-    if (preview.type === "browser") {
-      revealBrowser(preview.url);
       return;
     }
     // shell 工具仍只在聊天卡片里跑；长跑服务请用 `multara terminal run` 进集成终端。

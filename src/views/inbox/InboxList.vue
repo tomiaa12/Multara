@@ -3,11 +3,14 @@ import { computed, ref, watch } from "vue";
 import { FolderKanban, GitBranch, ListTodo, MessageSquare, MessagesSquare } from "@lucide/vue";
 import AgentAvatar from "../../components/AgentAvatar.vue";
 import ChannelMark from "../../components/channels/ChannelMark.vue";
+import ContextMenu, { type ContextMenuItem } from "../../components/ui/ContextMenu.vue";
 import UiCountBadge from "../../components/ui/UiCountBadge.vue";
 import { plainInboxLine } from "../../domain/inbox";
 import type { FeishuContact, InboxItem } from "../../domain/types";
+import { t } from "../../i18n";
 import * as backend from "../../services/backend";
 import { useAppStore } from "../../stores/app";
+import { copyText } from "../../utils/clipboard";
 import { relativeTime } from "../task-board";
 import { channelMarkType, inboxAgent, inboxListTitle, inboxRowTitle, inboxSource, inboxSourceLabel, inboxSourceTone } from "./inbox-row";
 
@@ -37,6 +40,12 @@ const store = useAppStore();
 const ownContacts = ref<FeishuContact[]>([]);
 const contactsLoaded = ref(false);
 const contacts = computed(() => props.contacts ?? ownContacts.value);
+const menu = ref<{ x: number; y: number; item: InboxItem } | null>(null);
+
+const menuItems = computed<ContextMenuItem[]>(() => {
+  if (!menu.value?.item) return [];
+  return [{ id: "copy-id", label: t("chat.copySessionId") }];
+});
 
 watch(
   () => !props.promptTitle && props.contacts === undefined && props.items.some((item) => inboxSource(item) === "channel"),
@@ -64,6 +73,19 @@ function agentFor(item: InboxItem) {
     store.data?.squads ?? [],
   );
 }
+
+function openMenu(item: InboxItem, event: MouseEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+  menu.value = { x: event.clientX, y: event.clientY, item };
+}
+
+function onMenuSelect(id: string) {
+  const item = menu.value?.item;
+  menu.value = null;
+  if (!item) return;
+  if (id === "copy-id") void copyText(item.sessionId);
+}
 </script>
 
 <template>
@@ -76,6 +98,7 @@ function agentFor(item: InboxItem) {
         :data-active="activeIndex === index ? '' : undefined"
         @mousemove="emit('hover', index)"
         @click="emit('select', item)"
+        @contextmenu="openMenu(item, $event)"
       >
         <AgentAvatar :value="agentFor(item).avatar" :name="agentFor(item).name" :size="28" />
         <span>
@@ -108,4 +131,14 @@ function agentFor(item: InboxItem) {
       </button>
     </li>
   </ul>
+  <Teleport to="body">
+    <ContextMenu
+      v-if="menu"
+      :x="menu.x"
+      :y="menu.y"
+      :items="menuItems"
+      @select="onMenuSelect"
+      @close="menu = null"
+    />
+  </Teleport>
 </template>

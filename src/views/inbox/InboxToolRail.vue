@@ -47,7 +47,13 @@ import { isCanvasEnabled } from "../../components/chat/genui/block";
 import { splitWorkspacePaths } from "../../components/chat/workspace-path";
 import WorkspaceWorkbench from "../../components/WorkspaceWorkbench.vue";
 import { useAppStore } from "../../stores/app";
-import { registerSurfaceCtl, type SurfaceCtlPayload, type SurfaceCtlResult } from "../../stores/surface-ctl";
+import {
+  handleBrowserTabCtl,
+  registerSurfaceCtl,
+  type BrowserTabHost,
+  type SurfaceCtlPayload,
+  type SurfaceCtlResult,
+} from "../../stores/surface-ctl";
 import {
   activeTerminalSessionId,
   killTerminalSession,
@@ -216,7 +222,6 @@ const activeEditorKey = ref("");
 const activeSurfaceKey = ref("");
 const browserRequest = ref("");
 const browserRequestTarget = ref("");
-const browserUrls = ref<string[]>([]);
 const terminalHeight = ref(readTerminalHeight());
 const profiles = ref<TerminalProfile[]>([]);
 const defaultProfile = ref(localStorage.getItem("multara.terminal.defaultProfile") || "");
@@ -1278,9 +1283,14 @@ async function onFileReveal() {
   openWorkspaceFile(resolved.workspaceId, resolved.path, request.startLine);
 }
 
+function railOwnsSession(sessionId?: string) {
+  if (!sessionId) return true;
+  return sessionId === props.sessionId || (props.extraSessionIds ?? []).includes(sessionId);
+}
+
 function onBrowserReveal() {
   const request = store.browserReveal;
-  if (!request?.url) return;
+  if (!request?.url || !railOwnsSession(request.sessionId)) return;
   showBrowser(request.url);
 }
 
@@ -1885,8 +1895,6 @@ function setDefaultProfile(id: string) {
 }
 
 function showBrowser(url: string) {
-  const next = url.trim();
-  if (next && !browserUrls.value.includes(next)) browserUrls.value = [...browserUrls.value, next];
   const current = activeSurface.value?.kind === "browser" ? activeSurface.value : null;
   const existing = current ?? surfaces.value.find((item) => item.kind === "browser") ?? null;
   if (!existing) openSurface("browser", "fresh");
@@ -2089,7 +2097,35 @@ async function openHistoryInFiles(target: ScmOpenTarget) {
   }
 }
 
+const browserTabUrls = new Map<string, string>();
+
+const browserTabHost: BrowserTabHost = {
+  list: () => surfaces.value
+    .filter((tab) => tab.kind === "browser")
+    .map((tab) => ({
+      tabId: tab.key,
+      url: browserTabUrls.get(tab.key) ?? "",
+      active: activeSurfaceKey.value === tab.key && !filesHostActive.value,
+    })),
+  open: (url, tabId) => {
+    if (!tabId) openSurface("browser", "fresh");
+    const target = tabId || activeSurfaceKey.value;
+    browserTabUrls.set(target, url);
+    browserRequestTarget.value = target;
+    browserRequest.value = `${Date.now()}\n${url}`;
+    selectSurface(target);
+    return target;
+  },
+  select: selectSurface,
+  close: async (tabId) => {
+    browserTabUrls.delete(tabId);
+    await closeSurface(tabId);
+  },
+};
+
 async function handleSurfaceCtl(payload: SurfaceCtlPayload): Promise<SurfaceCtlResult> {
+  const browserTab = await handleBrowserTabCtl(payload, browserTabHost);
+  if (browserTab) return browserTab;
   if (payload.method === "list") {
     const workspaceIds = new Set(props.workspaces.map((item) => item.id));
     return {
@@ -2099,7 +2135,7 @@ async function handleSurfaceCtl(payload: SurfaceCtlPayload): Promise<SurfaceCtlR
           ...editorTabs.value.filter((tab) => !tab.emptyFiles).map((tab) => ({ kind: "file", title: tab.name, path: tab.path })),
           ...surfaces.value.map((tab) => ({ kind: tab.kind, title: tab.kind })),
         ],
-        browsers: browserUrls.value.map((url) => ({ url })),
+        browsers: browserTabHost.list(),
         terminals: props.workspaces.length
           ? terminalSessions.value
               .filter((item) => workspaceIds.has(item.workspaceId))
@@ -2114,27 +2150,6 @@ async function handleSurfaceCtl(payload: SurfaceCtlPayload): Promise<SurfaceCtlR
     if (props.kind === "workflow") await openWorkflowFile(path);
     else await openChatFile(path);
     return { ok: true, value: { path } };
-  }
-  if (payload.method === "browser-open") {
-    const url = payload.url?.trim();
-    if (!url) return { ok: false, reason: "invalid", message: "缺少地址" };
-    showBrowser(url);
-    return { ok: true, value: { url } };
-  }
-  if (payload.method === "browser-list") {
-    return { ok: true, value: { browsers: browserUrls.value.map((url) => ({ url })) } };
-  }
-  if (payload.method === "browser-back" || payload.method === "browser-forward" || payload.method === "browser-reload") {
-    const browserId = activeSurface.value?.kind === "browser" ? activeSurface.value.key : "";
-    if (!browserId) return { ok: false, reason: "not_open", message: "浏览器没有打开" };
-    try {
-      if (payload.method === "browser-back") await backend.inboxBrowserBack(browserId);
-      else if (payload.method === "browser-forward") await backend.inboxBrowserForward(browserId);
-      else await backend.inboxBrowserReload(browserId);
-      return { ok: true, value: { method: payload.method } };
-    } catch (error) {
-      return { ok: false, reason: "failed", message: error instanceof Error ? error.message : String(error) };
-    }
   }
   return { ok: false, reason: "unsupported" };
 }
@@ -2412,10 +2427,11 @@ onBeforeUnmount(() => {
                 v-else-if="tab.kind === 'browser'"
                 :links="links"
                 :session-id="sessionId"
-                :active="activeSurfaceKey === tab.key"
+                :active="!filesHostActive && activeSurfaceKey === tab.key"
                 :browser-id="tab.key"
                 :open-url="browserRequestTarget === tab.key ? browserRequest : ''"
                 :log-label="logLabel"
+                @navigate="browserTabUrls.set(tab.key, $event)"
               />
               <UncommittedChanges
                 v-else-if="tab.kind === 'uncommitted'"
@@ -2592,6 +2608,7 @@ onBeforeUnmount(() => {
             :browser-id="tab.key"
             :open-url="browserRequestTarget === tab.key ? browserRequest : ''"
             :log-label="logLabel"
+            @navigate="browserTabUrls.set(tab.key, $event)"
           />
           <UncommittedChanges
             v-else-if="tab.kind === 'uncommitted'"

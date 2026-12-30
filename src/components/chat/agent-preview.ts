@@ -1,30 +1,16 @@
 import type { TimelineItem } from "../../domain/types";
-import { itemKind, resolvedInput, stringField, toolPath } from "./timeline-display";
+import { resolvedInput, toolPath } from "./timeline-display";
 
-export type AgentPreviewRequest =
-  | { type: "file"; path: string; startLine?: number; endLine?: number }
-  | { type: "browser"; url: string };
+export type AgentPreviewRequest = { type: "file"; path: string; startLine?: number; endLine?: number };
 
-const BROWSER_TOOL = /navigate|open_url|browser_navigate|goto|openurl/i;
-
-/** 从一条时间线事件推断要主动打开的右侧预览（文件 / 浏览器）。
- *  Write/Edit 不自动开编辑器；仅 Open/Reveal 等明确打开工具，以及浏览器导航。
+/** 从一条时间线事件推断要主动打开的文件预览。
+ *  Write/Edit 不自动开编辑器；仅 Open/Reveal 等明确打开工具。
+ *  内置浏览器只由 `multara browser` 打开，外部浏览器工具不会带动它。
  *  Shell 工具不再拉开空终端；长跑服务用 `multara terminal run`。
  */
 export function previewFromTimelineItem(item: TimelineItem | null | undefined): AgentPreviewRequest | null {
   if (!item) return null;
-  const kind = itemKind(item);
   const input = resolvedInput(item);
-
-  const url = stringField(input, ["url"]).trim();
-  if (
-    url
-    && /^https?:\/\//i.test(url)
-    && (kind === "browser" || BROWSER_TOOL.test(item.tool ?? ""))
-  ) {
-    return { type: "browser", url };
-  }
-
   // Write/Edit 只改磁盘，不抢编辑区；仅明确的「打开/展示」类工具才主动打开文件。
   // 读/搜太吵，也不主动抢焦点。用户可点 FileDiff 卡片自行打开。
   if (item.eventType === "tool_result" && isIntentionalFileOpenTool(item.tool)) {

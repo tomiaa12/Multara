@@ -1,6 +1,7 @@
 //! Keep native CLI histories out of Multara and vice versa. Never redirect HOME:
 //! shells, git, SDKs and credential helpers must keep their normal environment.
 use std::{
+    collections::HashSet,
     env, fs, io,
     path::{Path, PathBuf},
     process::Command,
@@ -24,6 +25,100 @@ pub fn root(app: &AppHandle) -> Result<PathBuf, String> {
         .app_local_data_dir()
         .map(|path| path.join("cli-history"))
         .map_err(|e| e.to_string())
+}
+
+fn native_cursor_cli_config() -> Option<PathBuf> {
+    env_path("CURSOR_CONFIG_DIR")
+        .or_else(|| env_path("XDG_CONFIG_HOME").map(|base| base.join("cursor")))
+        .or_else(|| {
+            env_path("HOME")
+                .or_else(|| env_path("USERPROFILE"))
+                .map(|home| home.join(".cursor"))
+        })
+        .map(|dir| dir.join("cli-config.json"))
+}
+
+fn cursor_cli_config_paths(app: &AppHandle) -> Result<Vec<PathBuf>, String> {
+    let mut paths = vec![root(app)?.join(".cursor").join("cli-config.json")];
+    if let Some(native) = native_cursor_cli_config() {
+        paths.push(native);
+    }
+    Ok(paths)
+}
+
+fn resolved_config_path(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn read_http1_flag(path: &Path) -> Result<Option<bool>, String> {
+    if !path.try_exists().map_err(|error| error.to_string())? {
+        return Ok(None);
+    }
+    let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(Some(
+        value
+            .get("network")
+            .and_then(|network| network.get("useHttp1ForAgent"))
+            .and_then(|flag| flag.as_bool())
+            .unwrap_or(false),
+    ))
+}
+
+fn write_http1_flag(path: &Path, enabled: bool) -> Result<(), String> {
+    let dest = resolved_config_path(path);
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let mut value = if dest.try_exists().map_err(|error| error.to_string())? {
+        let text = fs::read_to_string(&dest).map_err(|error| error.to_string())?;
+        serde_json::from_str(&text).unwrap_or_else(|_| serde_json::json!({ "version": 1 }))
+    } else {
+        serde_json::json!({ "version": 1 })
+    };
+    if !value.is_object() {
+        value = serde_json::json!({ "version": 1 });
+    }
+    let object = value.as_object_mut().expect("object");
+    let network = object
+        .entry("network")
+        .or_insert_with(|| serde_json::json!({}));
+    if !network.is_object() {
+        *network = serde_json::json!({});
+    }
+    network
+        .as_object_mut()
+        .expect("network object")
+        .insert("useHttp1ForAgent".into(), serde_json::Value::Bool(enabled));
+    let body = serde_json::to_string_pretty(&value).map_err(|error| error.to_string())?;
+    fs::write(&dest, format!("{body}\n")).map_err(|error| error.to_string())
+}
+
+pub fn read_cursor_http1_for_agent(app: &AppHandle) -> Result<bool, String> {
+    for path in cursor_cli_config_paths(app)? {
+        if let Some(enabled) = read_http1_flag(&path)? {
+            return Ok(enabled);
+        }
+    }
+    Ok(false)
+}
+
+pub fn write_cursor_http1_for_agent(app: &AppHandle, enabled: bool) -> Result<bool, String> {
+    let paths = cursor_cli_config_paths(app)?;
+    let mut written = HashSet::new();
+    for (index, path) in paths.iter().enumerate() {
+        let exists = path.try_exists().map_err(|error| error.to_string())?;
+        if index > 0 && !exists {
+            continue;
+        }
+        let dest = resolved_config_path(path);
+        if !written.insert(dest) {
+            continue;
+        }
+        write_http1_flag(path, enabled)?;
+    }
+    Ok(enabled)
 }
 
 // Only link known login/settings files. Never import projects, databases, logs
@@ -175,5 +270,23 @@ mod tests {
             assert!(!root.join(folder).join(files[0]).exists());
             assert_ne!(storage_key(name), name);
         }
+    }
+
+    #[test]
+    fn cursor_http1_flag_round_trips_without_dropping_other_fields() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("cli-config.json");
+        fs::write(
+            &path,
+            "{\n  \"version\": 1,\n  \"network\": { \"useHttp1ForAgent\": false },\n  \"approvalMode\": \"allowlist\"\n}\n",
+        )
+        .unwrap();
+        write_http1_flag(&path, true).unwrap();
+        assert_eq!(read_http1_flag(&path).unwrap(), Some(true));
+        let value: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(value["approvalMode"], "allowlist");
+        write_http1_flag(&path, false).unwrap();
+        assert_eq!(read_http1_flag(&path).unwrap(), Some(false));
     }
 }

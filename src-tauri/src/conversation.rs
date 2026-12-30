@@ -6,8 +6,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::database::AppState;
 
-pub const CONTINUE_ASSIGNMENT: &str =
-    "上一次运行中断了。从停下的地方继续完成原来的任务，不要重头再做一遍。";
+pub const CONTINUE_ASSIGNMENT: &str = "继续";
 
 const HISTORY_CHAR_LIMIT: usize = 60_000;
 const ENTRY_CHAR_LIMIT: usize = 8_000;

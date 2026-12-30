@@ -30,6 +30,7 @@ import {
   pastedTextChipTitle,
   pastedWebLink,
 } from "./composer-paste-chip";
+import { ComposerHistory, editText, readOffsets, selectOffsets } from "./composer-edit";
 import { createComposerIme } from "./composer-ime";
 import { listOsDroppedEntries, type OsDroppedEntry } from "./workspace-file-drag";
 import { insertComposerLineBreak, LINE_BREAK_PAD, stripLineBreakPad } from "./composer-linebreak";
@@ -408,8 +409,39 @@ function nodesText(nodes: ComposerNode[]) {
   return nodes.map((node) => (node.type === "text" ? node.value : " ")).join("");
 }
 
-function emitChange() {
+const history = new ComposerHistory();
+
+function entry(nodes: ComposerNode[]) {
+  const selection = editor.value && readOffsets(editor.value);
+  const end = selection ? selection.end : editText(nodes).length;
+  return { nodes, start: selection?.start ?? end, end };
+}
+
+function rememberSelection() {
+  const offsets = editor.value && readOffsets(editor.value);
+  if (offsets && !ime.isComposing()) history.remember(offsets);
+}
+
+function replay(direction: -1 | 1) {
+  const state = history.move(direction);
+  if (!state || !editor.value) return;
+  restore(state.nodes);
+  selectOffsets(editor.value, state.start, state.end);
+  emitChange("", true);
+}
+
+function applyEdit(nodes: ComposerNode[], caret: number) {
+  if (!editor.value || locked.value) return;
+  rememberSelection();
+  restore(nodes);
+  editor.value.focus();
+  selectOffsets(editor.value, caret);
+  emitChange();
+}
+
+function emitChange(group = "", replaying = false) {
   const nodes = snapshot();
+  if (!replaying && !ime.isComposing() && !closing && !locked.value) history.record(entry(nodes), group);
   lastEmitted = nodes;
   refreshEmpty(nodes);
   emit("change", nodes);
@@ -442,6 +474,7 @@ function insertChip(item: EditorSelectionContext) {
   if (!root) return;
   if (root.querySelector(`[data-context-id="${item.id}"]`)) return;
 
+  rememberSelection();
   const chip = createChip(item);
   const space = document.createTextNode("\u00a0");
   const selection = window.getSelection();
@@ -449,7 +482,7 @@ function insertChip(item: EditorSelectionContext) {
   if (isPlaceholderOnly(root)) {
     root.replaceChildren(chip, space);
   } else if (range && root.contains(range.commonAncestorContainer)) {
-    range.collapse(true);
+    range.deleteContents();
     range.insertNode(space);
     range.insertNode(chip);
   } else {
@@ -487,7 +520,14 @@ function restore(nodes: ComposerNode[]) {
       root.appendChild(createChip(node));
     }
   }
+  if (root.lastChild?.nodeName === "BR") root.append(LINE_BREAK_PAD);
   refreshEmpty();
+}
+
+function resetDraft(nodes: ComposerNode[]) {
+  restore(nodes);
+  lastEmitted = snapshot();
+  history.reset(entry(lastEmitted));
 }
 
 function clear() {
@@ -495,6 +535,7 @@ function clear() {
   if (!root) return;
   for (const chip of root.querySelectorAll<HTMLElement>(".composer-chip")) unmountChip(chip);
   root.replaceChildren();
+  history.reset(entry([]));
   emitChange();
 }
 
@@ -537,7 +578,9 @@ function onFieldMouseUp(event: MouseEvent) {
   if (!root) return;
   // WebKit 在 mouseup 之后才把光标落到行尾，下一帧再拉回芯片后面。
   requestAnimationFrame(() => {
-    if (editor.value !== root) return;
+    const selection = window.getSelection();
+    if (editor.value !== root || document.activeElement !== root || !selection?.isCollapsed) return;
+    if (selection.anchorNode !== root || selection.anchorOffset !== root.childNodes.length) return;
     placeCaretAfterTrailingChip(root);
   });
 }
@@ -545,7 +588,9 @@ function onFieldMouseUp(event: MouseEvent) {
 function focus() {
   const root = editor.value;
   if (!root) return;
+  const hadSelection = root.contains(window.getSelection()?.anchorNode ?? null);
   root.focus();
+  if (hadSelection) return;
   if (placeCaretAfterTrailingChip(root)) return;
   const selection = window.getSelection();
   if (!selection) return;
@@ -724,6 +769,15 @@ function onKeydown(event: KeyboardEvent) {
     event.preventDefault();
     return;
   }
+  if (event.isComposing || ime.isComposing() || event.keyCode === 229) return;
+  const key = event.key.toLowerCase();
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && (key === "z" || key === "y")) {
+    event.preventDefault();
+    event.stopPropagation();
+    replay(key === "y" || event.shiftKey ? 1 : -1);
+    return;
+  }
+  if (["Enter", "Backspace", "Delete"].includes(event.key)) rememberSelection();
   if ((event.key === "Backspace" || event.key === "Delete") && !event.isComposing) {
     if (deleteChipForKey(event.key)) {
       event.preventDefault();
@@ -768,7 +822,10 @@ function selectedNodes() {
 }
 
 function plainClipboardText(nodes: ComposerNode[]) {
-  return nodes.map((node) => (node.type === "chip" ? chipLabel(node) : node.value)).join("");
+  return nodes.map(node => {
+    if (node.type === "text") return node.value;
+    return isPasteTextChip(node) ? node.text : chipLabel(node);
+  }).join("");
 }
 
 function onCopy(event: ClipboardEvent, cut = false) {
@@ -779,6 +836,7 @@ function onCopy(event: ClipboardEvent, cut = false) {
   event.clipboardData?.setData("text/plain", plain);
   event.clipboardData?.setData("text/html", composerClipboardHtml(selected.nodes, plain));
   if (!cut || locked.value) return;
+  rememberSelection();
   for (const chip of [...(editor.value?.querySelectorAll<HTMLElement>(".composer-chip") ?? [])]) {
     if (selected.range.intersectsNode(chip)) unmountChip(chip);
   }
@@ -794,15 +852,25 @@ function insertNodesAtCaret(nodes: ComposerNode[]) {
   const range = selection?.rangeCount && insideField(root, selection.getRangeAt(0).commonAncestorContainer)
     ? selection.getRangeAt(0)
     : null;
-  range?.deleteContents();
+  if (range && !range.collapsed) {
+    for (const chip of root.querySelectorAll<HTMLElement>(".composer-chip")) {
+      if (range.intersectsNode(chip)) unmountChip(chip);
+    }
+    range.deleteContents();
+  }
   const fragment = document.createDocumentFragment();
   let last: Node | null = null;
-  for (const node of nodes) {
+  for (const [index, node] of nodes.entries()) {
     if (node.type === "chip") {
       const chip = createChip("referenceKind" in node ? node : { ...node, id: crypto.randomUUID() });
       const space = document.createTextNode("\u00a0");
-      fragment.append(chip, space);
-      last = space;
+      const next = nodes[index + 1];
+      fragment.append(chip);
+      last = chip;
+      if (!next || next.type !== "text" || !/^\s/.test(next.value)) {
+        fragment.append(space);
+        last = space;
+      }
       continue;
     }
     const parts = node.value.split("\n");
@@ -831,8 +899,9 @@ function onPaste(event: ClipboardEvent) {
     event.preventDefault();
     return;
   }
+  rememberSelection();
   const entries = listOsDroppedEntries(event.clipboardData);
-  const hasFiles = entries.some((entry) => entry.path || entry.isDirectory || entry.file?.type.startsWith("image/"));
+  const hasFiles = entries.some((entry) => entry.path || entry.isDirectory || entry.file);
   if (hasFiles) {
     event.preventDefault();
     emit("paste-os-files", entries);
@@ -873,11 +942,18 @@ function onPaste(event: ClipboardEvent) {
   }
   if (text) {
     event.preventDefault();
-    document.execCommand("insertText", false, text);
-    emitChange();
+    insertNodesAtCaret([{ type: "text", value: text }]);
     return;
   }
-  if (event.clipboardData?.types.includes("text/html")) return;
+  if (event.clipboardData?.types.includes("text/html")) {
+    event.preventDefault();
+    const template = document.createElement("template");
+    template.innerHTML = event.clipboardData.getData("text/html");
+    template.content.querySelectorAll("script,style").forEach(node => node.remove());
+    const value = template.content.textContent;
+    if (value) insertNodesAtCaret([{ type: "text", value }]);
+    return;
+  }
   // 资源列表的复制写在系统剪贴板，WebView 的 paste 事件里经常没有 File。
   event.preventDefault();
   emit("paste-os-files", []);
@@ -909,10 +985,16 @@ function beginExternalDrop() {
 }
 
 function onBeforeInput(event: InputEvent) {
-  if (props.readonly) {
+  if (locked.value) {
     event.preventDefault();
     return;
   }
+  if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {
+    event.preventDefault();
+    replay(event.inputType === "historyUndo" ? -1 : 1);
+    return;
+  }
+  rememberSelection();
   if (externalDropHtml === null) return;
   event.preventDefault();
 }
@@ -924,7 +1006,7 @@ function keepUncommitted() {
   return true;
 }
 
-function onInput() {
+function onInput(event: Event) {
   if (closing || props.readonly) return;
   if (externalDropHtml !== null) {
     restoreExternalDrop();
@@ -934,7 +1016,8 @@ function onInput() {
   if (keepUncommitted()) return;
   // 撤回会把卸掉图标的芯片原样放回来，这里补上类型图标和移除按钮。
   if (editor.value) hydrateChips(editor.value);
-  emitChange();
+  const type = (event as InputEvent).inputType;
+  emitChange(type === "insertText" || type === "deleteContentBackward" || type === "deleteContentForward" ? type : "");
 }
 
 function onCompositionEnd() {
@@ -947,6 +1030,7 @@ onMounted(async () => {
   if (props.initialNodes?.length) restore(props.initialNodes);
   else refreshEmpty();
   syncChipContexts();
+  history.reset(entry(snapshot()));
   await nextTick();
   emitChange();
 });
@@ -980,7 +1064,8 @@ defineExpose({
   insertChip,
   insertText,
   insertMissing,
-  restore,
+  restore: resetDraft,
+  applyEdit,
   snapshot,
   serialize,
   isEmpty,

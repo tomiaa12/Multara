@@ -5,6 +5,7 @@ import {
   allowTerminalFocus,
   consumeTerminalFocus,
   keepFocusOnTerminalReveal,
+  releaseTerminalFocus,
   resolveTerminalRevealTab,
   terminalRevealKeepsFocus,
 } from "./terminal-reveal";
@@ -63,6 +64,12 @@ describe("terminal reveal focus", () => {
     allowTerminalFocus();
     expect(terminalRevealKeepsFocus()).toBe(false);
     expect(consumeTerminalFocus()).toBe(true);
+    expect(consumeTerminalFocus()).toBe(false);
+  });
+
+  test("returning to the composer drops an unused terminal focus request", () => {
+    allowTerminalFocus();
+    releaseTerminalFocus();
     expect(consumeTerminalFocus()).toBe(false);
   });
 });

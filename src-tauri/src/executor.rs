@@ -2385,6 +2385,8 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             run.runtime_id.clone(),
         )));
         let transport_cut = (launch_provider == "cursor").then(|| Arc::new(AtomicBool::new(false)));
+        let cursor_final_answer =
+            (launch_provider == "cursor").then(|| Arc::new(AtomicBool::new(false)));
         let stdout_reader = stdout.map(|stream| {
             read_stream(
                 app.clone(),
@@ -2402,6 +2404,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 stdin_slot.clone(),
                 None,
                 transport_cut.clone(),
+                cursor_final_answer.clone(),
             )
         });
         let stderr_reader = stderr.map(|stream| {
@@ -2520,7 +2523,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 Some(tr!("当前智能体不支持规划模式")),
             );
         } else if status.success() {
-            if cursor_transport_failed(transport_cut.as_deref(), &text) {
+            if cursor_transport_failed(transport_cut.as_deref(), cursor_final_answer.as_deref()) {
                 finish(
                     &app,
                     &run,
@@ -2681,6 +2684,25 @@ pub fn shutdown_warm_pool() {
         }
     }
     pool.cv.notify_all();
+}
+
+pub fn drop_idle_warm_provider(provider: &str) {
+    let prefix = format!("{provider}\u{1f}");
+    let mut slots = warm_slots();
+    let keys: Vec<String> = slots
+        .iter()
+        .filter_map(|(key, slot)| match slot {
+            WarmSlot::Idle { .. } if key.starts_with(&prefix) => Some(key.clone()),
+            _ => None,
+        })
+        .collect();
+    for key in keys {
+        if let Some(WarmSlot::Idle { tx, .. }) = slots.remove(&key) {
+            let _ = tx.send(WarmParkMsg::Shutdown);
+        }
+    }
+    drop(slots);
+    warm_pool_state().cv.notify_all();
 }
 
 fn release_warm_slot(key: &str, generation: u64) {
@@ -3239,6 +3261,7 @@ fn run_codex_turn(
         Arc::new(Mutex::new(None)),
         None,
         None,
+        None,
     );
     let stderr_reader = read_error_stream(
         app.clone(),
@@ -3440,6 +3463,7 @@ fn run_cursor_turn(
         run.runtime_id.clone(),
     )));
     let transport_cut = Arc::new(AtomicBool::new(false));
+    let cursor_final_answer = Arc::new(AtomicBool::new(false));
     let (event_tx, event_rx) = mpsc::channel();
     let stdout_reader = read_stream(
         app.clone(),
@@ -3461,6 +3485,7 @@ fn run_cursor_turn(
         Arc::new(Mutex::new(None)),
         None,
         Some(transport_cut.clone()),
+        Some(cursor_final_answer.clone()),
     );
     let stderr_reader = read_error_stream(
         app.clone(),
@@ -3549,9 +3574,10 @@ fn run_cursor_turn(
                 && !warm_pool_state().shutdown.load(Ordering::SeqCst) =>
         {
             // Cursor 把 HTTP/2 断开写成助手正文，session/prompt 仍回 end_turn。
+            // 开头的过程说明不算最终回答：工具跑完后没有总结，这一轮按中断失败。
             // 进程里的连接已经死了，不能再停在池里给下一句用。
             if transport_cut.load(Ordering::SeqCst) {
-                if text.trim().is_empty() {
+                if cursor_transport_failed(Some(&transport_cut), Some(&cursor_final_answer)) {
                     finish(
                         app,
                         run,
@@ -3668,6 +3694,7 @@ fn run_warm_turn(
         usage,
         stdin_slot.clone(),
         Some(done_tx),
+        None,
         None,
     );
     let stderr_reader = read_error_stream(
@@ -3939,6 +3966,7 @@ fn read_stream<R: Read + Send + 'static>(
     stdin_slot: StdinSlot,
     warm_done: Option<mpsc::Sender<bool>>,
     transport_cut: Option<Arc<AtomicBool>>,
+    cursor_final_answer: Option<Arc<AtomicBool>>,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut previous: Option<TimelineItem> = None;
@@ -3986,6 +4014,9 @@ fn read_stream<R: Read + Send + 'static>(
         let mut tool_flushed: HashMap<String, Instant> = HashMap::new();
         // 工具把上一句过程说明打断之后，下一句正文是新的回复，要换掉前面的过程文字。
         let mut text_after_tools = false;
+        let mut saw_tools = false;
+        let mut answered = false;
+        let mut answered_after_tools = false;
         let mut awaiting_sent = false;
         'lines: for line in crate::process::BoundedLines(BufReader::new(stream)) {
             // 每行都查一次数据库会和写事件抢全局锁；停止信号半秒内到达即可。
@@ -4085,6 +4116,26 @@ fn read_stream<R: Read + Send + 'static>(
                         }
                         CursorTransportText::Keep => {}
                     }
+                }
+                if matches!(event.event_type, "tool_use" | "tool_result") {
+                    saw_tools = true;
+                    answered_after_tools = false;
+                } else if event.event_type == "text"
+                    && event
+                        .content
+                        .as_deref()
+                        .is_some_and(|text| !text.trim().is_empty())
+                {
+                    answered = true;
+                    if saw_tools {
+                        answered_after_tools = true;
+                    }
+                }
+                if let Some(flag) = &cursor_final_answer {
+                    flag.store(
+                        cursor_has_final_answer(saw_tools, answered_after_tools, answered),
+                        Ordering::SeqCst,
+                    );
                 }
                 mark_text_after_tools(&mut event, &mut text_after_tools);
                 if run_mode == RunMode::Auto
@@ -6732,8 +6783,17 @@ fn scrub_cursor_transport_text(text: &str) -> CursorTransportText {
     }
 }
 
-fn cursor_transport_failed(flag: Option<&AtomicBool>, text: &str) -> bool {
-    flag.is_some_and(|cut| cut.load(Ordering::SeqCst)) && text.trim().is_empty()
+fn cursor_has_final_answer(saw_tools: bool, answered_after_tools: bool, answered: bool) -> bool {
+    if saw_tools {
+        answered_after_tools
+    } else {
+        answered
+    }
+}
+
+fn cursor_transport_failed(cut: Option<&AtomicBool>, final_answer: Option<&AtomicBool>) -> bool {
+    cut.is_some_and(|flag| flag.load(Ordering::SeqCst))
+        && !final_answer.is_some_and(|flag| flag.load(Ordering::SeqCst))
 }
 
 fn is_codex_cli_noise(line: &str) -> bool {
@@ -7626,13 +7686,20 @@ mod tests {
             ),
             CursorTransportText::Keep
         ));
+        assert!(super::cursor_has_final_answer(false, false, true));
+        assert!(!super::cursor_has_final_answer(true, false, true));
+        assert!(super::cursor_has_final_answer(true, true, true));
         assert!(super::cursor_transport_failed(
             Some(&std::sync::atomic::AtomicBool::new(true)),
-            ""
+            Some(&std::sync::atomic::AtomicBool::new(false)),
         ));
         assert!(!super::cursor_transport_failed(
             Some(&std::sync::atomic::AtomicBool::new(true)),
-            "设置页会走一遍。"
+            Some(&std::sync::atomic::AtomicBool::new(true)),
+        ));
+        assert!(!super::cursor_transport_failed(
+            Some(&std::sync::atomic::AtomicBool::new(false)),
+            Some(&std::sync::atomic::AtomicBool::new(false)),
         ));
     }
 

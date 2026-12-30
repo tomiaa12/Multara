@@ -15,6 +15,9 @@ export function navigateCascade(
   resultCount: number,
 ): { state: CascadeNavigationState; intent: CascadeNavigationIntent; handled: boolean } {
   if (key === "Escape") return { state, intent: "close", handled: true };
+  if ((key === "ArrowLeft" && state.pane === "categories") || (key === "ArrowRight" && state.pane === "results")) {
+    return { state, intent: "close", handled: false };
+  }
   if (key === "ArrowLeft") {
     return {
       state: { ...state, pane: "categories" },

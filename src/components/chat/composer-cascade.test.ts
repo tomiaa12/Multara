@@ -70,3 +70,13 @@ describe("composer cascade", () => {
     expect(cascadeShowsAll("task", "tasks")).toBe(false);
   });
 });
+
+it("returns horizontal movement to the editor at either edge", () => {
+  for (const result of [
+    navigateCascade(initial, "ArrowLeft", 4, 8),
+    navigateCascade({ ...initial, pane: "results" }, "ArrowRight", 4, 8),
+  ]) {
+    expect(result.handled).toBe(false);
+    expect(result.intent).toBe("close");
+  }
+});

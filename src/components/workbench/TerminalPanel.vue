@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { vMotion } from "../../ui/motion";
 import { canReadClipboard, copyText } from "../../utils/clipboard";
 import { readStorage, writeStorage } from "../../utils/safe-storage";
@@ -29,7 +29,7 @@ import {
   TERMINAL_SNAPSHOT_LINE_CAP,
 } from "./terminal-selection";
 import { subscribeTerminalOutput, unsubscribeTerminalOutput } from "../../stores/running-terminals";
-import { allowTerminalFocus, consumeTerminalFocus } from "../../stores/terminal-reveal";
+import { allowTerminalFocus, consumeTerminalFocus, releaseTerminalFocus } from "../../stores/terminal-reveal";
 import { useRemoteStore } from "../../stores/remote";
 import type { Workspace } from "../../domain/types";
 import { terminalHeaderInfo } from "./workspace-mode";
@@ -151,6 +151,7 @@ type Host = {
 };
 
 const hosts = new Map<string, Host>();
+const panelActive = ref(true);
 let suggestNonce = 0;
 let suggestNavigated = false;
 let lastTerminalInput: "history" | "typing" = "typing";
@@ -411,6 +412,10 @@ function requestSplit() {
 function requestSelect(id: string) {
   allowTerminalFocus();
   emit("select", id);
+  void nextTick(() => {
+    const term = hosts.get(id)?.term ?? hosts.get(props.activeId)?.term;
+    if (term) focusTerm(term);
+  });
 }
 
 function onNewButton(event: MouseEvent) {
@@ -807,8 +812,18 @@ function moveSuggestion(delta: number) {
 }
 
 function focusTerm(term: Terminal, force = false) {
+  if (props.open === false || !panelActive.value) return;
   if (!force && !consumeTerminalFocus()) return;
   term.focus();
+}
+
+function onDocumentFocusIn(event: FocusEvent) {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (target.closest(".bottom-panel, .xterm")) return;
+  if (target.closest("input, textarea, select, [contenteditable='true'], .monaco-editor, .composer-field")) {
+    releaseTerminalFocus();
+  }
 }
 
 function restoreTerminalFocus(id: string) {
@@ -1437,12 +1452,17 @@ watch(() => props.sessions.map((item) => item.id).join("\n"), () => {
   void syncSessions();
 });
 
-watch(() => [props.activeId, props.height, visibleSessions.value.map((item) => item.id).join()], async () => {
+watch(() => `${props.activeId}\n${visibleSessions.value.map((item) => item.id).join()}`, async () => {
   await nextTick();
   scheduleFit(true);
   addChat.value = null;
   updateSticky(props.activeId);
   if (props.activeId) schedulePublish(props.activeId);
+});
+
+watch(() => props.height, async () => {
+  await nextTick();
+  scheduleFit(false);
 });
 
 watch(() => props.open, (value) => {
@@ -1465,16 +1485,23 @@ const bodyObserver = new ResizeObserver(() => {
 });
 
 onMounted(() => {
+  panelActive.value = true;
   if (body.value) bodyObserver.observe(body.value);
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   window.addEventListener("resize", onWindowResize);
   window.addEventListener("pointerup", onWindowPointerUp);
+  document.addEventListener("focusin", onDocumentFocusIn);
   tabsEl.value?.addEventListener("wheel", onTabsWheel, { passive: false });
   void syncSessions();
 });
 
 onActivated(() => {
+  panelActive.value = true;
   void nextTick(() => fitVisible(false));
+});
+
+onDeactivated(() => {
+  panelActive.value = false;
 });
 
 onBeforeUnmount(() => {
@@ -1482,6 +1509,7 @@ onBeforeUnmount(() => {
   bodyObserver?.disconnect();
   window.removeEventListener("resize", onWindowResize);
   window.removeEventListener("pointerup", onWindowPointerUp);
+  document.removeEventListener("focusin", onDocumentFocusIn);
   for (const timer of publishTimers.values()) window.clearTimeout(timer);
   publishTimers.clear();
   tabsEl.value?.removeEventListener("wheel", onTabsWheel);

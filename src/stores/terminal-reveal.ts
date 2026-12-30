@@ -20,6 +20,11 @@ export function allowTerminalFocus() {
   focusRequested = true;
 }
 
+/** 用户回到输入框或其它编辑区后，收起尚未用掉的终端聚焦许可。 */
+export function releaseTerminalFocus() {
+  focusRequested = false;
+}
+
 export function terminalRevealKeepsFocus() {
   return revealKeepsFocus;
 }

@@ -12,6 +12,7 @@ import { fillComposerFromUi } from "../../components/chat/ui-outbound";
 import Codicon from "../../components/ui/Codicon.vue";
 import UiButton from "../../components/ui/UiButton.vue";
 import { attachBrowserImage } from "./browser-chat-attach";
+import { browserViews } from "./browser-view-manager";
 import { hostOverlayBlocksBrowser } from "./inbox-browser-overlay";
 import { normalizeBrowserUrl } from "./inbox-browser-links";
 import {
@@ -67,7 +68,9 @@ let syncTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSyncedUrl = "";
 let frozen = false;
 let overlayHeld = false;
-let syncChain = Promise.resolve();
+const viewOwner = Symbol("browser");
+let disposed = false;
+let forceNavigation = false;
 let pickPollTimer: ReturnType<typeof setInterval> | undefined;
 let chatMenuPollTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -222,18 +225,37 @@ function onHostOverlayMaybeChanged() {
   scheduleSync(false);
 }
 
+function isLive() {
+  return !disposed && pageLive.value && props.active && !!current.value && document.visibilityState !== "hidden";
+}
+
 function scheduleSync(forceUrl: boolean) {
-  if (!useNative) return;
-  if (syncTimer) clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => {
+  if (!useNative || disposed) return;
+  forceNavigation ||= forceUrl;
+  if (!isLive()) {
+    clearTimeout(syncTimer);
     syncTimer = undefined;
-    syncChain = syncChain.then(() => syncNative(forceUrl), () => syncNative(forceUrl));
+    browserViews.request(viewOwner, true, async () => {
+      // A rapid return to this tab schedules a normal show after layout.
+      if (!isLive()) await syncNative();
+    });
+    return;
+  }
+  // Limit resize traffic without postponing updates throughout a continuous drag.
+  syncTimer ??= setTimeout(() => {
+    syncTimer = undefined;
+    if (!disposed) browserViews.request(viewOwner, !isLive(), syncNative);
   }, 16);
 }
 
 function nextPaint() {
+  // Background windows may suspend animation frames.
   return new Promise<void>((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    const timeout = setTimeout(resolve, 100);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      clearTimeout(timeout);
+      resolve();
+    }));
   });
 }
 
@@ -272,15 +294,10 @@ async function unfreeze() {
   freezeSrc.value = "";
 }
 
-async function syncNative(forceUrl: boolean) {
-  if (!useNative) return;
+async function syncNative() {
+  if (!useNative || disposed) return;
   const url = current.value;
-  // 选元素 / 区域截图 / 页内悬浮菜单时必须保持 webview 可见
-  const live =
-    pageLive.value &&
-    !!props.active &&
-    !!url &&
-    document.visibilityState !== "hidden";
+  const live = isLive();
   const bounds = readBounds();
   const blocked = live && !!bounds && overlayBlocksBrowser();
   overlayHeld = blocked;
@@ -294,8 +311,12 @@ async function syncNative(forceUrl: boolean) {
       await hideNative();
       return;
     }
-    const nextUrl = forceUrl || url !== lastSyncedUrl ? url : null;
-    await backend.inboxBrowserSet({
+    const nextUrl = forceNavigation || url !== lastSyncedUrl ? url : null;
+    forceNavigation = false;
+    // 先记下，避免覆盖请求返回前就到达的跳转结果。
+    const previousUrl = lastSyncedUrl;
+    if (nextUrl) lastSyncedUrl = nextUrl;
+    const syncing = backend.inboxBrowserSet({
       browserId: props.browserId,
       url: nextUrl,
       x: bounds.x,
@@ -305,7 +326,10 @@ async function syncNative(forceUrl: boolean) {
       visible: true,
       logLabel: props.logLabel,
     });
-    if (nextUrl) lastSyncedUrl = nextUrl;
+    await syncing.catch((error) => {
+      if (nextUrl && lastSyncedUrl === nextUrl) lastSyncedUrl = previousUrl;
+      throw error;
+    });
     if (frozen) {
       await nextPaint();
       await unfreeze();
@@ -378,6 +402,10 @@ onMounted(async () => {
     if (event.payload?.id !== props.browserId) return;
     onNativeNavigated(event.payload?.url ?? "");
   });
+  if (disposed) {
+    void unlistenNavigated?.();
+    return;
+  }
   if (props.openUrl) openUrlFromProp(props.openUrl);
   scheduleSync(true);
 });
@@ -440,6 +468,11 @@ async function stopPagePick() {
   }
 }
 
+async function syncBeforeInteraction() {
+  await browserViews.barrier(syncNative);
+  return isLive();
+}
+
 async function openChatMenu() {
   if (!useNative || !current.value || chatBusy.value) return;
   if (chatMenuOpen.value) {
@@ -447,8 +480,8 @@ async function openChatMenu() {
     return;
   }
   await stopPagePick();
+  if (!(await syncBeforeInteraction())) return;
   chatMenuOpen.value = true;
-  await syncNative(false);
   await browserEval(
     chatMenuScript([
       {
@@ -613,7 +646,7 @@ async function onChatMenuSelect(id: string) {
   if (!useNative || !current.value || chatBusy.value) return;
   chatBusy.value = true;
   try {
-    await syncNative(false);
+    if (!(await syncBeforeInteraction())) return;
     if (id === "element") {
       await runElementPick("select");
       return;
@@ -661,7 +694,8 @@ watch(
 );
 
 onBeforeUnmount(() => {
-  if (syncTimer) clearTimeout(syncTimer);
+  disposed = true;
+  clearTimeout(syncTimer);
   stopPickPolling();
   stopChatMenuPolling();
   window.removeEventListener("resize", onWindowResize);
@@ -671,7 +705,11 @@ onBeforeUnmount(() => {
   freezeSrc.value = "";
   frozen = false;
   void unlistenNavigated?.();
-  if (useNative) void backend.inboxBrowserDestroy(props.browserId);
+  if (useNative) {
+    browserViews.request(viewOwner, true, async () => {
+      await backend.inboxBrowserDestroy(props.browserId);
+    });
+  }
 });
 </script>
 

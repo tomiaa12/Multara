@@ -10,4 +10,6 @@ Multara 沒有自己的智能體。對話、改程式、跑命令，都交給這
 
 執行環境就是這些 CLI，例如 Claude Code、Codex、Cursor。Multara 負責發現它們、限制同時能跑幾個，再把任務派過去。
 
+Cursor 預設用 HTTP/2 連模型服務。如果對話裡出現「和 Cursor 的連線中斷了」，可以在失敗卡片的「繼續上次任務」旁邊切換 HTTP/1.1。下一輪會重新拉起 Cursor。
+
 ![執行環境列表](/shots/zh-TW/runtimes.png)

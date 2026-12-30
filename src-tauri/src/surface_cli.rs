@@ -15,9 +15,7 @@ pub struct CliOutput {
 pub fn help() -> &'static str {
     "multara surface list
 multara surface open-file --path <path>
-multara surface browser open --url <url>
-multara surface browser list
-multara surface browser back|forward|reload"
+multara surface browser <command>   (same as multara browser <command>)"
 }
 
 struct Args {
@@ -95,16 +93,6 @@ fn request_body(verb: &str, args: &Args) -> Result<Value, SurfaceCtlError> {
                 json!({ "path": path, "line": args.flags.get("line").and_then(|value| value.parse::<u64>().ok()) }),
             )
         }
-        "browser-open" => {
-            let url = args
-                .flags
-                .get("url")
-                .cloned()
-                .filter(|value| !value.is_empty())
-                .ok_or_else(|| SurfaceCtlError::new("surface.invalid_args", tr!("缺少 --url")))?;
-            Ok(json!({ "url": url }))
-        }
-        "browser-list" | "browser-back" | "browser-forward" | "browser-reload" => Ok(json!({})),
         _ => Err(SurfaceCtlError::new(
             "surface.invalid_args",
             tr!("不认识的子命令：surface {verb}", verb = verb),
@@ -113,18 +101,11 @@ fn request_body(verb: &str, args: &Args) -> Result<Value, SurfaceCtlError> {
 }
 
 pub fn run(args: &[String]) -> CliOutput {
+    if args.get(1).map(String::as_str) == Some("browser") {
+        return crate::browser_cli::run(&args[2..]);
+    }
     let parsed = parse(args);
-    let verb = match parsed.positional.get(1).map(String::as_str).unwrap_or("") {
-        "browser" => match parsed.positional.get(2).map(String::as_str).unwrap_or("") {
-            "open" => "browser-open",
-            "list" => "browser-list",
-            "back" => "browser-back",
-            "forward" => "browser-forward",
-            "reload" => "browser-reload",
-            other => other,
-        },
-        other => other,
-    };
+    let verb = parsed.positional.get(1).map(String::as_str).unwrap_or("");
     if verb.is_empty() || parsed.flags.contains_key("help") {
         return CliOutput {
             stdout: json!({ "ok": true, "value": help() }).to_string(),

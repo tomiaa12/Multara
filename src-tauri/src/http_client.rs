@@ -1,7 +1,7 @@
 //! 通过系统 curl 发 HTTP 请求，供 MCP 探测和资源商店使用。允许 http（本机 MCP 常见）和 https。
 //!
-//! Windows 上若已开「系统代理」且进程环境没有 `HTTP(S)_PROXY`，会把代理写入 curl 子进程，
-//! 否则 curl 不走 WinHTTP，Clash 等场景会连不上外网。
+//! Windows / macOS 上若已开「系统代理」且进程环境没有 `HTTP(S)_PROXY`，会把代理传给 curl 子进程，
+//! 否则 curl 不读系统代理设置，Clash 等场景会连不上外网。
 
 #[cfg(windows)]
 use std::sync::OnceLock;
@@ -154,7 +154,7 @@ fn request_once(
     let body_file = tempfile::NamedTempFile::new().map_err(|error| error.to_string())?;
     let request_headers = curl_header_file(headers)?;
     let mut command = crate::process::command("curl");
-    apply_system_proxy_env(&mut command);
+    apply_system_proxy_env(&mut command, parsed);
     command.args([
         "--silent",
         "--show-error",
@@ -245,12 +245,14 @@ pub fn request_stream(
     }
     let request_headers = curl_header_file(headers)?;
     let mut command = crate::process::command("curl");
-    apply_system_proxy_env(&mut command);
+    apply_system_proxy_env(&mut command, &parsed);
     command.args([
         "--silent",
         "--show-error",
         "--no-buffer",
         "--include",
+        // 走 HTTP 代理时，CONNECT 的 200 响应头会被误当成上游响应头
+        "--suppress-connect-headers",
         "--max-time",
         &timeout_secs.to_string(),
         "--proto",
@@ -340,11 +342,18 @@ fn env_has_proxy() -> bool {
     .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
 }
 
-/// 进程没设代理环境变量时，把 Windows 系统代理传给 curl 子进程。
-fn apply_system_proxy_env(command: &mut Command) {
+/// 进程没设代理环境变量时，把系统代理传给 curl 子进程。
+fn apply_system_proxy_env(command: &mut Command, url: &url::Url) {
     if env_has_proxy() {
         return;
     }
+    #[cfg(target_os = "macos")]
+    if let Some(proxy) = macos_system_proxy().and_then(|settings| settings.proxy_for(url)) {
+        command.args(["--proxy", &proxy]);
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = url;
     let Some(proxy) = windows_system_proxy() else {
         return;
     };
@@ -426,9 +435,232 @@ fn normalize_proxy_server(raw: &str) -> Option<String> {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn macos_system_proxy() -> Option<MacosProxy> {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    // 用户可能在应用运行中开关代理，缓存只保留几秒
+    const TTL: Duration = Duration::from_secs(5);
+    static CACHE: Mutex<Option<(Instant, Option<MacosProxy>)>> = Mutex::new(None);
+    let mut cache = CACHE.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some((read_at, proxy)) = cache.as_ref() {
+        if read_at.elapsed() < TTL {
+            return proxy.clone();
+        }
+    }
+    let proxy = crate::process::command("/usr/sbin/scutil")
+        .arg("--proxy")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| MacosProxy::parse(&String::from_utf8_lossy(&output.stdout)));
+    *cache = Some((Instant::now(), proxy.clone()));
+    proxy
+}
+
+#[cfg(any(target_os = "macos", test))]
+#[derive(Clone, Debug)]
+struct MacosProxy {
+    http: Option<String>,
+    https: Option<String>,
+    exceptions: Vec<String>,
+    exclude_simple_hostnames: bool,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl MacosProxy {
+    /// 解析 `scutil --proxy` 的输出，只取顶层字典。
+    fn parse(text: &str) -> Option<Self> {
+        let mut values = std::collections::HashMap::new();
+        let mut exceptions = Vec::new();
+        let mut depth = 0usize;
+        let mut in_exceptions = false;
+        for line in text.lines().map(str::trim) {
+            if line == "}" {
+                depth = depth.saturating_sub(1);
+                if depth == 1 {
+                    in_exceptions = false;
+                }
+                continue;
+            }
+            let entry = line.split_once(" : ");
+            if line.ends_with('{') {
+                in_exceptions = depth == 1 && entry.is_some_and(|(key, _)| key == "ExceptionsList");
+                depth += 1;
+                continue;
+            }
+            let Some((key, value)) = entry else {
+                continue;
+            };
+            let value = value.trim();
+            if depth == 1 {
+                values.insert(key, value);
+            } else if depth == 2 && in_exceptions && !value.is_empty() {
+                exceptions.push(value.to_ascii_lowercase());
+            }
+        }
+        let enabled = |key: &str| values.get(key) == Some(&"1");
+        let endpoint = |kind: &str, scheme: &str| -> Option<String> {
+            if !enabled(&format!("{kind}Enable")) {
+                return None;
+            }
+            let host = values.get(format!("{kind}Proxy").as_str())?.trim();
+            let port: u16 = values.get(format!("{kind}Port").as_str())?.parse().ok()?;
+            if host.is_empty() || port == 0 {
+                return None;
+            }
+            if host.contains(':') && !host.starts_with('[') {
+                Some(format!("{scheme}://[{host}]:{port}"))
+            } else {
+                Some(format!("{scheme}://{host}:{port}"))
+            }
+        };
+        let socks = endpoint("SOCKS", "socks5h");
+        let http = endpoint("HTTP", "http").or_else(|| socks.clone());
+        let https = endpoint("HTTPS", "http").or(socks);
+        if http.is_none() && https.is_none() {
+            return None;
+        }
+        Some(Self {
+            http,
+            https,
+            exceptions,
+            exclude_simple_hostnames: enabled("ExcludeSimpleHostnames"),
+        })
+    }
+
+    fn proxy_for(&self, url: &url::Url) -> Option<String> {
+        use std::net::IpAddr;
+        let host = url.host()?;
+        let ip = match host {
+            url::Host::Ipv4(ip) => Some(IpAddr::V4(ip)),
+            url::Host::Ipv6(ip) => Some(IpAddr::V6(ip)),
+            url::Host::Domain(_) => None,
+        };
+        let name = url
+            .host_str()?
+            .trim_matches(['[', ']'])
+            .trim_end_matches('.')
+            .to_ascii_lowercase();
+        let simple = ip.is_none() && !name.contains('.');
+        if ip.is_some_and(|ip| ip.is_loopback() || ip.is_unspecified())
+            || name == "localhost"
+            || name.ends_with(".localhost")
+            || (self.exclude_simple_hostnames && simple)
+        {
+            return None;
+        }
+        let excluded = self.exceptions.iter().any(|rule| {
+            if rule == "<local>" {
+                simple
+            } else if let Some(suffix) = rule.strip_prefix('*') {
+                name.ends_with(suffix)
+            } else if let Some((network, prefix)) = rule.split_once('/') {
+                ip.is_some_and(|ip| in_cidr(ip, network, prefix))
+            } else {
+                name == *rule
+            }
+        });
+        if excluded {
+            return None;
+        }
+        if url.scheme() == "https" {
+            self.https.clone()
+        } else {
+            self.http.clone()
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn in_cidr(ip: std::net::IpAddr, network: &str, prefix: &str) -> bool {
+    use std::net::{IpAddr, Ipv4Addr};
+    let Ok(prefix) = prefix.parse::<u32>() else {
+        return false;
+    };
+    // macOS 允许 `169.254/16` 这种省略写法
+    let network = network.parse::<IpAddr>().ok().or_else(|| {
+        let mut octets = [0u8; 4];
+        for (index, part) in network.split('.').enumerate() {
+            *octets.get_mut(index)? = part.parse().ok()?;
+        }
+        Some(IpAddr::V4(Ipv4Addr::from(octets)))
+    });
+    match (ip, network) {
+        (IpAddr::V4(ip), Some(IpAddr::V4(network))) if prefix <= 32 => {
+            let mask = u32::MAX.checked_shl(32 - prefix).unwrap_or(0);
+            u32::from(ip) & mask == u32::from(network) & mask
+        }
+        (IpAddr::V6(ip), Some(IpAddr::V6(network))) if prefix <= 128 => {
+            let mask = u128::MAX.checked_shl(128 - prefix).unwrap_or(0);
+            u128::from(ip) & mask == u128::from(network) & mask
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::normalize_proxy_server;
+    use super::{normalize_proxy_server, MacosProxy};
+
+    const SCUTIL: &str = "<dictionary> {
+  ExceptionsList : <array> {
+    0 : 127.0.0.1
+    1 : 192.168.0.0/16
+    2 : 169.254/16
+    3 : *.local
+    4 : <local>
+  }
+  HTTPEnable : 1
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 7891
+  HTTPSProxy : 127.0.0.1
+  __SCOPED__ : <dictionary> {
+    en0 : <dictionary> {
+      HTTPSPort : 1
+    }
+  }
+}";
+
+    #[test]
+    fn macos_proxy_follows_scheme_and_exceptions() {
+        let proxy = MacosProxy::parse(SCUTIL).unwrap();
+        let pick = |url: &str| proxy.proxy_for(&url::Url::parse(url).unwrap());
+        assert_eq!(
+            pick("https://chatgpt.com/backend-api/wham/usage").as_deref(),
+            Some("http://127.0.0.1:7891")
+        );
+        assert_eq!(
+            pick("http://example.com").as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+        for local in [
+            "http://127.0.0.1:3000",
+            "http://localhost:3000",
+            "http://[::1]:3000",
+            "http://192.168.1.2",
+            "http://169.254.1.1",
+            "http://nas.local",
+            "http://intranet",
+        ] {
+            assert_eq!(pick(local), None, "{local}");
+        }
+    }
+
+    #[test]
+    fn macos_proxy_falls_back_to_socks_or_none() {
+        let socks =
+            "<dictionary> {\n  SOCKSEnable : 1\n  SOCKSPort : 1080\n  SOCKSProxy : 127.0.0.1\n}";
+        let url = url::Url::parse("https://example.com").unwrap();
+        assert_eq!(
+            MacosProxy::parse(socks).unwrap().proxy_for(&url).as_deref(),
+            Some("socks5h://127.0.0.1:1080")
+        );
+        assert!(MacosProxy::parse("<dictionary> {\n  HTTPEnable : 0\n}").is_none());
+    }
 
     #[test]
     fn normalizes_simple_and_per_scheme_proxy() {

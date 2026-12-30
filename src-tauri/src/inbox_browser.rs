@@ -20,6 +20,9 @@ use tauri::{
 use url::Url;
 use uuid::Uuid;
 
+pub mod automation;
+mod url_watch;
+
 const LABEL_PREFIX: &str = "inbox-browser-";
 pub const NAVIGATED_EVENT: &str = "inbox-browser:navigated";
 
@@ -105,7 +108,11 @@ struct Slot {
     visible: bool,
     known: bool,
     load_gen: u64,
-    inflight: u32,
+    loading: bool,
+    url: String,
+    bounds: Option<(f64, f64, f64, f64)>,
+    viewport: Option<(f64, f64)>,
+    dialog: Option<serde_json::Value>,
 }
 
 static SLOTS: OnceLock<Mutex<HashMap<String, Slot>>> = OnceLock::new();
@@ -194,7 +201,7 @@ fn arm_load_watch(label: &str, url: String) {
         let mut map = slots();
         let slot = map.entry(label.clone()).or_default();
         slot.load_gen = gen;
-        slot.inflight = slot.inflight.saturating_add(1);
+        slot.loading = true;
     }
     thread::Builder::new()
         .name("multara-browser-load".into())
@@ -202,7 +209,7 @@ fn arm_load_watch(label: &str, url: String) {
             thread::sleep(Duration::from_secs(8));
             let pending = slots()
                 .get(&label)
-                .is_some_and(|slot| slot.load_gen == gen && slot.inflight > 0);
+                .is_some_and(|slot| slot.load_gen == gen && slot.loading);
             if pending {
                 browser_log(&label, &format!("加载失败 8s 内没有完成 {url}"));
             }
@@ -212,7 +219,7 @@ fn arm_load_watch(label: &str, url: String) {
 
 fn note_load_finished(label: &str) {
     if let Some(slot) = slots().get_mut(label) {
-        slot.inflight = slot.inflight.saturating_sub(1);
+        slot.loading = false;
     }
 }
 
@@ -361,6 +368,12 @@ fn apply_bounds(
     width: f64,
     height: f64,
 ) -> Result<(), String> {
+    let (width, height) = {
+        let mut map = slots();
+        let slot = map.entry(webview.label().to_string()).or_default();
+        slot.bounds = Some((x, y, width, height));
+        slot.viewport.unwrap_or((width, height))
+    };
     webview
         .set_position(LogicalPosition::new(x, y))
         .map_err(|error| error.to_string())?;
@@ -372,11 +385,26 @@ fn apply_bounds(
 
 fn hide_webview(webview: &tauri::Webview) -> Result<(), String> {
     let _ = webview.set_position(LogicalPosition::new(-10_000.0, -10_000.0));
-    let _ = webview.set_size(LogicalSize::new(1.0, 1.0));
+    // 后台截图会临时 show，保留屏幕外位置和网页布局尺寸。
     webview.hide().map_err(|error| error.to_string())
 }
 
-fn emit_navigated(app: &AppHandle, id: &str, url: &str) {
+/// 地址变了才记下并返回 true。
+fn note_url(label: &str, url: &str) -> bool {
+    let mut map = slots();
+    let slot = map.entry(label.to_string()).or_default();
+    if slot.url == url {
+        return false;
+    }
+    slot.url = url.to_string();
+    true
+}
+
+fn emit_navigated(app: &AppHandle, id: &str, label: &str, url: &str) {
+    if url.is_empty() || !note_url(label, url) {
+        return;
+    }
+    browser_log(label, &format!("地址 {url}"));
     let _ = app.emit(
         NAVIGATED_EVENT,
         NavigatedPayload {
@@ -394,44 +422,43 @@ fn build_child(
 ) -> Result<WebviewBuilder<tauri::Wry>, String> {
     let data_dir = data_directory(app)?;
     let app_for_load = app.clone();
-    let app_for_new = app.clone();
     let label_for_load = label.clone();
-    let label_for_nav = label.clone();
     let label_for_window = label.clone();
-    let id_for_load = id.clone();
-    let id_for_nav = id;
+    let app_for_window = app.clone();
+    let id_for_load = id;
     let builder = WebviewBuilder::new(label.as_str(), WebviewUrl::External(url))
         .data_directory(data_dir)
         .initialization_script(CONSOLE_INIT_SCRIPT)
+        .initialization_script(automation::INIT_SCRIPT)
         .on_page_load(move |webview, payload| {
             let href = payload.url().as_str().to_string();
             match payload.event() {
                 PageLoadEvent::Started => {
                     browser_log(&label_for_load, &format!("加载开始 {href}"));
+                    arm_load_watch(&label_for_load, href.clone());
+                    automation::apply_dialog_policy(&webview, &label_for_load);
+                    emit_navigated(&app_for_load, &id_for_load, &label_for_load, &href);
                 }
                 PageLoadEvent::Finished => {
                     note_load_finished(&label_for_load);
+                    automation::apply_dialog_policy(&webview, &label_for_load);
                     browser_log(&label_for_load, &format!("加载完成 {href}"));
-                    emit_navigated(&app_for_load, &id_for_load, &href);
+                    emit_navigated(&app_for_load, &id_for_load, &label_for_load, &href);
                     schedule_probe(webview, label_for_load.clone());
                 }
             }
         })
         .on_new_window(move |url, _features| {
             let href = url.as_str().to_string();
+            if automation::follow_new_window(&app_for_window, &label_for_window, &url) {
+                return NewWindowResponse::Deny;
+            }
             browser_log(
                 &label_for_window,
                 &format!("新窗口改由系统浏览器打开 {href}"),
             );
             let _ = crate::commands::open_external_url(href);
             NewWindowResponse::Deny
-        })
-        .on_navigation(move |url| {
-            let href = url.as_str().to_string();
-            browser_log(&label_for_nav, &format!("导航 {href}"));
-            arm_load_watch(&label_for_nav, href.clone());
-            emit_navigated(&app_for_new, &id_for_nav, &href);
-            true
         });
 
     // 不用独立的 WKWebsiteDataStore。macOS 上子 WebView 一旦走
@@ -506,7 +533,7 @@ pub async fn inbox_browser_set(
         browser_log(&label, &format!("创建失败 {error}"));
         error
     })?;
-    let builder = build_child(&app, browser_id, label.clone(), next.clone())?;
+    let builder = build_child(&app, browser_id.clone(), label.clone(), next.clone())?;
     let webview = window
         .add_child(
             builder,
@@ -523,6 +550,8 @@ pub async fn inbox_browser_set(
         browser_log(&label, &format!("显示失败 {error}"));
         error
     })?;
+    slots().entry(label.clone()).or_default().bounds = Some((x, y, width, height));
+    url_watch::attach(&app, &webview, &browser_id, &label);
     // wry 在挂进窗口之前就开始加载，macOS 上会停在白屏。挂上之后再导航一次才会画出来。
     navigate_logged(&label, &webview, next)?;
     note_visible(&label, true, x, y, width, height);
@@ -531,6 +560,8 @@ pub async fn inbox_browser_set(
 
 fn navigate_logged(label: &str, webview: &tauri::Webview, url: Url) -> Result<(), String> {
     let href = url.to_string();
+    // 地址栏已显示请求的地址；若跳转后又回到原地址，也要再通知一次。
+    note_url(label, &href);
     webview.navigate(url).map_err(|error| {
         let error = error.to_string();
         browser_log(label, &format!("导航失败 {href}: {error}"));
@@ -853,6 +884,7 @@ fn close_label(app: &AppHandle, label: &str) {
         return;
     }
     browser_log(label, "销毁");
+    url_watch::detach(app, label);
     slots().remove(label);
     if let Some(webview) = app.get_webview(label) {
         let _ = webview.hide();
@@ -874,7 +906,15 @@ pub fn destroy(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_page_probe, validate_http_url, webview_label};
+    use super::{format_page_probe, note_url, validate_http_url, webview_label};
+
+    #[test]
+    fn repeated_url_is_reported_once() {
+        let label = "inbox-browser-test-url";
+        assert!(note_url(label, "https://example.com/"));
+        assert!(!note_url(label, "https://example.com/"));
+        assert!(note_url(label, "https://example.com/#/next"));
+    }
 
     #[test]
     fn rejects_non_http_and_unsafe_chars() {

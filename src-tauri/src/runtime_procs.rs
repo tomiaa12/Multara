@@ -83,10 +83,7 @@ fn reap_leftovers(data_dir: &Path) {
         }
     }
     if !killed.is_empty() {
-        crate::diag::write(&format!(
-            "REAP leftover runtime groups {}",
-            killed.len()
-        ));
+        crate::diag::write(&format!("REAP leftover runtime groups {}", killed.len()));
     }
     let _ = fs::write(data_dir.join(REGISTRY_FILE), "");
 }

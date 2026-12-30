@@ -31,7 +31,7 @@ describe("previewFromTimelineItem", () => {
     ).toBeNull();
   });
 
-  test("opens browser for navigate tools with http url", () => {
+  test("does not open browser for external navigate tools", () => {
     expect(
       previewFromTimelineItem(
         item({
@@ -40,7 +40,34 @@ describe("previewFromTimelineItem", () => {
           input: { url: "https://example.com/path" },
         }),
       ),
-    ).toEqual({ type: "browser", url: "https://example.com/path" });
+    ).toBeNull();
+  });
+
+  test("does not open browser for nested chrome plugin open_url", () => {
+    expect(
+      previewFromTimelineItem(
+        item({
+          eventType: "tool_use",
+          tool: "chrome-browser-plugin:",
+          input: {
+            toolName: "open_url",
+            args: { url: "https://example.com/path" },
+          },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  test("does not open browser for web fetch", () => {
+    expect(
+      previewFromTimelineItem(
+        item({
+          eventType: "tool_use",
+          tool: "Web",
+          input: { url: "https://example.com/path" },
+        }),
+      ),
+    ).toBeNull();
   });
 
   test("does not open editor after write/edit tool_result", () => {

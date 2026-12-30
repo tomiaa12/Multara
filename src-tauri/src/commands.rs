@@ -1905,6 +1905,26 @@ fn custom_runtime_models(
 }
 
 #[tauri::command]
+pub async fn get_cursor_http1_for_agent(app: AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::cli_history::read_cursor_http1_for_agent(&app)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_cursor_http1_for_agent(enabled: bool, app: AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let enabled = crate::cli_history::write_cursor_http1_for_agent(&app, enabled)?;
+        crate::executor::drop_idle_warm_provider("cursor");
+        Ok(enabled)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 pub async fn configure_runtime(
     runtime_id: String,
     max_concurrent: u8,

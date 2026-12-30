@@ -40,6 +40,7 @@ export function decodeComposerClipboard(raw: string): ComposerNode[] | null {
           type: "chip",
           id: `${String(node.referenceKind)}:${node.referenceId}`,
           referenceId: node.referenceId,
+          ...(node.intent === "do" || node.intent === "ref" ? { intent: node.intent } : {}),
           referenceKind: node.referenceKind as ComposerEntityKind,
           label: node.label,
         });

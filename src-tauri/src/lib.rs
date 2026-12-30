@@ -66,6 +66,7 @@ pub mod session_ctl;
 pub mod session_export;
 pub mod snapshot;
 pub mod snapshot_db;
+pub mod browser_cli;
 pub mod surface_cli;
 pub mod surface_ctl;
 pub mod terminal;
@@ -101,9 +102,9 @@ use commands::{
     delete_skill, delete_snapshots_from, delete_squad, delete_task, delete_workspace_entry,
     detach_workspace, detect_runtimes, dictation_environment, export_catalog, fork_chat_session,
     generate_branch_name, generate_chat_session_title, generate_git_commit_message, generate_skill,
-    get_custom_runtime, get_mcp, get_mcp_inputs, get_mcp_json, get_run_statistics,
-    get_snapshot_content, get_turn_snapshots, git_abort_workspace_merge, git_blame_file,
-    git_blame_line, git_commit_files, git_commit_multiple, git_commit_workspace,
+    get_cursor_http1_for_agent, get_custom_runtime, get_mcp, get_mcp_inputs, get_mcp_json,
+    get_run_statistics, get_snapshot_content, get_turn_snapshots, git_abort_workspace_merge,
+    git_blame_file, git_blame_line, git_commit_files, git_commit_multiple, git_commit_workspace,
     git_compare_refs_workspace, git_discard_files, git_fetch_workspace, git_graph_commit_action,
     git_head_file, git_index_file, git_log_workspace, git_merge_workspace_branch,
     git_pull_workspace, git_push_workspace, git_remove_files, git_rename_workspace_branch,
@@ -124,16 +125,17 @@ use commands::{
     run_automation, save_agent, save_automation, save_custom_runtime, save_file_baseline, save_mcp,
     save_mcp_inputs, save_message_queue, save_pasted_attachment, save_settings, save_squad,
     scan_resources, scan_workspace_candidates, schedule_mcp_tools_refresh, search_catalog,
-    search_workspace, send_message, set_automation_enabled, set_mcp_enabled, set_message_feedback,
-    set_project_archived, set_session_default_mode, set_skill_enabled, set_task_archived,
-    sign_out_mcp, skill_file_count, stop_run, sync_app_locale, terminal_clipboard_text,
-    terminal_close, terminal_command_names, terminal_free_port, terminal_list_open, terminal_open,
-    terminal_profiles, terminal_publish, terminal_read_screen, terminal_resize,
-    terminal_resolve_paths, terminal_services, terminal_write, test_runtime_connection,
-    transfer_resource, trigger_automation_event, truncate_session_from_message,
-    update_chat_session_target, update_chat_session_title, update_chunk_state, update_project,
-    update_task, update_task_meta, update_task_status, upsert_inbox_item,
-    workspace_directory_sizes, write_agent_memory, write_skill_file, write_workspace_file,
+    search_workspace, send_message, set_automation_enabled, set_cursor_http1_for_agent,
+    set_mcp_enabled, set_message_feedback, set_project_archived, set_session_default_mode,
+    set_skill_enabled, set_task_archived, sign_out_mcp, skill_file_count, stop_run,
+    sync_app_locale, terminal_clipboard_text, terminal_close, terminal_command_names,
+    terminal_free_port, terminal_list_open, terminal_open, terminal_profiles, terminal_publish,
+    terminal_read_screen, terminal_resize, terminal_resolve_paths, terminal_services,
+    terminal_write, test_runtime_connection, transfer_resource, trigger_automation_event,
+    truncate_session_from_message, update_chat_session_target, update_chat_session_title,
+    update_chunk_state, update_project, update_task, update_task_meta, update_task_status,
+    upsert_inbox_item, workspace_directory_sizes, write_agent_memory, write_skill_file,
+    write_workspace_file,
 };
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::time::Duration;
@@ -589,6 +591,8 @@ pub fn run() {
             detect_runtimes,
             list_runtimes,
             configure_runtime,
+            get_cursor_http1_for_agent,
+            set_cursor_http1_for_agent,
             save_custom_runtime,
             get_custom_runtime,
             delete_custom_runtime,

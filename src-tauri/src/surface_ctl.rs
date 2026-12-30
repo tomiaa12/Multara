@@ -84,6 +84,7 @@ pub fn dispatch(
             "path": text(args, "path"),
             "url": text(args, "url"),
             "line": args.get("line").and_then(Value::as_u64),
+            "tabId": text(args, "tabId"),
         }),
         UI_TIMEOUT,
     );

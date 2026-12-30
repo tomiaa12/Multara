@@ -35,6 +35,7 @@ multara — Multara 内置 CLI
   runtime      list
   session      history|delegate|reference|cancel|discuss|next|note|resume|reply
   terminal     list|read|open|run|write|focus
+  browser      open|snapshot|click|fill|type|press|eval|screenshot
   device       list|boot|screen|snapshot|press|fill|gesture|tap|type|home
   web          snapshot|screen|click|fill|tap|swipe|type|enter|scroll|back
   ext          list|get|install|dev|scaffold|export
@@ -90,6 +91,7 @@ pub fn should_run_as_cli(args: &[String]) -> bool {
             | "web"
             | "ext"
             | "surface"
+            | "browser"
             | "canvas"
             | "node"
             | "workflow"
@@ -107,7 +109,7 @@ pub fn run_args(
     // canvas / terminal 有自己的 --help。
     let owns_help = matches!(
         args.first().map(String::as_str),
-        Some("canvas") | Some("terminal") | Some("surface") | Some("ext")
+        Some("canvas") | Some("terminal") | Some("surface") | Some("browser") | Some("ext")
     );
     if args.is_empty() || args[0] == "-h" || (!owns_help && args.iter().any(|arg| arg == "--help"))
     {
@@ -136,7 +138,7 @@ pub fn run_args(
     // canvas / terminal 控制类子命令有自己的退出码约定，stdout 失败时也是 JSON
     if matches!(
         args.first().map(String::as_str),
-        Some("canvas") | Some("terminal") | Some("surface")
+        Some("canvas") | Some("terminal") | Some("surface") | Some("browser")
     ) {
         let surface = args.first().map(String::as_str).unwrap_or("");
         let verb = args.get(1).map(String::as_str).unwrap_or("");
@@ -176,8 +178,12 @@ pub fn run_args(
             Err(output.code)
         };
     }
-    if args.first().map(String::as_str) == Some("surface") {
-        let output = crate::surface_cli::run(args);
+    if matches!(args.first().map(String::as_str), Some("surface") | Some("browser")) {
+        let output = if args[0] == "browser" {
+            crate::browser_cli::run(&args[1..])
+        } else {
+            crate::surface_cli::run(args)
+        };
         for line in output.stderr {
             let _ = writeln!(stderr, "{line}");
         }
@@ -2099,10 +2105,7 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(value["conversationId"], "chat-old");
         assert_eq!(value["runtimeId"], "cursor");
-        assert!(value["assignment"]
-            .as_str()
-            .unwrap()
-            .contains("从停下的地方继续"));
+        assert_eq!(value["assignment"], "继续");
         let status: String = db
             .query_row("SELECT status FROM agent_runs", [], |row| row.get(0))
             .unwrap();

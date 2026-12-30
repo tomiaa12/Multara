@@ -8,7 +8,7 @@ export type WorkspaceFileDragPayload = {
   isDirectory?: boolean;
 };
 
-type DragListener = (state: { active: boolean; over: string | null }) => void;
+type DragListener = (state: { active: boolean; over: string | null; target: Element | null }) => void;
 
 let activeDrag: WorkspaceFileDragPayload | null = null;
 let pointerSession: {
@@ -33,9 +33,9 @@ export function onWorkspaceFileDragChange(listener: DragListener) {
   };
 }
 
-function notify(over: string | null) {
+function notify(over: string | null, target: Element | null = null) {
   const active = Boolean(activeDrag);
-  for (const listener of listeners) listener({ active, over });
+  for (const listener of listeners) listener({ active, over, target });
 }
 
 function dropZoneFromPoint(x: number, y: number) {
@@ -100,8 +100,9 @@ function onPointerMove(event: PointerEvent) {
   }
   event.preventDefault();
   moveGhost(session.ghost, event.clientX, event.clientY);
-  const zone = dropZoneFromPoint(event.clientX, event.clientY);
-  notify(zone);
+  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest(`[${DROP_ATTR}]`) ?? null;
+  const zone = target?.getAttribute(DROP_ATTR) ?? null;
+  notify(zone, target);
   session.onMove?.(event, zone);
 }
 
@@ -109,6 +110,11 @@ function onPointerUp(event: PointerEvent) {
   const session = pointerSession;
   if (!session || event.pointerId !== session.pointerId) return;
   const zone = session.started ? dropZoneFromPoint(event.clientX, event.clientY) : null;
+  if (zone === "composer") {
+    document.elementFromPoint(event.clientX, event.clientY)?.closest(`[${DROP_ATTR}]`)?.dispatchEvent(
+      new CustomEvent("composer-drop-point", { detail: { x: event.clientX, y: event.clientY } }),
+    );
+  }
   endPointerSession(zone, event);
 }
 
@@ -183,7 +189,8 @@ export function clearWorkspaceFileDrag() {
 
 export function readWorkspaceFileDragData(data: DataTransfer | null): WorkspaceFileDragPayload | null {
   if (activeDrag) return activeDrag;
-  const raw = data?.getData(WORKSPACE_FILE_MIME) || data?.getData("text/plain") || "";
+  const plain = data?.getData("text/plain") ?? "";
+  const raw = data?.getData(WORKSPACE_FILE_MIME) || (plain.startsWith(WORKSPACE_FILE_TEXT_PREFIX) ? plain : "");
   if (!raw) return null;
   const encoded = raw.startsWith(WORKSPACE_FILE_TEXT_PREFIX)
     ? raw.slice(WORKSPACE_FILE_TEXT_PREFIX.length)
@@ -208,7 +215,8 @@ export function isWorkspaceFileDrag(data: DataTransfer | null): boolean {
   if (activeDrag) return true;
   if (!data) return false;
   const types = Array.from(data.types);
-  return types.includes(WORKSPACE_FILE_MIME) || types.includes("Files");
+  return types.includes(WORKSPACE_FILE_MIME) || types.includes("Files")
+    || (types.includes("text/uri-list") && pathsFromUriList(data).length > 0);
 }
 
 export function nativeFilePath(file: File): string {
@@ -316,7 +324,7 @@ function entryName(path: string, file: File | null, fallback = "") {
 export function listOsDroppedEntries(data: DataTransfer | null): OsDroppedEntry[] {
   if (!data) return [];
   const files = [...data.files];
-  const items = [...data.items];
+  const items = [...data.items].filter(item => !item.kind || item.kind === "file");
   const byKey = new Map<string, OsDroppedEntry>();
   const seenFiles = new Set<string>();
   files.forEach((file, index) => {
@@ -356,7 +364,7 @@ function pushDroppedEntry(
   const path = droppedFilePath(file);
   const name = entryName(path, file, fallbackName);
   if (!path && !file && !name) return;
-  const fingerprint = file ? `${file.type}:${file.size}:${file.name}` : "";
+  const fingerprint = file && !path ? `${file.type}:${file.size}:${file.name}` : "";
   if (fingerprint && seenFiles.has(fingerprint)) return;
   if (fingerprint) seenFiles.add(fingerprint);
   const key = path || `unnamed:${index}:${name}`;

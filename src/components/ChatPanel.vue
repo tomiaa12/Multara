@@ -1150,18 +1150,26 @@ function addExternalAttachment(path: string, name: string) {
 async function pasteOsFiles(entries: OsDroppedEntry[]) {
   if (!canEditComposer()) return;
   let list = entries;
-  if (!list.length) {
+  if (!list.length || list.some(entry => !entry.path && !entry.file?.type.startsWith("image/"))) {
     const copied = await explorerBackend.readClipboardFiles().catch(() => []);
-    list = copied.map((file) => ({
+    if (copied.length && !list.length) list = copied.map((file) => ({
       path: file.path,
       name: file.name || file.path.split(/[\\/]/).pop() || file.path,
       isDirectory: file.isDirectory,
     }));
+    else if (copied.length) list = list.map(entry => {
+      if (entry.path) return entry;
+      const match = copied.find(file => file.name === entry.name);
+      return match ? { ...entry, path: match.path, isDirectory: match.isDirectory } : entry;
+    });
   }
   const workspaces = projectWorkspaces();
   for (const entry of list) {
     const action = classifyClipboardEntry(entry, workspaces);
-    if (!action) continue;
+    if (!action) {
+      composerError.value = t("chat.noRefFiles");
+      continue;
+    }
     if (action.kind === "chip") {
       await attachWorkspaceFile(action);
       continue;

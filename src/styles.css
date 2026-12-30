@@ -4419,10 +4419,27 @@ svg.process-spinner {
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--color-error) 8%, transparent);
 }
-.failure-bubble > .ui-button {
-  justify-self: start;
+.failure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.failure-actions > .ui-button {
   width: fit-content;
-  max-width: 160px;
+  max-width: 180px;
+}
+.failure-http-notice,
+.failure-http-error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+.failure-http-notice {
+  color: var(--color-text-secondary);
+}
+.failure-http-error {
+  color: var(--color-error);
 }
 .failure-technical > summary {
   padding-left: 0;
@@ -4726,6 +4743,8 @@ svg.process-spinner {
   caret-color: var(--color-text-strong);
 }
 .composer-field.is-empty::before {
+  user-select: none;
+  max-width: 100%;
   content: attr(data-placeholder);
   float: left;
   height: 0;
@@ -4736,7 +4755,7 @@ svg.process-spinner {
   display: inline-flex;
   align-items: center;
   box-sizing: border-box;
-  max-width: 100%;
+  max-width: calc(100% - 4px - 1ch);
   height: 18px;
   gap: 3px;
   margin: 0 2px;
@@ -4801,8 +4820,8 @@ svg.process-spinner {
   display: none;
 }
 .composer-chip[data-chip-kind="link"] {
-  width: 168px;
-  max-width: 168px;
+  width: fit-content;
+  max-width: min(260px, calc(100% - 4px - 1ch));
   background: color-mix(in srgb, var(--color-info) 18%, var(--color-field));
   border-color: color-mix(in srgb, var(--color-info) 42%, transparent);
   color: var(--color-info);
@@ -13986,7 +14005,7 @@ body.is-dragging-inbox-float * {
 /* 输入框 @ / / / #：级联引用菜单 */
 .composer-suggest-menu.ds-select-popover.is-floating {
   display: grid;
-  grid-template-columns: 148px minmax(0, 1fr);
+  grid-template-columns: min(148px, 36%) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   width: 520px;

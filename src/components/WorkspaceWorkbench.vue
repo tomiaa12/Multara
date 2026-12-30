@@ -208,7 +208,13 @@ import { useAppStore } from "../stores/app";
 import { useRemoteStore } from "../stores/remote";
 import { gateMenuItems, type MenuGate } from "./remote/remote-gate";
 import { showToast } from "./ui/toast";
-import { registerSurfaceCtl, type SurfaceCtlPayload, type SurfaceCtlResult } from "../stores/surface-ctl";
+import {
+  handleBrowserTabCtl,
+  registerSurfaceCtl,
+  type BrowserTabHost,
+  type SurfaceCtlPayload,
+  type SurfaceCtlResult,
+} from "../stores/surface-ctl";
 import { useCanvasStore } from "../stores/canvas";
 import UiFrame from "./UiFrame.vue";
 import { useEditorStatusStore } from "../stores/editor-status";
@@ -3472,10 +3478,10 @@ const activeDevice = computed(
   () => activeDeviceTab.value !== null
     || (isSingle.value && activeView.value === WORKBENCH_VIEW.device),
 );
-const browserTabs = computed(() => editorTabs.value.flatMap((tab) => (tab.browser ? [tab.browser] : [])));
-const browserTabUrls = computed(() =>
-  editorTabs.value.flatMap((tab) => (tab.browser?.url ? [tab.browser.url] : [])),
+const visibleBrowserId = computed(() =>
+  workbenchLive.value && !props.hostTabActive && !activeDevice.value ? activeBrowser.value?.id : undefined,
 );
+const browserTabs = computed(() => editorTabs.value.flatMap((tab) => (tab.browser ? [tab.browser] : [])));
 
 function makeBrowserTab(url = ""): EditorTab {
   const id = crypto.randomUUID();
@@ -6284,6 +6290,17 @@ watch(
 );
 
 watch(
+  () => store.browserReveal?.nonce,
+  () => {
+    if (props.embedded || !workbenchActive.value) return;
+    const request = store.browserReveal;
+    if (!request?.url) return;
+    if (request.sessionId && request.sessionId !== store.activeSessionId) return;
+    openBrowserTab(request.url);
+  },
+);
+
+watch(
   () => store.fileReveal?.nonce,
   async () => {
     if (props.embedded || !workbenchActive.value) return;
@@ -6459,7 +6476,46 @@ const stopOsHover = onOsDropHover((zone, point) => {
 
 let unregisterCloseSurface: (() => void) | null = null;
 
+function browserTabOf(tabId: string) {
+  return editorTabs.value.find((tab) => tab.browser?.id === tabId);
+}
+
+const browserTabHost: BrowserTabHost = {
+  list: () => browserTabs.value.map((browser) => ({
+    tabId: browser.id,
+    url: browser.url,
+    active: activeBrowser.value?.id === browser.id,
+  })),
+  open: (url, tabId) => {
+    let tab = tabId ? browserTabOf(tabId) : undefined;
+    if (!tab) {
+      const created = makeBrowserTab(url);
+      editorTabs.value = [...editorTabs.value, created];
+      tab = browserTabOf(created.browser!.id) ?? created;
+    }
+    const browser = tab.browser!;
+    browser.url = url;
+    browserRequestTarget.value = browser.id;
+    workbenchBrowserRequest.value = `${Date.now()}\n${url}`;
+    activateEditorTab(tab);
+    workbenchView.reveal(WORKBENCH_VIEW.editor);
+    return browser.id;
+  },
+  select: (tabId) => {
+    const tab = browserTabOf(tabId);
+    if (!tab) return;
+    activateEditorTab(tab);
+    workbenchView.reveal(WORKBENCH_VIEW.editor);
+  },
+  close: (tabId) => {
+    const tab = browserTabOf(tabId);
+    return tab ? closeEditorTab(tab) : undefined;
+  },
+};
+
 async function handleSurfaceCtl(payload: SurfaceCtlPayload): Promise<SurfaceCtlResult> {
+  const browserTab = await handleBrowserTabCtl(payload, browserTabHost);
+  if (browserTab) return browserTab;
   if (payload.method === "list") {
     const ids = new Set(workspaces.value.map((item) => item.id));
     return {
@@ -6470,7 +6526,7 @@ async function handleSurfaceCtl(payload: SurfaceCtlPayload): Promise<SurfaceCtlR
           title: editorTabName(tab),
           path: tab.path,
         })),
-        browsers: browserTabUrls.value.map((url) => ({ url })),
+        browsers: browserTabHost.list(),
         terminals: terminalSessions.value
           .filter((item) => ids.has(item.workspaceId))
           .map((item) => ({ id: item.id, title: item.title, cwd: item.cwd, live: item.live })),
@@ -6497,28 +6553,6 @@ async function handleSurfaceCtl(payload: SurfaceCtlPayload): Promise<SurfaceCtlR
     }
     return { ok: false, reason: "not_found", message: path };
   }
-  if (payload.method === "browser-open") {
-    const url = payload.url?.trim();
-    if (!url) return { ok: false, reason: "invalid", message: "缺少地址" };
-    openBrowserTab(url);
-    return { ok: true, value: { url } };
-  }
-  if (payload.method === "browser-list") {
-    return { ok: true, value: { browsers: browserTabUrls.value.map((url) => ({ url })) } };
-  }
-  if (payload.method === "browser-back" || payload.method === "browser-forward" || payload.method === "browser-reload") {
-    const browserId = activeBrowser.value?.id ?? "";
-    if (!browserId) return { ok: false, reason: "not_open", message: "浏览器没有打开" };
-    try {
-      if (payload.method === "browser-back") await backend.inboxBrowserBack(browserId);
-      else if (payload.method === "browser-forward") await backend.inboxBrowserForward(browserId);
-      else await backend.inboxBrowserReload(browserId);
-      return { ok: true, value: { method: payload.method } };
-    } catch (error) {
-      return { ok: false, reason: "failed", message: error instanceof Error ? error.message : String(error) };
-    }
-  }
-  if (payload.method.startsWith("browser")) return { ok: false, reason: "unsupported" };
   return { ok: false, reason: "unsupported" };
 }
 
@@ -7363,12 +7397,12 @@ defineExpose({
       <InboxBrowser
         v-for="browser in browserTabs"
         :key="browser.id"
-        v-show="!hostTabActive && activeBrowser?.id === browser.id && !activeDevice"
+        v-show="visibleBrowserId === browser.id"
         class="editor-browser"
         :links="[]"
         :session-id="store.activeSessionId || ''"
         :browser-id="browser.id"
-        :active="workbenchLive && activeBrowser?.id === browser.id"
+        :active="visibleBrowserId === browser.id"
         log-label="编码"
         :open-url="browserRequestTarget === browser.id ? workbenchBrowserRequest : ''"
         @navigate="onBrowserNavigated(browser.id, $event)"

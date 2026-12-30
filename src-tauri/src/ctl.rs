@@ -189,7 +189,7 @@ fn handle_request(app: &AppHandle, mut request: tiny_http::Request, port: u16) {
         }
     };
     // terminal / surface 会在主机界面上弹出窗口，远程设备发起的运行不开放。
-    let device_run = matches!(namespace.as_str(), "terminal" | "surface")
+    let device_run = matches!(namespace.as_str(), "terminal" | "surface" | "browser")
         && app
             .state::<AppState>()
             .lock_db()
@@ -212,6 +212,10 @@ fn handle_request(app: &AppHandle, mut request: tiny_http::Request, port: u16) {
             Err(error) => error.to_json(),
         },
         "surface" => match surface_ctl::dispatch(app, &ctx, &method, &args) {
+            Ok(value) => value,
+            Err(error) => error.to_json(),
+        },
+        "browser" => match crate::inbox_browser::automation::dispatch(app, &ctx, &method, &args) {
             Ok(value) => value,
             Err(error) => error.to_json(),
         },

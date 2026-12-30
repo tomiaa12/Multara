@@ -32,12 +32,10 @@ import { useRemoteStore } from "../../stores/remote";
 import { useWorkflowsStore } from "../../stores/workflows";
 import { isCanvasEnabled } from "./genui/block";
 import { getCaretClientRect } from "./composer-caret";
-import { replaceSlashToken } from "./skill-slash";
+import { editText, readOffsets, splitAt } from "./composer-edit";
 import {
   activeComposerTrigger,
-  removeComposerTrigger,
-  replaceTriggerWithChip,
-  replaceTriggerWithReference,
+  referenceNode,
   type ComposerEntityItem,
   type ComposerSuggestCategoryId,
   type ComposerTrigger,
@@ -170,14 +168,33 @@ function syncDropOver() {
 }
 
 const stopDragWatch = onWorkspaceFileDragChange((state) => {
-  treeDropOver = state.over === "composer";
+  treeDropOver = state.over === "composer" && state.target === composerRoot() && !isDisabled.value && !props.readonly;
   syncDropOver();
 });
 const stopOsHover = onOsDropHover((zone) => {
   const root = composerRoot();
-  osDropOver = Boolean(zone && root && (zone === root || root.contains(zone)));
+  osDropOver = Boolean(zone && zone === root && !isDisabled.value && !props.readonly);
   syncDropOver();
 });
+
+function focusDropPoint(x: number, y: number) {
+  const root = field.value?.getEditorEl();
+  if (!root || isDisabled.value || props.readonly) return;
+  const point = document.caretPositionFromPoint?.(x, y);
+  const range = point ? null : document.caretRangeFromPoint?.(x, y);
+  const node = point?.offsetNode ?? range?.startContainer;
+  const offset = point?.offset ?? range?.startOffset;
+  if (!node || offset == null || !root.contains(node)) {
+    field.value?.focusEnd();
+    return;
+  }
+  root.focus();
+  const chip = (node instanceof Element ? node : node.parentElement)?.closest(".composer-chip");
+  if (chip?.parentNode === root) {
+    const rect = chip.getBoundingClientRect();
+    window.getSelection()?.collapse(root, Array.prototype.indexOf.call(root.childNodes, chip) + Number(x >= rect.left + rect.width / 2));
+  } else window.getSelection()?.collapse(node, offset);
+}
 
 function onNativeOsDrop(event: Event) {
   const paths = (event as CustomEvent<OsDropDetail>).detail?.paths ?? [];
@@ -185,6 +202,8 @@ function onNativeOsDrop(event: Event) {
   osDropOver = false;
   syncDropOver();
   if (!paths.length || isDisabled.value || props.readonly) return;
+  const { x, y } = (event as CustomEvent<OsDropDetail>).detail;
+  focusDropPoint(x, y);
   const entries = osPathEntries(paths);
   field.value?.beginExternalDrop();
   requestAnimationFrame(() => {
@@ -193,10 +212,12 @@ function onNativeOsDrop(event: Event) {
 }
 
 onMounted(() => {
+  document.addEventListener("selectionchange", onCaretMove);
   startOsFileDrop();
   composerRoot()?.addEventListener(OS_DROP_EVENT, onNativeOsDrop);
 });
 onBeforeUnmount(() => {
+  document.removeEventListener("selectionchange", onCaretMove);
   stopDragWatch();
   stopOsHover();
   composerRoot()?.removeEventListener(OS_DROP_EVENT, onNativeOsDrop);
@@ -690,7 +711,7 @@ async function refreshSuggestAnchor() {
 
 function onDragOver(event: DragEvent) {
   if (isDisabled.value || props.readonly) return;
-  if (!isWorkspaceFileDrag(event.dataTransfer)) return;
+  if (!isWorkspaceFileDrag(event.dataTransfer) && !event.dataTransfer?.types.includes("text/uri-list")) return;
   event.preventDefault();
   event.stopPropagation();
   if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
@@ -714,6 +735,7 @@ function onDrop(event: DragEvent) {
   if (fromTree) {
     event.preventDefault();
     event.stopPropagation();
+    focusDropPoint(event.clientX, event.clientY);
     emit("drop-workspace-file", fromTree);
     return;
   }
@@ -724,6 +746,7 @@ function onDrop(event: DragEvent) {
   // dataTransfer 在 handler 返回后可能被清空；先快照。
   // beginExternalDrop 会在下一帧还原 contenteditable（清掉系统默认插入），
   // 必须等还原后再通知父组件插 chip，否则 chip 会被一并清掉。
+  focusDropPoint(event.clientX, event.clientY);
   const entries = listOsDroppedEntries(event.dataTransfer);
   field.value?.beginExternalDrop();
   requestAnimationFrame(() => {
@@ -731,16 +754,48 @@ function onDrop(event: DragEvent) {
   });
 }
 
-function trailingText(nodes: ComposerNode[]) {
-  const text = nodes.map((node) => (node.type === "text" ? node.value : " ")).join("");
-  return text.split("\n").at(-1) ?? "";
+let triggerOffset = 0;
+
+function updateTrigger(nodes: ComposerNode[]) {
+  const root = field.value?.getEditorEl();
+  const offsets = root && readOffsets(root);
+  if (!offsets || offsets.start !== offsets.end || document.activeElement !== root || field.value?.isComposing()) {
+    closeSuggest();
+    return;
+  }
+  triggerOffset = offsets.start;
+  const prefix = editText(nodes).slice(0, triggerOffset).replaceAll("\ufffc", " ");
+  suggestTrigger.value = activeComposerTrigger(prefix);
+  void refreshSuggestAnchor();
+}
+
+function onCaretMove() {
+  if (suggestFromAttach.value || !suggestTrigger.value) return;
+  const root = field.value?.getEditorEl();
+  if (!root || document.activeElement !== root) return;
+  const offsets = readOffsets(root);
+  if (!offsets || offsets.start !== triggerOffset || offsets.end !== triggerOffset) {
+    updateTrigger(field.value?.snapshot() ?? []);
+  }
 }
 
 function onComposerChange(nodes: ComposerNode[]) {
   emit("change", nodes, props.draftKey);
   suggestFromAttach.value = false;
-  suggestTrigger.value = activeComposerTrigger(trailingText(nodes));
-  void refreshSuggestAnchor();
+  updateTrigger(nodes);
+}
+
+function replaceSuggestion(insert: ComposerNode[]) {
+  const trigger = suggestTrigger.value;
+  if (!trigger || !field.value) return;
+  const nodes = field.value.snapshot();
+  const token = suggestFromAttach.value ? "" : trigger.symbol + trigger.query;
+  const start = triggerOffset - token.length;
+  if (start < 0 || editText(nodes).slice(start, triggerOffset) !== token) return;
+  const { before } = splitAt(nodes, start);
+  const { after } = splitAt(nodes, triggerOffset);
+  if (insert.length && !/^\s/.test(editText(after))) insert.push({ type: "text", value: " " });
+  field.value.applyEdit([...before, ...insert, ...after], start + editText(insert).length);
 }
 
 const ENTITY_KINDS = new Set<ComposerEntityKind>([
@@ -748,14 +803,7 @@ const ENTITY_KINDS = new Set<ComposerEntityKind>([
 ]);
 
 function stripSuggestTrigger() {
-  const trigger = suggestTrigger.value;
-  if (!trigger) return;
-  // + 菜单假触发没有落在文本里；只有真正打了 @/#/ 才需要剥掉
-  const nodes = field.value?.snapshot() ?? [];
-  const next = removeComposerTrigger(nodes, trigger);
-  if (next === nodes) return;
-  field.value?.restore(next);
-  emit("change", next, props.draftKey);
+  if (!suggestFromAttach.value) replaceSuggestion([]);
 }
 
 async function onSuggestSelect(item: ComposerSuggestItem) {
@@ -790,7 +838,7 @@ async function onSuggestSelect(item: ComposerSuggestItem) {
       );
     }
     await nextTick();
-    field.value?.focusEnd();
+    field.value?.focus();
     return;
   }
   if (item.kind === "feishu") {
@@ -808,12 +856,8 @@ async function onSuggestSelect(item: ComposerSuggestItem) {
       label: item.label,
       detail: item.description ?? "",
     };
-    const next = replaceTriggerWithChip(field.value?.snapshot() ?? [], trigger, chip);
-    field.value?.restore(next);
-    emit("change", next, props.draftKey);
+    replaceSuggestion([chip]);
     closeSuggest();
-    await nextTick();
-    field.value?.focusEnd();
     return;
   }
   if (item.kind === "file") {
@@ -827,7 +871,7 @@ async function onSuggestSelect(item: ComposerSuggestItem) {
       isDirectory: item.isDirectory,
     });
     await nextTick();
-    field.value?.focusEnd();
+    field.value?.focus();
     return;
   }
   if (!ENTITY_KINDS.has(item.kind as ComposerEntityKind)) return;
@@ -839,14 +883,10 @@ async function onSuggestSelect(item: ComposerSuggestItem) {
     avatar: item.avatar,
     group: "",
   };
-  const next = item.id.startsWith("command:")
-    ? replaceSlashToken(field.value?.snapshot() ?? [], item.label.slice(1))
-    : replaceTriggerWithReference(field.value?.snapshot() ?? [], trigger, entity);
-  field.value?.restore(next);
-  emit("change", next, props.draftKey);
+  replaceSuggestion([item.id.startsWith("command:")
+    ? { type: "text", value: item.label }
+    : referenceNode(entity)]);
   closeSuggest();
-  await nextTick();
-  field.value?.focusEnd();
 }
 
 function closeSuggest() {
@@ -889,6 +929,8 @@ function openAttachMenu(defaultCategory: ComposerSuggestCategoryId = "file") {
   const category = suggestCategories.value.some((item) => item.id === defaultCategory)
     ? defaultCategory
     : (suggestCategories.value[0]?.id ?? "agent");
+  const root = field.value?.getEditorEl();
+  triggerOffset = (root && readOffsets(root))?.start ?? editText(field.value?.snapshot() ?? []).length;
   suggestFromAttach.value = true;
   suggestTrigger.value = { symbol: "@", category, query: "" };
   void refreshSuggestAnchor();
@@ -896,6 +938,11 @@ function openAttachMenu(defaultCategory: ComposerSuggestCategoryId = "file") {
 
 function onComposerKeydown(event: KeyboardEvent) {
   if (!suggestTrigger.value) return;
+  if (event.isComposing || event.keyCode === 229 || field.value?.isComposing()) return;
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+    if (event.key.startsWith("Arrow") || event.key === "Enter") closeSuggest();
+    return;
+  }
   suggestMenu.value?.handleKeydown(event);
 }
 
@@ -907,6 +954,7 @@ const field = ref<{
   insertMissing: (items: EditorSelectionContext[]) => void;
   insertText: (value: string) => void;
   restore: (nodes: ComposerNode[]) => void;
+  applyEdit: (nodes: ComposerNode[], caret: number) => void;
   snapshot: () => ComposerNode[];
   serialize: () => { text: string; nodes: ComposerNode[]; empty: boolean };
   isEmpty: () => boolean;
@@ -955,7 +1003,8 @@ defineExpose({
     :is="embedded ? 'div' : 'form'"
     ref="rootEl"
     class="chat-composer"
-    data-workspace-drop="composer"
+    :data-workspace-drop="isDisabled || readonly ? 'disabled-composer' : 'composer'"
+    @composer-drop-point="focusDropPoint($event.detail.x, $event.detail.y)"
     :class="{
       'footer-on-focus': footerMode === 'focus',
       'is-drop-over': dropOver,

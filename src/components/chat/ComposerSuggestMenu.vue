@@ -225,7 +225,7 @@ function updatePosition() {
   // 优先下方：下方够用，或比上方更宽裕时向下
   const placeBelow = spaceBelow >= Math.min(menuHeight, MIN_BELOW) || spaceBelow >= spaceAbove;
   placement.value = placeBelow ? "bottom" : "top";
-  const available = Math.max(160, placeBelow ? spaceBelow : spaceAbove);
+  const available = Math.max(0, placeBelow ? spaceBelow : spaceAbove);
   const maxHeight = Math.min(MENU_MAX_HEIGHT, available);
   const width = Math.min(MENU_MAX_WIDTH, window.innerWidth - VIEWPORT_MARGIN * 2);
   const left = clamp(anchor.left, VIEWPORT_MARGIN, window.innerWidth - width - VIEWPORT_MARGIN);
@@ -309,6 +309,8 @@ function loadMore(group: ComposerSuggestGroup) {
 }
 
 function handleKeydown(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229 || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return false;
+  if (event.target instanceof HTMLInputElement && ["ArrowLeft", "ArrowRight"].includes(event.key)) return false;
   if (activeCategory.value?.drill && event.key === "Escape" && drilledGroupId.value) {
     event.preventDefault();
     event.stopPropagation();

@@ -9,7 +9,44 @@ export type SurfaceCtlPayload = {
   path?: string | null;
   url?: string | null;
   line?: number | null;
+  tabId?: string | null;
 };
+
+export type BrowserTabHost = {
+  list: () => { tabId: string; url: string; active: boolean }[];
+  open: (url: string, tabId?: string) => string;
+  select: (tabId: string) => void;
+  close: (tabId: string) => Promise<unknown> | unknown;
+};
+
+/** `multara browser` 的标签操作。页面内的操作由后端直接驱动对应 webview。 */
+export async function handleBrowserTabCtl(
+  payload: SurfaceCtlPayload,
+  host: BrowserTabHost,
+): Promise<SurfaceCtlResult | null> {
+  const tabId = payload.tabId?.trim() || "";
+  const known = () => host.list().some((tab) => tab.tabId === tabId);
+  switch (payload.method) {
+    case "browser-tabs":
+      return { ok: true, value: { tabs: host.list() } };
+    case "browser-tab-open": {
+      const url = payload.url?.trim();
+      if (!url) return { ok: false, reason: "invalid", message: "缺少地址" };
+      if (tabId && !known()) return { ok: false, reason: "not_found", message: `tab ${tabId} not found` };
+      return { ok: true, value: { tabId: host.open(url, tabId || undefined) } };
+    }
+    case "browser-tab-select":
+      if (!known()) return { ok: false, reason: "not_found", message: `tab ${tabId} not found` };
+      host.select(tabId);
+      return { ok: true, value: { tabId } };
+    case "browser-tab-close":
+      if (!known()) return { ok: false, reason: "not_found", message: `tab ${tabId} not found` };
+      await host.close(tabId);
+      return { ok: true, value: { tabId } };
+    default:
+      return null;
+  }
+}
 
 export type SurfaceCtlResult =
   | { ok: true; value: unknown }

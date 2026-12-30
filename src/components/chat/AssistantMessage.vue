@@ -74,6 +74,12 @@ const store = useAppStore();
 const runOpen = computed(() =>
   messageRunOpen(props.message.runId ? store.runStates[props.message.runId]?.status : undefined),
 );
+const cursorRuntime = computed(() => {
+  const agent = store.data?.agents.find((item) => item.id === props.message.agentId);
+  const runtime = store.data?.runtimes.find((item) => item.id === agent?.runtimeId);
+  if (runtime?.provider === "cursor" || agent?.runtimeId === "cursor") return true;
+  return /cursor/i.test(props.message.failureReason ?? "");
+});
 
 // 工作流审批：带 action 的快捷操作直接决定 gate，不发聊天消息
 const decidedGate = ref(false);
@@ -498,6 +504,7 @@ const outboundRecipient = computed(() => {
         :message="message"
         :duplicate-count="duplicateCount"
         :allow-continue="allowContinue && !running"
+        :cursor-runtime="cursorRuntime"
         @continue="emit('pick-action', CONTINUE_ASSIGNMENT)"
       />
       <div v-else-if="message.messageKind === 'no_response'" class="empty-answer">
