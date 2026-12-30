@@ -1,12 +1,13 @@
 import { clearLastProjectsPath } from "../views/dashboard/last-projects-path";
-import { readStorage, removeStorage, writeStorage } from "../utils/safe-storage";
+import { flushStorage, readStorage, removeStorage, writeStorage } from "../utils/safe-storage";
 
 const REMOTE_HOST_KEY = "multara.remote-host";
 
 /** 当前界面操作的主机；整页生命周期内不变，切换主机时重载页面，让所有 store 按新主机重新初始化。 */
-const currentHostId = readStorage(REMOTE_HOST_KEY) || null;
+let currentHostId: string | null | undefined;
 
 export function remoteHostId(): string | null {
+  if (currentHostId === undefined) currentHostId = readStorage(REMOTE_HOST_KEY) || null;
   return currentHostId;
 }
 
@@ -17,11 +18,12 @@ export function projectsHomeAfterHostSwitch(path: string): string | null {
   return null;
 }
 
-export function switchHost(hostId: string | null) {
-  if (hostId === currentHostId) return;
+export async function switchHost(hostId: string | null) {
+  if (hostId === remoteHostId()) return;
   if (hostId) writeStorage(REMOTE_HOST_KEY, hostId);
   else removeStorage(REMOTE_HOST_KEY);
   clearLastProjectsPath();
+  await flushStorage();
   const hash = window.location.hash.replace(/^#/, "");
   const home = projectsHomeAfterHostSwitch(hash);
   if (!home) {

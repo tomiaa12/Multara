@@ -1,3 +1,4 @@
+import { appStorage } from "../../utils/safe-storage";
 import { normalizeBindPath } from "../../components/dashboard/workspace-picker";
 import type { Workspace } from "../../domain/types";
 
@@ -12,7 +13,7 @@ export type WorkspaceRestoreHint = {
 
 function readAll(): WorkspaceRestoreHint[] {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = appStorage.getItem(KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as WorkspaceRestoreHint[];
     return Array.isArray(parsed) ? parsed : [];
@@ -22,8 +23,8 @@ function readAll(): WorkspaceRestoreHint[] {
 }
 
 function writeAll(hints: WorkspaceRestoreHint[]) {
-  if (!hints.length) localStorage.removeItem(KEY);
-  else localStorage.setItem(KEY, JSON.stringify(hints));
+  if (!hints.length) appStorage.removeItem(KEY);
+  else appStorage.setItem(KEY, JSON.stringify(hints));
 }
 
 export function rememberRestoreHints(hints: WorkspaceRestoreHint[]) {

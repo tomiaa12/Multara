@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../../utils/safe-storage";
 import { computed, nextTick, ref, watch } from "vue";
 import { vMotion } from "../../ui/motion";
 import { copyText } from "../../utils/clipboard";
@@ -95,7 +96,7 @@ const REAL_BRANCH_WARN_KEY = "multara.scm.hideRealBranchWarn";
 
 function readHideRealBranchWarn() {
   try {
-    return localStorage.getItem(REAL_BRANCH_WARN_KEY) === "1";
+    return appStorage.getItem(REAL_BRANCH_WARN_KEY) === "1";
   } catch {
     return false;
   }
@@ -109,7 +110,7 @@ const showRealBranchWarn = computed(
 function dismissRealBranchWarn() {
   hideRealBranchWarn.value = true;
   try {
-    localStorage.setItem(REAL_BRANCH_WARN_KEY, "1");
+    appStorage.setItem(REAL_BRANCH_WARN_KEY, "1");
   } catch {
     // 存储不可用时只在本次会话内生效
   }

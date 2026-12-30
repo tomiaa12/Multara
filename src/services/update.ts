@@ -1,3 +1,4 @@
+import { appStorage } from "../utils/safe-storage";
 import { getVersion } from "@tauri-apps/api/app";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type CheckOptions, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
@@ -51,7 +52,7 @@ export async function currentVersion(): Promise<string> {
 
 function readPendingVersion(): string {
   try {
-    return localStorage.getItem(PENDING_KEY) ?? "";
+    return appStorage.getItem(PENDING_KEY) ?? "";
   } catch {
     return "";
   }
@@ -59,7 +60,7 @@ function readPendingVersion(): string {
 
 function writePendingVersion(version: string): void {
   try {
-    localStorage.setItem(PENDING_KEY, version);
+    appStorage.setItem(PENDING_KEY, version);
   } catch {
     /* ignore quota / private mode */
   }
@@ -67,7 +68,7 @@ function writePendingVersion(version: string): void {
 
 function clearPendingVersion(): void {
   try {
-    localStorage.removeItem(PENDING_KEY);
+    appStorage.removeItem(PENDING_KEY);
   } catch {
     /* ignore */
   }

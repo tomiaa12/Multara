@@ -1,4 +1,5 @@
 import { defineStore } from "pinia";
+import { flushStorage } from "../utils/safe-storage";
 import { computed, ref, watch } from "vue";
 import type { RemoteConnState, RemoteHello, RemoteHost, RemoteHostConnStatus, RemotePage, RemotePerm } from "../domain/remote";
 import { pendingSource } from "../components/remote/pending-source";
@@ -125,7 +126,8 @@ export const useRemoteStore = defineStore("remote", () => {
     switchHost(null);
   }
 
-  function reloadPage() {
+  async function reloadPage() {
+    await flushStorage();
     window.location.reload();
   }
 

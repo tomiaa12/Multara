@@ -10,9 +10,7 @@ import { showToast } from "./components/ui/toast";
 import { t } from "./i18n";
 import { forgetPersistedTerminalOpen } from "./stores/terminal-layout";
 import { forgetPersistedTerminalViews } from "./components/workbench/workbench-view";
-
-forgetPersistedTerminalOpen();
-forgetPersistedTerminalViews();
+import { loadUiState } from "./services/ui-state";
 
 function isEditableTarget(target: EventTarget | null) {
   return (
@@ -111,7 +109,6 @@ try {
 }
 
 installViewport();
-installWindowZoom();
 installNonCharacterInputGuard();
 
 if (import.meta.env.DEV && !isWebClient()) {
@@ -122,6 +119,10 @@ if (import.meta.env.DEV && !isWebClient()) {
 const HOST_CLOSED_TOAST_MS = 10_000;
 
 async function mountApp() {
+  await loadUiState();
+  forgetPersistedTerminalOpen();
+  forgetPersistedTerminalViews();
+  installWindowZoom();
   // App 与 router 会拉起 store，配对页不能提前加载它们
   const [{ default: App }, { router }] = await Promise.all([import("./App.vue"), import("./router")]);
   createApp(App)
@@ -156,6 +157,7 @@ async function mountPairing(session: WebSession) {
 async function bootWebClient() {
   const session = await fetchSession().catch(() => ({ paired: false, hostName: "", https: location.protocol === "https:" }));
   if (!session.paired) {
+    installWindowZoom();
     await mountPairing(session);
     return;
   }

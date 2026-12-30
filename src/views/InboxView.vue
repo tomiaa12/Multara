@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../utils/safe-storage";
 import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Archive, ArrowRight, ChevronLeft, Inbox as InboxIcon, MailOpen, Trash2 } from "@lucide/vue";
@@ -283,7 +284,7 @@ async function select(item: InboxItem) {
 }
 
 function readRailWidth() {
-  const stored = Number(localStorage.getItem(RAIL_WIDTH_KEY));
+  const stored = Number(appStorage.getItem(RAIL_WIDTH_KEY));
   if (stored >= RAIL_MIN_WIDTH && stored <= RAIL_MAX_WIDTH) return stored;
   return RAIL_DEFAULT_WIDTH;
 }
@@ -310,7 +311,7 @@ function beginRailResize(event: PointerEvent) {
     drag.flush();
     if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
     document.body.classList.remove("is-resizing-panels");
-    localStorage.setItem(RAIL_WIDTH_KEY, String(railWidth.value));
+    appStorage.setItem(RAIL_WIDTH_KEY, String(railWidth.value));
   };
   handle.addEventListener("pointermove", move);
   handle.addEventListener("pointerup", finish);

@@ -1,3 +1,4 @@
+import { appStorage } from "../utils/safe-storage";
 import { ref } from "vue";
 import type { TerminalTab } from "../components/workbench/TerminalPanel.vue";
 import * as backend from "../services/backend";
@@ -48,7 +49,7 @@ async function openWorkspaceTerminal(input: {
   profile?: string;
   groupId?: string;
 }): Promise<TerminalTab> {
-  const profile = input.profile || localStorage.getItem("multara.terminal.defaultProfile") || undefined;
+  const profile = input.profile || appStorage.getItem("multara.terminal.defaultProfile") || undefined;
   let id = "";
   let live = true;
   let message = "";

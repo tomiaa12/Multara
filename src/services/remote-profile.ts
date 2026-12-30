@@ -36,8 +36,7 @@ export async function saveLocalProfile(profile: LocalProfile) {
 }
 
 /**
- * 开发页（localhost）和生产包的 localStorage 各存一份。
- * 数据库 `remote.host_face` 才是两边共用的本机头像和名称。
+ * 数据库 `remote.host_face` 是发布给其他设备的本机头像和名称。
  * 库里已有档案时以库为准，并回写这一侧缓存；库是空的才把本侧缓存迁进去。
  */
 export async function adoptPublishedProfile(): Promise<LocalProfile> {

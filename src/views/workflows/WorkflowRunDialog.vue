@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../../utils/safe-storage";
 import { computed, reactive, ref } from "vue";
 import { Play, X } from "@lucide/vue";
 import { t } from "../../i18n";
@@ -17,7 +18,7 @@ const STORAGE_KEY = `multara.workflow.lastInputs.${props.workflowId}`;
 
 function readSaved(): Record<string, unknown> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = appStorage.getItem(STORAGE_KEY);
     return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
   } catch {
     return {};
@@ -102,7 +103,7 @@ async function submit() {
   try {
     const run = await backend.startWorkflowRun(props.workflowId, inputs, props.draft ?? false);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(inputs));
+      appStorage.setItem(STORAGE_KEY, JSON.stringify(inputs));
     } catch {
       // 存不下就算了
     }

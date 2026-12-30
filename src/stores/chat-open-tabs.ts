@@ -1,5 +1,5 @@
 import type { ChatMessage, ChatSession } from "../domain/types";
-import { removeStorage, writeStorage } from "../utils/safe-storage";
+import { appStorage, removeStorage, writeStorage } from "../utils/safe-storage";
 
 const STORAGE_KEY = "multara.chat.openTabs";
 
@@ -35,7 +35,7 @@ export function tabScope(projectId: string | null | undefined) {
 
 export function loadOpenTabsMap(): Record<string, string[]> {
   try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as unknown;
+    const parsed = JSON.parse(appStorage.getItem(STORAGE_KEY) ?? "{}") as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     return Object.fromEntries(
       Object.entries(parsed).filter((entry): entry is [string, string[]] =>
@@ -54,7 +54,7 @@ export function persistOpenTabsMap(map: Record<string, string[]>) {
 /** 每个需求 / 全局作用域上次选中的聊天 tab。 */
 export function loadActiveTabsMap(): Record<string, string> {
   try {
-    const parsed = JSON.parse(localStorage.getItem(ACTIVE_STORAGE_KEY) ?? "{}") as unknown;
+    const parsed = JSON.parse(appStorage.getItem(ACTIVE_STORAGE_KEY) ?? "{}") as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     return Object.fromEntries(
       Object.entries(parsed).filter(
@@ -72,7 +72,7 @@ export function persistActiveTabsMap(map: Record<string, string>) {
 
 export function loadLegacyDismissed(projectId: string | null | undefined) {
   try {
-    const parsed = JSON.parse(localStorage.getItem(`${DISMISSED_PREFIX}:${tabScope(projectId)}`) ?? "[]");
+    const parsed = JSON.parse(appStorage.getItem(`${DISMISSED_PREFIX}:${tabScope(projectId)}`) ?? "[]");
     return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : []);
   } catch {
     return new Set<string>();

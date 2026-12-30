@@ -17,7 +17,7 @@ import ShellTitlebar from "./components/shell/ShellTitlebar.vue";
 import { EXPANDED_CRUMB_LIMIT, MEDIUM_CRUMB_LIMIT, SHELL_TAB_IDS } from "./components/shell/shell";
 import { rememberAppRoute } from "./views/dashboard/last-app-route";
 import { lastProjectsPath, rememberProjectsPath } from "./views/dashboard/last-projects-path";
-import { readStorage, writeStorage } from "./utils/safe-storage";
+import { flushStorage, readStorage, writeStorage } from "./utils/safe-storage";
 import {
   BarChart3,
   Bot,
@@ -388,6 +388,7 @@ watch(
 
 async function quitWindow() {
   forceQuit = true;
+  await flushStorage();
   const windowRef = await currentWindow();
   try {
     await windowRef.destroy();

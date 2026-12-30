@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../utils/safe-storage";
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { ScrollText, User } from "@lucide/vue";
@@ -104,7 +105,7 @@ async function changeStatus(status: TaskStatus) {
 
 function persistCategories(next: RequirementCategoryState) {
   categories.value = next;
-  saveRequirementCategories(localStorage, next);
+  saveRequirementCategories(appStorage, next);
 }
 
 function createCategory(name: string) {

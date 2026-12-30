@@ -7,7 +7,7 @@
 import { computed, ref, watch, type Ref } from "vue";
 import { pushBackEntry } from "../ui/dismissable-layer";
 import { SIZE_CLASS, type SizeClass } from "../../ui/viewport";
-import { readStorage, writeStorage } from "../../utils/safe-storage";
+import { appStorage, readStorage, storageKeys, writeStorage } from "../../utils/safe-storage";
 
 export const WORKBENCH_LAYOUT = { single: "single", drawer: "drawer", panes: "panes" } as const;
 export type WorkbenchLayout = (typeof WORKBENCH_LAYOUT)[keyof typeof WORKBENCH_LAYOUT];
@@ -60,14 +60,10 @@ export function readWorkbenchView(projectId: string): WorkbenchView {
 
 /** 重启后不要回到上次的终端视图；没有会话时那一页是空的。 */
 export function forgetPersistedTerminalViews() {
-  if (typeof localStorage === "undefined") return;
-  const stale: string[] = [];
-  for (let index = 0; index < localStorage.length; index += 1) {
-    const key = localStorage.key(index);
-    if (!key?.startsWith("multara.workbench.view.")) continue;
-    if (localStorage.getItem(key) === WORKBENCH_VIEW.terminal) stale.push(key);
+  for (const key of storageKeys()) {
+    if (!key.startsWith("multara.workbench.view.")) continue;
+    if (appStorage.getItem(key) === WORKBENCH_VIEW.terminal) appStorage.removeItem(key);
   }
-  for (const key of stale) localStorage.removeItem(key);
 }
 
 export function sidebarTabForView(view: WorkbenchView) {

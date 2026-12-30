@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../../utils/safe-storage";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { createDragFrame } from "../../ui/drag-frame";
 import { useRoute } from "vue-router";
@@ -44,7 +45,7 @@ const SIDE_MIN = 280;
 const SIDE_MAX = 760;
 
 function readSideWidth(key: string, fallback: number) {
-  const value = Number(localStorage.getItem(key));
+  const value = Number(appStorage.getItem(key));
   return Number.isFinite(value) ? Math.min(SIDE_MAX, Math.max(SIDE_MIN, value)) : fallback;
 }
 
@@ -74,7 +75,7 @@ function beginSideResize(which: "drawer" | "overview", event: PointerEvent) {
     drag.flush();
     if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
     document.body.classList.remove("is-resizing-panels");
-    localStorage.setItem(which === "drawer" ? DRAWER_WIDTH_KEY : OVERVIEW_WIDTH_KEY, String(width.value));
+    appStorage.setItem(which === "drawer" ? DRAWER_WIDTH_KEY : OVERVIEW_WIDTH_KEY, String(width.value));
   };
   handle.addEventListener("pointermove", move);
   handle.addEventListener("pointerup", finish);

@@ -1,3 +1,4 @@
+import { appStorage } from "../utils/safe-storage";
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 import { dictationService, type DictationPhase } from "../dictation/dictation-service";
@@ -11,7 +12,7 @@ export const useDictationStore = defineStore("dictation", () => {
   const phase = ref<DictationPhase>("idle");
   const activeTargetId = ref<string | null>(null);
   const lastError = ref<string | null>(null);
-  const onboarded = ref(localStorage.getItem(ONBOARDING_KEY) === "1");
+  const onboarded = ref(appStorage.getItem(ONBOARDING_KEY) === "1");
   const showOnboarding = ref(false);
   const supported = ref(isSystemSpeechSupported());
   /** 后端判定不可用的原因代码（如 devBuild），用于设置页说明。 */
@@ -38,7 +39,7 @@ export const useDictationStore = defineStore("dictation", () => {
 
   function markOnboarded() {
     onboarded.value = true;
-    localStorage.setItem(ONBOARDING_KEY, "1");
+    appStorage.setItem(ONBOARDING_KEY, "1");
     showOnboarding.value = false;
   }
 

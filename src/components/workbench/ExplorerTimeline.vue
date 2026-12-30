@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../../utils/safe-storage";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { GitHistoryItem } from "../../domain/types";
 import { copyText as writeClipboard } from "../../utils/clipboard";
@@ -64,11 +65,11 @@ registerLocalHistory(previewLocal);
 const gitItems = ref<GitHistoryItem[]>([]);
 const loading = ref(false);
 const hasMore = ref(false);
-const localSource = ref(localStorage.getItem("multara.explorer.timelineLocal") !== "0");
-const gitSource = ref(localStorage.getItem("multara.explorer.timelineGit") !== "0");
+const localSource = ref(appStorage.getItem("multara.explorer.timelineLocal") !== "0");
+const gitSource = ref(appStorage.getItem("multara.explorer.timelineGit") !== "0");
 const filterMenu = ref<{ x: number; y: number } | null>(null);
 const rowMenu = ref<{ x: number; y: number; id: string; source: "local" | "git" } | null>(null);
-const pinned = ref(localStorage.getItem("multara.explorer.timelinePin") === "1");
+const pinned = ref(appStorage.getItem("multara.explorer.timelinePin") === "1");
 const pinnedTarget = ref<{ workspaceId: string; path: string } | null>(null);
 const historyTick = ref(0);
 const stopHistory = onLocalHistoryChange(() => {
@@ -166,11 +167,11 @@ watch(
 function toggleSource(id: string) {
   if (id === "local") {
     localSource.value = !localSource.value;
-    localStorage.setItem("multara.explorer.timelineLocal", localSource.value ? "1" : "0");
+    appStorage.setItem("multara.explorer.timelineLocal", localSource.value ? "1" : "0");
   }
   if (id === "git") {
     gitSource.value = !gitSource.value;
-    localStorage.setItem("multara.explorer.timelineGit", gitSource.value ? "1" : "0");
+    appStorage.setItem("multara.explorer.timelineGit", gitSource.value ? "1" : "0");
   }
   filterMenu.value = null;
 }
@@ -183,7 +184,7 @@ function openFilter(event: MouseEvent) {
 
 function togglePin() {
   pinned.value = !pinned.value;
-  localStorage.setItem("multara.explorer.timelinePin", pinned.value ? "1" : "0");
+  appStorage.setItem("multara.explorer.timelinePin", pinned.value ? "1" : "0");
   if (pinned.value && props.path) {
     pinnedTarget.value = { workspaceId: props.workspaceId, path: props.path };
   }

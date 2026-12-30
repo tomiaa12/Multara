@@ -22,6 +22,8 @@ const STORAGE_KEY = "multara.localHistory";
 const MAX_PER_FILE = 20;
 const MAX_ENTRIES = 200;
 const MAX_CONTENT = 200_000;
+/** 整份历史存在同一个值里，每次保存都会整份重写，所以限制总大小。 */
+const MAX_STORED = 2_500_000;
 /** 配额超限时每次重试淘汰的最旧条目比例。 */
 const EVICT_RATIO = 0.25;
 /** 明显的密钥 / 凭据文件，内容不写进 localStorage。 */
@@ -58,7 +60,9 @@ function readStored(): LocalHistoryEntry[] {
 /** 条目按新到旧排列；配额超限时从末尾淘汰最旧的再试，只剩最新一条仍失败就放弃写入（不清空已有历史）。 */
 function writeStored(entries: LocalHistoryEntry[]) {
   let kept = [...entries].sort((a, b) => b.savedAt - a.savedAt);
-  while (!writeStorage(STORAGE_KEY, JSON.stringify(kept))) {
+  for (;;) {
+    const body = JSON.stringify(kept);
+    if ((body.length <= MAX_STORED || kept.length <= 1) && writeStorage(STORAGE_KEY, body)) break;
     if (kept.length <= 1) return;
     kept = kept.slice(0, Math.max(1, Math.floor(kept.length * (1 - EVICT_RATIO))));
   }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../utils/safe-storage";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { Maximize2, Minimize2, Plus, X } from "@lucide/vue";
@@ -148,7 +149,7 @@ watch(agents, (list) => {
 
 function persistCategories(next: RequirementCategoryState) {
   categories.value = next;
-  saveRequirementCategories(localStorage, next);
+  saveRequirementCategories(appStorage, next);
 }
 
 function createCategory(name: string) {

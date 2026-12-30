@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../../utils/safe-storage";
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { Copy, GitBranch, History, LayoutGrid, Plus, RotateCcw, Rows3, Trash2, Upload } from "@lucide/vue";
@@ -155,11 +156,11 @@ async function remove(item: WorkflowSummary) {
 }
 
 const VIEW_KEY = "multara.workflow.listView";
-const listView = ref<"list" | "card">(localStorage.getItem(VIEW_KEY) === "card" ? "card" : "list");
+const listView = ref<"list" | "card">(appStorage.getItem(VIEW_KEY) === "card" ? "card" : "list");
 
 function setListView(mode: "list" | "card") {
   listView.value = mode;
-  localStorage.setItem(VIEW_KEY, mode);
+  appStorage.setItem(VIEW_KEY, mode);
 }
 
 const isDev = import.meta.env.DEV;

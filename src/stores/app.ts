@@ -1,3 +1,4 @@
+import { appStorage } from "../utils/safe-storage";
 import { defineStore, getActivePinia } from "pinia";
 import { computed, getCurrentScope, ref, watch, type ComputedRef } from "vue";
 import { onAppEvent } from "../dev/dev-events";
@@ -45,7 +46,7 @@ const AGENTS_REFRESH_COALESCE_MS = 300;
 const DISMISSED_QUESTIONS_KEY = "multara.dismissedQuestions";
 function readDismissedQuestions(): string[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(DISMISSED_QUESTIONS_KEY) ?? "[]");
+    const parsed = JSON.parse(appStorage.getItem(DISMISSED_QUESTIONS_KEY) ?? "[]");
     return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
   } catch {
     return [];
@@ -1493,7 +1494,7 @@ export const useAppStore = defineStore("app", () => {
   const cliSeenKey = "multara.chat.cliSessionsSeen";
   const cliSeen = new Set<string>();
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(cliSeenKey) ?? "[]");
+    const saved: unknown = JSON.parse(appStorage.getItem(cliSeenKey) ?? "[]");
     if (Array.isArray(saved)) {
       for (const id of saved) if (typeof id === "string") cliSeen.add(id);
     }
@@ -1513,7 +1514,7 @@ export const useAppStore = defineStore("app", () => {
         }
       }
       try {
-        localStorage.setItem(cliSeenKey, JSON.stringify([...cliSeen]));
+        appStorage.setItem(cliSeenKey, JSON.stringify([...cliSeen]));
       } catch {
         // 同上。
       }
@@ -1865,7 +1866,7 @@ export const useAppStore = defineStore("app", () => {
     const next = [...dismissedQuestions.value, messageId].slice(-200);
     dismissedQuestions.value = new Set(next);
     try {
-      localStorage.setItem(DISMISSED_QUESTIONS_KEY, JSON.stringify(next));
+      appStorage.setItem(DISMISSED_QUESTIONS_KEY, JSON.stringify(next));
     } catch {
       // 存储不可用时只在本次会话内生效
     }

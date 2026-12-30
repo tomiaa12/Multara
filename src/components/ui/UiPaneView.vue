@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../../utils/safe-storage";
 import { onBeforeUnmount, onMounted, provide, ref } from "vue";
 import {
   PANE_HEADER,
@@ -58,7 +59,7 @@ function readNumber(value: string | undefined) {
 function storedSize(pane: HTMLElement) {
   const key = pane.dataset.sizeKey;
   if (!key) return undefined;
-  const number = Number(localStorage.getItem(key));
+  const number = Number(appStorage.getItem(key));
   return Number.isFinite(number) && number > 0 ? number : undefined;
 }
 
@@ -236,7 +237,7 @@ function onPointerDown(event: PointerEvent) {
       if (item.dataset.fill === "true" || item.dataset.expanded !== "true") continue;
       const key = item.dataset.sizeKey;
       if (!key) continue;
-      localStorage.setItem(key, String(Math.round(item.getBoundingClientRect().height)));
+      appStorage.setItem(key, String(Math.round(item.getBoundingClientRect().height)));
     }
     dragging = false;
     layout(true);

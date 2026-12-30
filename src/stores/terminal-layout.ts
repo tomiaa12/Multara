@@ -1,3 +1,4 @@
+import { appStorage, storageKeys } from "../utils/safe-storage";
 /** 工作台 / 收件箱按需求记住终端面板是否打开。只留在这次运行里，重启后清空。 */
 
 const WORKBENCH_PREFIX = "multara.workbench.terminalOpen.";
@@ -12,16 +13,11 @@ function stateKey(surface: "workbench" | "inbox", projectId: string) {
 
 /** 清掉旧版写进 localStorage 的开关，避免重启后把空终端面板再打开。 */
 export function forgetPersistedTerminalOpen() {
-  if (typeof localStorage === "undefined") return;
-  const stale: string[] = [];
-  for (let index = 0; index < localStorage.length; index += 1) {
-    const key = localStorage.key(index);
-    if (!key) continue;
+  for (const key of storageKeys()) {
     if (key === INBOX_LEGACY_KEY || key.startsWith(WORKBENCH_PREFIX) || key.startsWith(INBOX_PREFIX)) {
-      stale.push(key);
+      appStorage.removeItem(key);
     }
   }
-  for (const key of stale) localStorage.removeItem(key);
 }
 
 forgetPersistedTerminalOpen();

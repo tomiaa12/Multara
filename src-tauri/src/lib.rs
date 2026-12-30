@@ -75,6 +75,7 @@ pub mod terminal_ctl;
 mod testing;
 pub mod text_search;
 pub mod ui_host;
+mod ui_state;
 pub mod usage;
 pub mod warm_pool;
 pub mod webhook;
@@ -388,6 +389,8 @@ pub fn run() {
             extension::commands::scaffold_extension,
             extension::commands::restore_example_extension,
             sync_app_locale,
+            ui_state::load_ui_state,
+            ui_state::save_ui_state,
             workflow::commands::list_workflows,
             workflow::commands::get_workflow,
             workflow::commands::create_workflow,

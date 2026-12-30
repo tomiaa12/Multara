@@ -1,3 +1,4 @@
+import { readStorage } from "../../utils/safe-storage";
 import { ref, type Ref } from "vue";
 
 export const REQUIREMENT_STATUS_KEY = "multara.requirement-statuses";
@@ -111,16 +112,8 @@ export function saveRequirementStatuses(storage: Pick<Storage, "setItem">, state
 let sharedState: Ref<RequirementStatusState> | null = null;
 
 export function sharedRequirementStatuses(): Ref<RequirementStatusState> {
-  sharedState ??= ref(loadRequirementStatuses(safeLocalStorage()));
+  sharedState ??= ref(loadRequirementStatuses({ getItem: readStorage }));
   return sharedState;
-}
-
-function safeLocalStorage(): Storage | null {
-  try {
-    return localStorage;
-  } catch {
-    return null;
-  }
 }
 
 export function reorderRequirementStatuses(state: RequirementStatusState, orderedIds: string[]): RequirementStatusState {

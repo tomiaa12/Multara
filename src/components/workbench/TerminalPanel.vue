@@ -2,7 +2,7 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { vMotion } from "../../ui/motion";
 import { canReadClipboard, copyText } from "../../utils/clipboard";
-import { readStorage, writeStorage } from "../../utils/safe-storage";
+import { appStorage, readStorage, writeStorage } from "../../utils/safe-storage";
 import { Terminal } from "@xterm/xterm";
 import type { ILink, IMarker } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -585,7 +585,7 @@ function showOverlay(text: string) {
 
 function setFontSize(size: number) {
   const next = Math.min(TERMINAL_MAX_FONT_SIZE, Math.max(TERMINAL_MIN_FONT_SIZE, Math.round(size)));
-  localStorage.setItem(TERMINAL_FONT_SIZE_KEY, String(next));
+  appStorage.setItem(TERMINAL_FONT_SIZE_KEY, String(next));
   for (const host of hosts.values()) {
     host.term.options.fontSize = next;
     host.fit.fit();

@@ -1,3 +1,4 @@
+import { appStorage } from "../utils/safe-storage";
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 import {
@@ -15,7 +16,7 @@ const OVERRIDE_KEY = "multara.editor.languageOverrides";
 
 function loadOverrides(): Record<string, string> {
   try {
-    const raw = localStorage.getItem(OVERRIDE_KEY);
+    const raw = appStorage.getItem(OVERRIDE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object") return {};
@@ -67,7 +68,7 @@ export const useEditorStatusStore = defineStore("editor-status", () => {
   const indentText = computed(() => indentLabel(insertSpaces.value, tabSize.value));
 
   function persistOverrides() {
-    localStorage.setItem(OVERRIDE_KEY, JSON.stringify(overrides.value));
+    appStorage.setItem(OVERRIDE_KEY, JSON.stringify(overrides.value));
   }
 
   function setLanguages(items: EditorLanguageOption[]) {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../utils/safe-storage";
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import {
   Archive,
@@ -205,7 +206,7 @@ function setFilter(next: string) {
 
 function persistStatuses(next: RequirementStatusState) {
   statuses.value = next;
-  saveRequirementStatuses(localStorage, next);
+  saveRequirementStatuses(appStorage, next);
 }
 
 function statusTaken(id: string, name: string): boolean {
@@ -247,7 +248,7 @@ function onStatusPick(id: string) {
 
 function persistCategories(next: RequirementCategoryState) {
   categories.value = next;
-  saveRequirementCategories(localStorage, next);
+  saveRequirementCategories(appStorage, next);
 }
 
 function toggleCategory(id: string) {

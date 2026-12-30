@@ -37,7 +37,7 @@ description: >-
 | MCP | `Resource`，`kind: "mcp"` | |
 | 自动化 | `Automation`（`automations`） | 不是工作流 |
 | 工作流 | `Workflow`；一次执行是 workflow run | 不是自动化，也不是聊天里的运行 |
-| 标签 | `RequirementCategory`，存在 localStorage `multara.requirement-categories` | 不是状态 |
+| 标签 | `RequirementCategory`，存在界面状态 `multara.requirement-categories`（`src/utils/safe-storage.ts`，桌面端落在 SQLite `ui_state`） | 不是状态 |
 | 状态、已归档、工作中、开发中 | `RequirementStatus`，`multara.requirement-statuses`。归档时间是 `Project.archivedAt` | 「工作中」还表示当前有运行 |
 | 终端 | `TerminalPanel` + `src/stores/terminal-sessions.ts` | 运行时登录终端是另一个组件 |
 | 远程 | `src/views/remote/`、`src/stores/remote.ts` | |

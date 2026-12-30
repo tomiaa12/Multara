@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../../utils/safe-storage";
 /*
  * 合并到其他分支：把当前工作区已提交的内容按顺序合到选中的目标分支，不切换当前分支。
  * 无冲突的在后台直接完成；有冲突的排到最后，一次只开一个临时 Worktree。
@@ -169,7 +170,7 @@ const hookDetails = computed(() => hookLines.value.slice(1));
 /** 常用列表全局共用：别的项目选过的分支名也留着，这个项目里存在才会显示。 */
 function readRecent() {
   try {
-    const parsed = JSON.parse(localStorage.getItem(MERGE_RECENT_KEY) ?? "[]");
+    const parsed = JSON.parse(appStorage.getItem(MERGE_RECENT_KEY) ?? "[]");
     return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
   } catch {
     return [];
@@ -248,7 +249,7 @@ function saveRecent() {
   const next = rememberMergeTargets(recent.value, picked.value.map((item) => item.name));
   recent.value = next;
   try {
-    localStorage.setItem(MERGE_RECENT_KEY, JSON.stringify(next));
+    appStorage.setItem(MERGE_RECENT_KEY, JSON.stringify(next));
   } catch {
     // 存不下时只在这次弹窗里有效
   }

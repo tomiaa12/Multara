@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../utils/safe-storage";
 import {
   computed,
   markRaw,
@@ -464,7 +465,7 @@ const searchView = ref<{
 const terminalOpen = ref(
   props.preview ? false : readProjectTerminalOpen("workbench", props.projectId ?? ""),
 );
-const terminalHeight = ref(Number(localStorage.getItem("multara.panel.terminalHeight")) || 240);
+const terminalHeight = ref(Number(appStorage.getItem("multara.panel.terminalHeight")) || 240);
 const previewTerminals = ref<TerminalTab[]>([]);
 const previewActiveTerminalId = ref("");
 const terminalTabs = props.preview ? previewTerminals : terminalSessions;
@@ -476,7 +477,7 @@ const visibleTerminalTabs = computed(() => {
   return terminalSessions.value.filter((item) => ids.has(item.workspaceId) && !item.pending);
 });
 const terminalProfiles = ref<backend.TerminalProfile[]>([]);
-const defaultTerminalProfile = ref(localStorage.getItem("multara.terminal.defaultProfile") || "");
+const defaultTerminalProfile = ref(appStorage.getItem("multara.terminal.defaultProfile") || "");
 const pendingTerminalProfile = ref<string | undefined>();
 const terminalPanel = ref<{ focus: () => void; fit: () => void; write: (id: string, text: string) => void } | null>(null);
 const terminalPick = ref(false);
@@ -513,7 +514,7 @@ const sourceControlPanel = ref<InstanceType<typeof SourceControlPanel> | null>(
 const gitChangeRefreshScheduler = createRefreshScheduler(refreshGitViews);
 const diskChangeRefreshScheduler = createRefreshScheduler(refreshWorkspaceAfterDiskChange);
 const leftPanelWidth = ref(
-  Number(localStorage.getItem("multara.workspace.leftWidth")) || 268,
+  Number(appStorage.getItem("multara.workspace.leftWidth")) || 268,
 );
 const treeMenu = ref<{
   x: number;
@@ -959,7 +960,7 @@ function workspaceById(id: string): Workspace | undefined {
   return workspaces.value.find((item) => item.id === id);
 }
 const rightPanelWidth = ref(
-  Number(localStorage.getItem("multara.workspace.rightWidth")) || 320,
+  Number(appStorage.getItem("multara.workspace.rightWidth")) || 320,
 );
 const workbenchEl = ref<HTMLElement | null>(null);
 const editorAreaEl = ref<HTMLElement | null>(null);
@@ -1371,11 +1372,11 @@ function beginResize(side: "left" | "right", event: PointerEvent) {
     if (handle.hasPointerCapture(event.pointerId))
       handle.releasePointerCapture(event.pointerId);
     document.body.classList.remove("is-resizing-panels");
-    localStorage.setItem(
+    appStorage.setItem(
       "multara.workspace.leftWidth",
       String(leftPanelWidth.value),
     );
-    localStorage.setItem(
+    appStorage.setItem(
       "multara.workspace.rightWidth",
       String(rightPanelWidth.value),
     );
@@ -1595,7 +1596,7 @@ const explorerCutKeys = explorer.cutKeys;
 const explorerDragOver = explorer.dragOver;
 let explorerChordK = false;
 let explorerChordTimer = 0;
-const outlineFollowCursor = ref(localStorage.getItem("multara.explorer.outlineFollow") !== "0");
+const outlineFollowCursor = ref(appStorage.getItem("multara.explorer.outlineFollow") !== "0");
 const outlinePane = ref<{ collapseAll: () => void } | null>(null);
 const openEditorsMenu = ref<{ x: number; y: number; tab: EditorTab } | null>(null);
 
@@ -3785,9 +3786,9 @@ function onOpenEditorAux(event: MouseEvent, tab: EditorTab) {
   if (event.button === 1) void closeEditorTab(tab, event);
 }
 
-const showOpenEditors = ref(localStorage.getItem("multara.explorer.showOpenEditors") !== "0");
-const showOutlineView = ref(localStorage.getItem("multara.explorer.showOutline") !== "0");
-const showTimeline = ref(localStorage.getItem("multara.explorer.showTimeline") !== "0");
+const showOpenEditors = ref(appStorage.getItem("multara.explorer.showOpenEditors") !== "0");
+const showOutlineView = ref(appStorage.getItem("multara.explorer.showOutline") !== "0");
+const showTimeline = ref(appStorage.getItem("multara.explorer.showTimeline") !== "0");
 const explorerViewMenu = ref<{ x: number; y: number } | null>(null);
 const timelinePane = ref<{
   openFilter: (event: MouseEvent) => void;
@@ -3814,7 +3815,7 @@ function toggleExplorerView(id: string) {
     : id === "outline"
       ? "multara.explorer.showOutline"
       : "multara.explorer.showTimeline";
-  localStorage.setItem(key, target.value ? "1" : "0");
+  appStorage.setItem(key, target.value ? "1" : "0");
   explorerViewMenu.value = null;
 }
 
@@ -3993,7 +3994,7 @@ function treeNameParts(entry: ExplorerRow) {
 
 function toggleOutlineFollow() {
   outlineFollowCursor.value = !outlineFollowCursor.value;
-  localStorage.setItem("multara.explorer.outlineFollow", outlineFollowCursor.value ? "1" : "0");
+  appStorage.setItem("multara.explorer.outlineFollow", outlineFollowCursor.value ? "1" : "0");
 }
 
 const quickOpenVisible = ref(false);
@@ -4267,7 +4268,7 @@ function patchTerminal(id: string, patch: Partial<TerminalTab>) {
 
 function setDefaultTerminalProfile(id: string) {
   defaultTerminalProfile.value = id;
-  localStorage.setItem("multara.terminal.defaultProfile", id);
+  appStorage.setItem("multara.terminal.defaultProfile", id);
 }
 
 async function openTerminalPath(payload: { path: string; isDirectory: boolean; line?: number; column?: number }) {
@@ -4490,7 +4491,7 @@ function beginTerminalResize(event: PointerEvent) {
   };
   const up = () => {
     drag.flush();
-    localStorage.setItem("multara.panel.terminalHeight", String(terminalHeight.value));
+    appStorage.setItem("multara.panel.terminalHeight", String(terminalHeight.value));
     document.body.classList.remove("is-resizing-row");
     handle?.removeEventListener("pointermove", move);
     handle?.removeEventListener("pointerup", up);

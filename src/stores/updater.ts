@@ -1,3 +1,4 @@
+import { appStorage } from "../utils/safe-storage";
 import { defineStore } from "pinia";
 import { ref } from "vue";
 import {
@@ -80,7 +81,7 @@ export const useUpdaterStore = defineStore("updater", () => {
     automaticUpdates = autoUpdateEnabled;
     let hasPending = false;
     try {
-      hasPending = Boolean(localStorage.getItem("multara.pendingUpdateVersion"));
+      hasPending = Boolean(appStorage.getItem("multara.pendingUpdateVersion"));
     } catch {
       hasPending = false;
     }

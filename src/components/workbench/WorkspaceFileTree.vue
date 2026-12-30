@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../../utils/safe-storage";
 import { computed, nextTick, ref, watch } from "vue";
 import type { Workspace } from "../../domain/types";
 import { t } from "../../i18n";
@@ -105,7 +106,7 @@ const nodes = computed<ExplorerRowNode[]>(() => buildExplorerRows({
 
 function readExpanded() {
   try {
-    const raw = JSON.parse(localStorage.getItem(storageKey.value) || "[]");
+    const raw = JSON.parse(appStorage.getItem(storageKey.value) || "[]");
     if (!Array.isArray(raw)) return new Set<string>();
     return new Set(raw.filter((item) => typeof item === "string"));
   } catch {
@@ -114,7 +115,7 @@ function readExpanded() {
 }
 
 function writeExpanded() {
-  localStorage.setItem(storageKey.value, JSON.stringify([...expanded.value]));
+  appStorage.setItem(storageKey.value, JSON.stringify([...expanded.value]));
 }
 
 async function loadDir(path: string) {

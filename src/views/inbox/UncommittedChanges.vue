@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../../utils/safe-storage";
 import { computed, onMounted, ref, watch } from "vue";
 import { t } from "../../i18n";
 import * as backend from "../../services/backend";
@@ -35,17 +36,17 @@ const emit = defineEmits<{
 const files = ref<CommitDiffFile[]>([]);
 const targets = ref<ScmOpenTarget[]>([]);
 const loading = ref(false);
-const sideBySide = ref(localStorage.getItem(SIDE_KEY) !== "0");
-const wordWrap = ref(localStorage.getItem(WRAP_KEY) !== "0");
-const filesOpen = ref(localStorage.getItem(FILES_KEY) !== "0");
-const filesMode = ref<"list" | "tree">(localStorage.getItem(MODE_KEY) === "tree" ? "tree" : "list");
-const filesPos = ref<"left" | "right">(localStorage.getItem(POS_KEY) === "left" ? "left" : "right");
+const sideBySide = ref(appStorage.getItem(SIDE_KEY) !== "0");
+const wordWrap = ref(appStorage.getItem(WRAP_KEY) !== "0");
+const filesOpen = ref(appStorage.getItem(FILES_KEY) !== "0");
+const filesMode = ref<"list" | "tree">(appStorage.getItem(MODE_KEY) === "tree" ? "tree" : "list");
+const filesPos = ref<"left" | "right">(appStorage.getItem(POS_KEY) === "left" ? "left" : "right");
 const expandEpoch = ref(0);
 const focusPath = ref("");
 const menu = ref<{ x: number; y: number } | null>(null);
 
 function remember(key: string, value: string) {
-  localStorage.setItem(key, value);
+  appStorage.setItem(key, value);
 }
 
 const menuItems = computed<ContextMenuItem[]>(() => [

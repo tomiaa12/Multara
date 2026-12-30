@@ -1,4 +1,4 @@
-/** 设置 / Skills / MCP 二级侧栏共用宽度 / 折叠（localStorage） */
+/** 设置 / Skills / MCP 二级侧栏共用宽度 / 折叠（界面状态存储） */
 export const SETTINGS_NAV_WIDTH_KEY = "multara.settings-nav-width";
 export const SETTINGS_NAV_COLLAPSED_KEY = "multara.settings-nav-collapsed";
 

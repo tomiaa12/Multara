@@ -1,3 +1,4 @@
+import { appStorage } from "../../utils/safe-storage";
 import type { ITerminalOptions, ITheme } from "@xterm/xterm";
 
 /**
@@ -78,7 +79,7 @@ export const TERMINAL_MIN_FONT_SIZE = 6;
 export const TERMINAL_MAX_FONT_SIZE = 40;
 
 export function terminalFontSize() {
-  const saved = Number(localStorage.getItem(TERMINAL_FONT_SIZE_KEY));
+  const saved = Number(appStorage.getItem(TERMINAL_FONT_SIZE_KEY));
   return saved >= TERMINAL_MIN_FONT_SIZE && saved <= TERMINAL_MAX_FONT_SIZE ? saved : TERMINAL_DEFAULT_FONT_SIZE;
 }
 

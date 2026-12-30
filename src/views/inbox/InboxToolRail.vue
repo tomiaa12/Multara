@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../../utils/safe-storage";
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { createDragFrame } from "../../ui/drag-frame";
@@ -224,7 +225,7 @@ const browserRequest = ref("");
 const browserRequestTarget = ref("");
 const terminalHeight = ref(readTerminalHeight());
 const profiles = ref<TerminalProfile[]>([]);
-const defaultProfile = ref(localStorage.getItem("multara.terminal.defaultProfile") || "");
+const defaultProfile = ref(appStorage.getItem("multara.terminal.defaultProfile") || "");
 const terminalPick = ref(false);
 const terminalPickQuery = ref("");
 const terminalPickIndex = ref(0);
@@ -356,7 +357,7 @@ let floatHostObserver: ResizeObserver | null = null;
 
 function readFloatTop() {
   try {
-    const raw = JSON.parse(localStorage.getItem(FLOAT_KEY) || "null");
+    const raw = JSON.parse(appStorage.getItem(FLOAT_KEY) || "null");
     if (typeof raw === "number") return raw;
     if (raw && typeof raw.y === "number") return raw.y;
   } catch {
@@ -394,7 +395,7 @@ function keepFloatInside() {
   const next = clampFloatTop(floatTop.value ?? headerOffset(host), host, nav);
   if (next === floatTop.value) return;
   floatTop.value = next;
-  localStorage.setItem(FLOAT_KEY, JSON.stringify(next));
+  appStorage.setItem(FLOAT_KEY, JSON.stringify(next));
 }
 
 const floatStyle = computed(() => {
@@ -448,7 +449,7 @@ function onFloatMove(event: PointerEvent) {
 }
 
 function onFloatUp() {
-  if (floatDrag?.moved && floatTop.value !== null) localStorage.setItem(FLOAT_KEY, JSON.stringify(floatTop.value));
+  if (floatDrag?.moved && floatTop.value !== null) appStorage.setItem(FLOAT_KEY, JSON.stringify(floatTop.value));
   floatDrag = null;
   floatDragging.value = false;
   document.body.classList.remove("is-dragging-inbox-float");
@@ -505,7 +506,7 @@ function addTerminalSelectionToChat(payload: { text: string; startLine: number; 
 }
 
 function readTerminalHeight() {
-  const stored = Number(localStorage.getItem(TERMINAL_HEIGHT_KEY));
+  const stored = Number(appStorage.getItem(TERMINAL_HEIGHT_KEY));
   if (stored >= TERMINAL_MIN_HEIGHT) return stored;
   return 240;
 }
@@ -527,17 +528,17 @@ const fileEditor = useInboxEditor({
 const editorError = fileEditor.error;
 
 function writeLayout() {
-  localStorage.setItem(INBOX_PANEL_WIDTH_KEY, String(panelWidth.value));
-  localStorage.setItem(INBOX_FILES_WIDTH_KEY, String(filesWidth.value));
+  appStorage.setItem(INBOX_PANEL_WIDTH_KEY, String(panelWidth.value));
+  appStorage.setItem(INBOX_FILES_WIDTH_KEY, String(filesWidth.value));
   if (props.kind !== "workflow" && props.kind !== "task") {
-    localStorage.setItem(INBOX_FILES_OPEN_KEY, filesWanted.value ? "1" : "0");
-    localStorage.setItem(INBOX_SURFACES_KEY, JSON.stringify(surfaces.value.map((item) => ({
+    appStorage.setItem(INBOX_FILES_OPEN_KEY, filesWanted.value ? "1" : "0");
+    appStorage.setItem(INBOX_SURFACES_KEY, JSON.stringify(surfaces.value.map((item) => ({
       kind: item.kind,
       deviceId: item.deviceId,
       deviceName: item.deviceName,
       devicePlatform: item.devicePlatform,
     }))));
-    localStorage.setItem("multara.inbox.activeSurface", activeSurface.value?.kind ?? "");
+    appStorage.setItem("multara.inbox.activeSurface", activeSurface.value?.kind ?? "");
   }
   if (railProjectId.value) {
     writeProjectTerminalOpen("inbox", railProjectId.value, terminalOpen.value);
@@ -1864,7 +1865,7 @@ function beginTerminalResize(event: PointerEvent) {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", finish);
     drag.flush();
-    localStorage.setItem(TERMINAL_HEIGHT_KEY, String(terminalHeight.value));
+    appStorage.setItem(TERMINAL_HEIGHT_KEY, String(terminalHeight.value));
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", finish);
@@ -1891,7 +1892,7 @@ async function killTerminal(id: string) {
 
 function setDefaultProfile(id: string) {
   defaultProfile.value = id;
-  localStorage.setItem("multara.terminal.defaultProfile", id);
+  appStorage.setItem("multara.terminal.defaultProfile", id);
 }
 
 function showBrowser(url: string) {

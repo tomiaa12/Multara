@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { appStorage } from "../../utils/safe-storage";
 import { computed, nextTick, ref, watch } from "vue";
 import type { GitCommitFile, GitHistoryItem, GitRepositoryStatus, Workspace } from "../../domain/types";
 import { copyText } from "../../utils/clipboard";
@@ -84,7 +85,7 @@ const previewHistory: GitHistoryItem[] = [
 ];
 
 const PAGE = 40;
-const collapsed = ref(localStorage.getItem("multara.scm.graphCollapsed") === "1");
+const collapsed = ref(appStorage.getItem("multara.scm.graphCollapsed") === "1");
 const graphExpanded = computed({
   get: () => !collapsed.value,
   set: (value: boolean) => {

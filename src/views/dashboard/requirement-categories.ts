@@ -1,3 +1,4 @@
+import { readStorage } from "../../utils/safe-storage";
 import { ref, type Ref } from "vue";
 
 export const REQUIREMENT_CATEGORY_KEY = "multara.requirement-categories";
@@ -89,16 +90,8 @@ let sharedState: Ref<RequirementCategoryState> | null = null;
 
 /** 所有视图共用一份，避免各自持有的旧副本在保存时互相覆盖。 */
 export function sharedRequirementCategories(): Ref<RequirementCategoryState> {
-  sharedState ??= ref(loadRequirementCategories(safeLocalStorage()));
+  sharedState ??= ref(loadRequirementCategories({ getItem: readStorage }));
   return sharedState;
-}
-
-function safeLocalStorage(): Storage | null {
-  try {
-    return localStorage;
-  } catch {
-    return null;
-  }
 }
 
 export function addRequirementCategory(

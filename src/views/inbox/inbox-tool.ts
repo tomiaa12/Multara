@@ -1,3 +1,4 @@
+import { appStorage } from "../../utils/safe-storage";
 import { devicePlatformOf } from "../../components/workbench/device-tab-icon";
 
 export const INBOX_TOOLS = ["changes", "files", "browser", "terminal"] as const;
@@ -50,14 +51,14 @@ export function isInboxToolId(value: string | null): value is InboxToolId {
 }
 
 export function readInboxTool(): InboxToolId | "" {
-  const stored = localStorage.getItem(INBOX_TOOL_STORAGE_KEY);
+  const stored = appStorage.getItem(INBOX_TOOL_STORAGE_KEY);
   if (isInboxToolId(stored)) return stored;
   return "";
 }
 
 export function readInboxToolTabs(): InboxToolId[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(INBOX_TOOL_TABS_KEY) || "[]");
+    const raw = JSON.parse(appStorage.getItem(INBOX_TOOL_TABS_KEY) || "[]");
     if (!Array.isArray(raw)) return [];
     const tabs: InboxToolId[] = [];
     for (const item of raw) {
@@ -70,21 +71,21 @@ export function readInboxToolTabs(): InboxToolId[] {
 }
 
 export function readInboxToolWidth(id: InboxToolId): number {
-  const stored = Number(localStorage.getItem(`${INBOX_TOOL_WIDTH_PREFIX}${id}`));
+  const stored = Number(appStorage.getItem(`${INBOX_TOOL_WIDTH_PREFIX}${id}`));
   if (stored >= INBOX_TOOL_MIN_WIDTH) return stored;
   return INBOX_TOOL_DEFAULT_WIDTH;
 }
 
 export function readInboxPanelWidth(): number {
-  const stored = Number(localStorage.getItem(INBOX_PANEL_WIDTH_KEY));
+  const stored = Number(appStorage.getItem(INBOX_PANEL_WIDTH_KEY));
   if (stored >= INBOX_TOOL_MIN_WIDTH) return stored;
-  const previous = INBOX_TOOLS.map((id) => Number(localStorage.getItem(`${INBOX_TOOL_WIDTH_PREFIX}${id}`)))
+  const previous = INBOX_TOOLS.map((id) => Number(appStorage.getItem(`${INBOX_TOOL_WIDTH_PREFIX}${id}`)))
     .find((width) => width >= INBOX_TOOL_MIN_WIDTH);
   return previous ?? INBOX_TOOL_DEFAULT_WIDTH;
 }
 
 export function readInboxFilesWidth(): number {
-  const stored = Number(localStorage.getItem(INBOX_FILES_WIDTH_KEY));
+  const stored = Number(appStorage.getItem(INBOX_FILES_WIDTH_KEY));
   if (stored >= INBOX_FILES_MIN_WIDTH) return stored;
   return INBOX_FILES_WIDTH;
 }
@@ -111,7 +112,7 @@ function parseSurface(item: unknown): InboxSurfaceTab | null {
 
 export function readInboxSurfaces(): InboxSurfaceTab[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(INBOX_SURFACES_KEY) || "null");
+    const raw = JSON.parse(appStorage.getItem(INBOX_SURFACES_KEY) || "null");
     if (Array.isArray(raw)) {
       const tabs: InboxSurfaceTab[] = [];
       const seenSingleton = new Set<InboxSurfaceId>();
