@@ -807,3 +807,4 @@ window.addEventListener("message", ({source,data})=>{
   parent.postMessage({type:"rendered",screens:document.querySelectorAll(".map-node").length,
     issues:document.querySelectorAll(".map-node .bad").length},"*");
 });
+parent.postMessage({type:"ready"},"*");

@@ -12,6 +12,7 @@ import UiButton from "../../components/ui/UiButton.vue";
 import { loadScmDiff } from "../../components/workbench/scm-diff";
 import { scmGroups, scmResourceLetter, type ScmGroupId, type ScmOpenTarget } from "../../components/workbench/scm-groups";
 import { fileNameOf } from "../../components/workbench/workspace-mode";
+import { beginWorkspaceFilePointerDrag, type WorkspaceFileDragPayload } from "../../components/chat/workspace-file-drag";
 
 const SIDE_KEY = "multara.inbox.uncommitted.sideBySide";
 const WRAP_KEY = "multara.inbox.uncommitted.wordWrap";
@@ -31,6 +32,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   "resize-side": [event: PointerEvent, invert?: boolean];
+  "attach-file": [file: WorkspaceFileDragPayload];
 }>();
 
 const files = ref<CommitDiffFile[]>([]);
@@ -63,10 +65,10 @@ const menuItems = computed<ContextMenuItem[]>(() => [
   { id: "pos-right", label: t("inbox.changes.filesRight"), checked: filesPos.value === "right" },
 ]);
 
-type FileRow = { key: string; depth: number; name: string; path: string; directory: boolean };
+type FileRow = { key: string; workspaceId: string; depth: number; name: string; path: string; directory: boolean };
 type DirNode = { dirs: Map<string, DirNode>; files: string[] };
 
-function treeRows(list: CommitDiffFile[]): FileRow[] {
+function treeRows(workspaceId: string, list: ScmOpenTarget[]): FileRow[] {
   const root: DirNode = { dirs: new Map(), files: [] };
   for (const file of list) {
     const parts = file.path.split("/");
@@ -85,11 +87,11 @@ function treeRows(list: CommitDiffFile[]): FileRow[] {
   const walk = (node: DirNode, prefix: string, depth: number) => {
     for (const [name, child] of node.dirs) {
       const path = prefix ? `${prefix}/${name}` : name;
-      flat.push({ key: `dir:${path}`, depth, name, path, directory: true });
+      flat.push({ key: `${workspaceId}:dir:${path}`, workspaceId, depth, name, path, directory: true });
       walk(child, path, depth + 1);
     }
     for (const filePath of node.files) {
-      flat.push({ key: filePath, depth, name: fileNameOf(filePath), path: filePath, directory: false });
+      flat.push({ key: `${workspaceId}:file:${filePath}`, workspaceId, depth, name: fileNameOf(filePath), path: filePath, directory: false });
     }
   };
   walk(root, "", 0);
@@ -98,15 +100,22 @@ function treeRows(list: CommitDiffFile[]): FileRow[] {
 
 const rows = computed<FileRow[]>(() => {
   if (filesMode.value === "list") {
-    return files.value.map((file) => ({
-      key: file.path,
+    return targets.value.map((file) => ({
+      key: `${file.workspaceId}:file:${file.path}`,
+      workspaceId: file.workspaceId,
       depth: 0,
       name: fileNameOf(file.path),
       path: file.path,
       directory: false,
     }));
   }
-  return treeRows(files.value);
+  const byWorkspace = new Map<string, ScmOpenTarget[]>();
+  for (const target of targets.value) {
+    const list = byWorkspace.get(target.workspaceId) ?? [];
+    list.push(target);
+    byWorkspace.set(target.workspaceId, list);
+  }
+  return [...byWorkspace].flatMap(([workspaceId, list]) => treeRows(workspaceId, list));
 });
 
 /** 无更改时不拆文件列表栏，避免主区与侧栏各显示一遍空状态。 */
@@ -194,8 +203,27 @@ function patchUncommittedFile(file: CommitDiffFile) {
   files.value = files.value.map((item) => (item.path === file.path ? file : item));
 }
 
+let draggingRow = "";
+
+function dragFile(row: FileRow, event: PointerEvent) {
+  const clearDrag = () => requestAnimationFrame(() => { draggingRow = ""; });
+  beginWorkspaceFilePointerDrag(event, {
+    workspaceId: row.workspaceId,
+    path: row.path,
+    isDirectory: row.directory,
+  }, {
+    label: row.name,
+    onStart: () => { draggingRow = row.key; },
+    onDrop: (file, zone) => {
+      clearDrag();
+      if (zone === "composer") emit("attach-file", file);
+    },
+    onCancel: clearDrag,
+  });
+}
+
 function pickFile(row: FileRow) {
-  if (row.directory) return;
+  if (row.directory || draggingRow === row.key) return;
   focusPath.value = row.path;
 }
 
@@ -295,6 +323,7 @@ defineExpose({ refresh: load });
           class="uncommitted-changes-file"
           :class="{ active: !row.directory && row.path === focusPath }"
           :style="{ paddingLeft: `${8 + row.depth * 12}px` }"
+          @pointerdown="dragFile(row, $event)"
           @click="pickFile(row)"
         >
           <FileTypeIcon :name="row.name" :directory="row.directory" />

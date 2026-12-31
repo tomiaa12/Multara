@@ -669,7 +669,13 @@ fn role_section(locale: &str, lead: Option<bool>) -> String {
         _ => "## 这次的角色",
     };
     match lead {
-        Some(true) => format!("{heading}\n{owner}"),
+        Some(true) => {
+            let delivery = match locale {
+                "zh-CN" | "zh-TW" => "给用户的最终答复必须能独立使用。用户要 SQL、代码、命令或配置时，把经过核对和修正的完整版本放在同一个可复制代码块里。不要让用户去协作记录里找上一版再拼起来。等待队友时只发必要且能影响用户当前操作的提醒。",
+                _ => "Make the final reply self-contained. When the user asks for SQL, code, a command, or configuration, include the complete corrected deliverable in one copyable code block. Do not ask the user to assemble it from earlier replies or collaboration records. While waiting for teammates, only send notices that affect what the user should do now.",
+            };
+            format!("{heading}\n{owner}\n\n{delivery}")
+        }
         Some(false) => format!("{heading}\n{assignee}"),
         None => {
             let preview = match locale {
@@ -820,6 +826,29 @@ fn memory_section(locale: &str, dir: &str, excerpt: &str) -> String {
     }
 }
 
+/// Delegations have their own lifecycle. In particular they never own the session task.
+pub fn delegation_rules(locale: &str) -> &'static str {
+    match locale {
+        "zh-CN" | "zh-TW" => "这是会话派单。单号仅用于派单关联，不能当作任务 ID。系统自动回传状态和结果。除非明确要求管理独立任务，不运行 task get/list/status/create。直接使用已提供的 Skill 和参数，仅在缺信息时按需读取目录或帮助。不要为例行操作读写记忆、检查环境或研究脚本源码。",
+        _ => "This is a session delegation. Its ID is not a task ID. Status and delivery are automatic. Skip task get/list/status/create unless explicitly managing a separate task. Use supplied skills and inputs directly. Only consult additional files or help for missing information. Skip routine memory writes, setup probes and source inspection.",
+    }
+}
+
+pub fn build_delegation(b: RuntimeBrief<'_>) -> String {
+    let text = brief_text(b.locale);
+    let role = role_section(b.locale, Some(false));
+    let rules = delegation_rules(b.locale);
+    let merge = if b.has_project_workspace {
+        merge_directive(b.locale, b.skill_root)
+    } else {
+        String::new()
+    };
+    format!("# Multara Agent Runtime\n{}\n## Agent Identity\n{} ({})\n{}\n## Workspace\n{}\n{}\n## Skills\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+        text.intro, b.agent_name, b.agent_id, b.identity_block, b.workspace, merge,
+        skill_note(b.locale, b.skill_root), b.user_skill_context, text.cli_notes,
+        role, rules, reply_style(b.locale), text.asking)
+}
+
 pub fn build(brief: RuntimeBrief<'_>) -> String {
     let text = brief_text(brief.locale);
     let skills = if brief.skill_names.is_empty() {
@@ -902,6 +931,9 @@ multara squad get <id>
 multara project list
 multara project get <id>
 multara runtime list
+Manage desktop test configurations and reports with `multara test --help`.
+`multara test create` saves a configuration, `multara test run <testId>` enqueues it, and `multara test runs <testId>`, `multara test status <runId>` and `multara test report <runId>` read execution results.
+
 multara device list
 multara device boot <id>
 multara device snapshot <id> -i
@@ -1148,6 +1180,41 @@ mod tests {
         assert!(!assigned.contains("你是本会话的负责人"));
         assert!(!assigned.contains("优先指派"));
         assert!(!assigned.contains("先查名单再派"));
+    }
+
+    #[test]
+    fn delegation_has_no_task_lifecycle_or_unrelated_memory() {
+        let brief = super::build_delegation(RuntimeBrief {
+            agent_id: "member",
+            agent_name: "Member",
+            identity_block: "member rules",
+            workspace: "/work",
+            skill_names: &[],
+            skill_root: "/skills",
+            user_skill_context: "assigned skill",
+            roster: "irrelevant roster",
+            has_project_workspace: true,
+            genui_enabled: false,
+            canvas_enabled: false,
+            terminal_enabled: false,
+            workflow_node: false,
+            locale: "zh-CN",
+            lead: Some(false),
+            memory_dir: "/memory",
+            memory_excerpt: "old activities",
+        });
+        assert!(brief.contains("不能当作任务 ID"));
+        assert!(brief.contains("assigned skill"));
+        assert!(brief.contains("member rules"));
+        assert!(brief.contains("/work"));
+        for unwanted in [
+            "MULTARA_TASK_ID",
+            "multara task get",
+            "old activities",
+            "irrelevant roster",
+        ] {
+            assert!(!brief.contains(unwanted));
+        }
     }
 
     #[test]

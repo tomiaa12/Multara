@@ -1,3 +1,4 @@
+import { liveAssistantText } from "../../domain/assistant-text";
 import type { RunPhase, RunStatus, TimelineItem } from "../../domain/types";
 import { resolveLocale, translate, type MessageKey } from "../../i18n";
 
@@ -257,22 +258,6 @@ export function shellFailed(item: PairedTool): boolean {
   }
 }
 
-/** 执行中只留标题。结束后：失败展开，有输出时给出预览，没有输出则等点击。 */
-export type ShellCardMode = "hidden" | "peek" | "full";
-
-export function shellCardMode(input: {
-  settled: boolean;
-  failed: boolean;
-  hasOutput: boolean;
-  user: ShellCardMode | null;
-}): ShellCardMode {
-  if (input.user) return input.user;
-  if (!input.settled) return "hidden";
-  if (input.failed) return "full";
-  if (input.hasOutput) return "peek";
-  return "hidden";
-}
-
 export function toolLineRange(item: TimelineItem | undefined): { start?: number; end?: number } {
   const input = resolvedInput(item);
   const start = numberField(input, ["offset", "start_line", "startLine", "line", "from"]);
@@ -481,18 +466,6 @@ export function timelineElapsedMs(items: TimelineItem[]): number | null {
 }
 
 /** 根级过程区：自然结束后收成「工作了 N」，用户主动停止则保持与运行中相同的展开流。 */
-export function processFoldCollapsed(input: {
-  running: boolean;
-  depth?: number;
-  blockCount: number;
-  runStatus?: RunStatus | null;
-}): boolean {
-  if (input.running || input.depth) return false;
-  if (input.blockCount <= 0) return false;
-  if (input.runStatus === "stopped") return false;
-  return true;
-}
-
 export function formatLiveElapsed(seconds: number, language?: string, hourKey: MessageKey = "chat.elapsedHour"): string {
   const elapsed = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(elapsed / 3600);
@@ -1210,25 +1183,26 @@ function isWorkBoundary(item: TimelineItem): boolean {
   return true;
 }
 
-/**
- * 工具分组和过程说明按时间穿插。最后一次工具之后的正文是总结，留在折叠外面。
- * 没有工具时正文仍是整段回答，不进过程区。
- */
-export function splitWorkAndSummary(items: TimelineItem[]): { work: TimelineItem[]; summary: string; hasWork: boolean } {
-  let lastBoundary = -1;
-  for (let index = 0; index < items.length; index += 1) {
-    if (isWorkBoundary(items[index])) lastBoundary = index;
+/** 正文按工具边界分段，已展示的段落始终留在过程折叠之外。 */
+export function splitWorkAndReply(items: TimelineItem[]) {
+  const work: TimelineItem[] = [];
+  const paragraphs: string[] = [];
+  let text: TimelineItem[] = [];
+  const finishParagraph = () => {
+    const paragraph = liveAssistantText(text).trimEnd();
+    if (paragraph.trim()) paragraphs.push(paragraph);
+    text = [];
+  };
+  for (const item of items) {
+    if (item.eventType === "text" && !item.parentCallId?.trim()) {
+      text.push(item);
+      continue;
+    }
+    work.push(item);
+    if (text.length && !item.parentCallId?.trim() && isWorkBoundary(item)) finishParagraph();
   }
-  if (lastBoundary < 0) {
-    return { work: items.filter((item) => item.eventType !== "text"), summary: "", hasWork: false };
-  }
-  const summary = items
-    .slice(lastBoundary + 1)
-    .filter((item) => item.eventType === "text" && item.content)
-    .map((item) => item.content ?? "")
-    .join("");
-  const work = items.filter((item, index) => index <= lastBoundary || item.eventType !== "text");
-  return { work, summary, hasWork: true };
+  if (text.length) finishParagraph();
+  return { work, paragraphs };
 }
 
 function blockFromNode(node: EventTreeNode, lifecycle: AgentLifecycle): TimelineBlock | undefined {

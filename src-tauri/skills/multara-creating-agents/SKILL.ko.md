@@ -35,3 +35,13 @@ Miku는 표시 이름, 작업 영역 메모(`instructions`), 런타임, 동시 �
 
 - 에이전트를 만들거나 크게 바꾸기 전에는 미리보기를 보여 주고 사람의 확인을 기다립니다.
 - 반복해서 필요한 능력은 specialist로 만들고, 모든 일을 스튜어드 에이전트에게 몰아주지 마세요.
+
+## multara skill run
+
+생성 또는 수정 전에 작업을 확인하고 --skills 로 Skill과 dependencies를 연결하세요. --agent 로 available을 확인하세요. 일반 Skill은 그대로 사용하세요. 새 스크립트나 변경된 스크립트는 에이전트 → Skills에서 사용자가 검토하고 승인해야 합니다. 직접 승인 파일을 작성하지 마세요. 조회에는 제공된 읽기 전용 skill run을 우선 사용하세요. Miku는 승인되고 인수가 명확할 때만 표시된 @action을 사용하고 그 외에는 자연어로 위임하세요.
+
+```sh
+multara skill actions example
+multara skill actions example --agent AGENT_ID
+multara skill run example --input '{"action":"lookup","id":"123"}'
+```

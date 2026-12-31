@@ -78,6 +78,7 @@ import SideNav, { type SideNavItem } from "./components/SideNav.vue";
 import TerminalActivity from "./components/workbench/TerminalActivity.vue";
 import RunningStatus from "./components/RunningStatus.vue";
 import { startRunningTerminalWatch } from "./stores/running-terminals";
+import { startTestCtlWatch } from "./stores/test-ctl";
 import { startSurfaceCtlWatch } from "./stores/surface-ctl";
 import { startTerminalCtlWatch } from "./stores/terminal-ctl";
 import TaskCreateDialog from "./views/TaskCreateDialog.vue";
@@ -566,6 +567,7 @@ onMounted(async () => {
   startRunningTerminalWatch();
   startTerminalCtlWatch();
   startSurfaceCtlWatch();
+  startTestCtlWatch();
   store.initialize();
   void remote.start();
   // 设置页、store 初始化都会直接改 data-theme，这里统一监听以同步标题栏图标。

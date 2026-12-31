@@ -1,4 +1,22 @@
 {
+  "本轮授权的飞书收件人与指定联系人不符，已跳过发送": {
+    "en": "Skipped sending because the authorized Feishu recipient does not match the intended contact.",
+    "zh-TW": "本輪授權的飛書收件人與指定聯絡人不符，已略過傳送",
+    "ja": "許可された Feishu の宛先が指定した連絡先と異なるため送信をスキップしました",
+    "ko": "승인된 Feishu 수신자가 지정된 연락처와 달라 전송을 건너뛰었습니다"
+  },
+  "缺少 --installation": {
+    "en": "Missing --installation",
+    "zh-TW": "缺少 --installation",
+    "ja": "--installation が必要です",
+    "ko": "--installation 누락"
+  },
+  "缺少 --open-id": {
+    "en": "Missing --open-id",
+    "zh-TW": "缺少 --open-id",
+    "ja": "--open-id が必要です",
+    "ko": "--open-id 누락"
+  },
   "只支持 http 和 https 地址": {
     "en": "Only http and https URLs are supported",
     "zh-TW": "只支援 http 和 https 網址",

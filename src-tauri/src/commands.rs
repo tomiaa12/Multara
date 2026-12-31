@@ -3698,10 +3698,40 @@ fn transfer_resource_blocking(
 }
 
 #[tauri::command]
-pub async fn save_agent(input: AgentInput, app: AppHandle) -> Result<Vec<Agent>, String> {
+pub async fn skill_action_previews(
+    agent_id: String,
+    skill_ids: Vec<String>,
+    app: AppHandle,
+) -> Result<Vec<serde_json::Value>, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    off_main(app, move |_| {
+        crate::executor::delegated_action::previews(&dir, &agent_id, &skill_ids)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn save_agent(
+    mut input: AgentInput,
+    action_changes: Option<std::collections::HashMap<String, Option<String>>>,
+    app: AppHandle,
+) -> Result<Vec<Agent>, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     let _span = crate::diag::span("save_agent");
     off_main(app, move |state| {
-        ops::agent::save(&mut *state.lock_db()?, input, true)
+        let mut db = state.lock_db()?;
+        let id = input
+            .id
+            .get_or_insert_with(|| uuid::Uuid::new_v4().to_string())
+            .clone();
+        let ids = input.skill_ids.clone();
+        crate::executor::delegated_action::save_with_grants(
+            &dir,
+            &id,
+            &ids,
+            action_changes.unwrap_or_default(),
+            || ops::agent::save(&mut db, input, true),
+        )
     })
     .await
 }

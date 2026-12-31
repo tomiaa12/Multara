@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SkillActions from "../components/SkillActions.vue";
+import type { ActionChanges } from "../services/backend";
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { vMotion } from "../ui/motion";
 import { vDetailsMotion } from "../ui/motion";
@@ -244,13 +246,14 @@ function onSelectAllSkills(event: Event) {
 let resourceSave: Promise<void> = Promise.resolve();
 
 /** Skill / MCP 开关即时保存；只提交授权列表，其余字段沿用已保存的值，不带上其它分区未保存的草稿 */
-function queueResourceSave() {
+function queueResourceSave(actionChanges?: ActionChanges) {
+  const agentId = agent.value?.id;
   const skillIds = [...draft.skillIds];
   const mcpIds = [...draft.mcpIds];
   // 串行保存，避免连续点击时后一次被前一次的结果覆盖
   resourceSave = resourceSave.then(async () => {
     const current = agent.value;
-    if (!current) return;
+    if (!current || current.id !== agentId) return;
     error.value = "";
     try {
       await store.saveAgent({
@@ -264,13 +267,14 @@ function queueResourceSave() {
         maxConcurrentTasks: current.maxConcurrentTasks,
         skillIds,
         mcpIds,
-      });
+      }, actionChanges);
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : String(cause);
       draft.skillIds = [...(agent.value?.skillIds ?? [])];
       draft.mcpIds = [...(agent.value?.mcpIds ?? [])];
     }
   });
+  return resourceSave;
 }
 
 function toggleResource(id: string, on: boolean) {
@@ -868,6 +872,7 @@ function openAgentInboxItem(item: InboxItem) {
               </nav>
               <UiInput v-model="resourceQuery" type="search" :placeholder="t('agent.searchResource', { kind: capabilityTab === 'skills' ? t('agent.cap.skills') : t('agent.cap.mcp') })" />
             </div>
+            <SkillActions v-if="capabilityTab === 'skills' && agent" :agent-id="agent.id" :skill-ids="draft.skillIds" :save="queueResourceSave" />
             <div v-if="capabilityTab === 'skills'" class="resource-batch">
               <label class="check-row">
                 <input

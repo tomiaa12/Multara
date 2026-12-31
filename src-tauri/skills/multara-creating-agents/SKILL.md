@@ -35,3 +35,13 @@ Miku 可以改显示名、工作区备注（`instructions`）、运行时和并�
 
 - 创建或大改智能体：先预览，等人确认。
 - 反复出现的能力做成 specialist，而不是把所有工作堆在总管身上。
+
+## multara skill run
+
+创建或更新时先检查本地 Skill 的动作。用 --skills 同时绑定它和 dependencies 列出的依赖。创建后用 --agent 核对 available。没有动作就按普通 Skill 使用。未授权或更新后请用户在智能体 → Skills 审查并授权，禁止自行写授权文件。运行时自动列出命令，查询优先用只读 skill run，避免反复探查终端。Miku 仅在参数明确、用户已授权且运行时列出对应命令时用 @action，其余用自然语言派单。
+
+```sh
+multara skill actions example
+multara skill actions example --agent AGENT_ID
+multara skill run example --input '{"action":"lookup","id":"123"}'
+```

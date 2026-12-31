@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SkillActions from "../components/SkillActions.vue";
+import type { ActionChanges } from "../services/backend";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { Boxes, LayoutGrid, Pencil, Plus, RefreshCw, Rows3, Search, Trash2, Users, X } from "@lucide/vue";
 import { useRoute } from "vue-router";
@@ -309,7 +311,9 @@ function squadMemberItems(squad: Squad) {
   });
 }
 
+const actionChanges = ref<ActionChanges>({});
 function editAgent(agent?: Agent) {
+  actionChanges.value = {};
   Object.assign(agentForm, agent ?? {
     id: undefined,
     name: "",
@@ -351,7 +355,7 @@ async function saveEditor() {
   busy.value = true;
   error.value = "";
   try {
-    if (editor.value === "agent") await store.saveAgent({ ...agentForm });
+    if (editor.value === "agent") await store.saveAgent({ ...agentForm }, actionChanges.value);
     if (editor.value === "squad") {
       const members = squadForm.memberAgentIds.includes(squadForm.leaderAgentId)
         ? squadForm.memberAgentIds
@@ -874,6 +878,7 @@ function runtimeSubtitle(runtime: Runtime) {
             </label>
             <small v-if="!availableAgentResources.some((item) => item.kind === 'skill')">{{ t("collection.noSkills") }}</small>
           </fieldset>
+          <SkillActions v-model:changes="actionChanges" :agent-id="agentForm.id" :skill-ids="agentForm.skillIds" />
           <fieldset>
             <legend>{{ t("collection.availableMcp") }}</legend>
             <label v-for="resource in availableAgentResources.filter((item) => item.kind === 'mcp')" :key="resource.id" class="check-row">

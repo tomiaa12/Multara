@@ -545,7 +545,7 @@ fn set_viewport(tab: &Tab, args: &Value) -> Result<Value> {
         let mut map = slots();
         let slot = map.entry(tab.label.clone()).or_default();
         slot.viewport = next;
-        next.or(slot.bounds.map(|(_, _, w, h)| (w, h)))
+        super::viewport_size(next, slot.bounds.map(|(_, _, w, h)| (w, h)), slot.visible)
     };
     if let Some((w, h)) = size {
         tab.webview

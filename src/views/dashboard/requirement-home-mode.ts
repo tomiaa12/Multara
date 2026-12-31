@@ -10,6 +10,7 @@ function readMode(): RequirementHomeMode {
 }
 
 export const requirementHomeMode = ref<RequirementHomeMode>(readMode());
+export const requestedRunProjectId = ref<string | null>(null);
 
 export function isRequirementHomeMode(value: string): value is RequirementHomeMode {
   return value === "code" || value === "run";

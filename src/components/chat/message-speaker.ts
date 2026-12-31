@@ -217,8 +217,8 @@ function cardForMemberReply(
 }
 
 /**
- * 每张派活卡片收回自己队员的回复。
- * 只有负责人的 @ 新开卡片。被派的人再 @ 别人，留在原来那张卡片里。
+ * 每张对话卡片收回这一路的回复。
+ * 只有负责人的派活、派单或 @ 新开卡片。被派的人再 @ 别人，留在原来那张卡片里。
  * 同一个队员被连续派了多张时，回复归到内容对得上的那张；对不上就归最近的一张。
  */
 export function assignmentReplies(
@@ -229,6 +229,7 @@ export function assignmentReplies(
   const latestFor = new Map<string, OpenCard>();
   const openCards = new Map<string, OpenCard[]>();
   const runCard = new Map<string, string>();
+  const cardByDelegation = new Map<string, string>();
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index];
     if (!message) continue;
@@ -236,12 +237,19 @@ export function assignmentReplies(
       latestFor.clear();
       openCards.clear();
       runCard.clear();
+      cardByDelegation.clear();
       continue;
     }
-    if (isLeaderAssignment(message) && message.audienceId && message.agentId) {
+    if (isHandoffMessage(message) && message.audienceId && message.agentId) {
       const home = message.agentId !== ownerId ? latestFor.get(message.agentId) : undefined;
-      if (home) {
+      const delegationId = messageDelegationId(message);
+      const memberCards = openCards.get(message.agentId) ?? [];
+      const handingBack = Boolean(home) && (message.audienceId === home?.leaderId || message.audienceId === ownerId);
+      const matchByContent = handingBack && memberCards.length > 1;
+      if (home && !matchByContent) {
         byAssignment.get(home.id)?.push(message);
+        if (message.runId) runCard.set(message.runId, home.id);
+        if (delegationId) cardByDelegation.set(delegationId, home.id);
         if (message.audienceId !== home.leaderId && message.audienceId !== ownerId) {
           latestFor.set(message.audienceId, home);
           const queued = openCards.get(message.audienceId) ?? [];
@@ -250,16 +258,36 @@ export function assignmentReplies(
         }
         continue;
       }
-      const card: OpenCard = {
-        id: message.id,
-        leaderId: message.agentId,
-        needles: assignmentNeedles(message.content),
-      };
-      byAssignment.set(message.id, []);
-      latestFor.set(message.audienceId, card);
-      const queued = openCards.get(message.audienceId) ?? [];
-      queued.push(card);
-      openCards.set(message.audienceId, queued);
+      if (!matchByContent) {
+        const existing = (!ownerId || message.agentId === ownerId)
+          ? latestFor.get(message.audienceId)
+          : undefined;
+        if (existing && message.messageKind === "message") {
+          byAssignment.get(existing.id)?.push(message);
+          continue;
+        }
+        if (!isHandoffOpener(message, ownerId)) continue;
+        const card: OpenCard = {
+          id: message.id,
+          leaderId: message.agentId,
+          needles: assignmentNeedles(message.content),
+        };
+        byAssignment.set(message.id, []);
+        latestFor.set(message.audienceId, card);
+        const queued = openCards.get(message.audienceId) ?? [];
+        queued.push(card);
+        openCards.set(message.audienceId, queued);
+        if (delegationId) cardByDelegation.set(delegationId, card.id);
+        continue;
+      }
+    }
+    const replyDelegationId = messageDelegationId(message)
+      ?? (message.audienceType === "agent" && message.audienceId && cardByDelegation.has(message.audienceId)
+        ? message.audienceId
+        : null);
+    if (replyDelegationId && cardByDelegation.has(replyDelegationId)) {
+      const cardId = cardByDelegation.get(replyDelegationId);
+      if (cardId && message.id !== cardId) byAssignment.get(cardId)?.push(message);
       continue;
     }
     if (
@@ -290,6 +318,25 @@ export function assignmentReplies(
   return byAssignment;
 }
 
+/** 只把紧随派活的回复画在卡片内，后续回复按原时间位置展示。 */
+export function chronologicalAssignmentReplies(messages: ChatMessage[], ownerId: string | null = null) {
+  const grouped = assignmentReplies(messages, ownerId);
+  const covered = coveredBridgeIds(messages);
+  const contiguous = new Map<string, ChatMessage[]>();
+  let active: { replies: Set<string>; visible: ChatMessage[] } | null = null;
+  for (const message of messages) {
+    if (covered.has(message.id)) continue;
+    if (active?.replies.has(message.id)) {
+      active.visible.push(message);
+      continue;
+    }
+    const replies = grouped.get(message.id);
+    active = replies ? { replies: new Set(replies.map((reply) => reply.id)), visible: [] } : null;
+    if (active) contiguous.set(message.id, active.visible);
+  }
+  return contiguous;
+}
+
 export function foldedAssignmentReplyIds(
   messages: ChatMessage[],
   ownerId: string | null = null,
@@ -306,7 +353,15 @@ export function cardRunningAgentIds(card: ChatMessage, replies: ChatMessage[]): 
   const ids: string[] = [];
   if (card.audienceId) ids.push(card.audienceId);
   for (const reply of replies) {
-    if (isLeaderAssignment(reply) && reply.audienceId && !ids.includes(reply.audienceId)) {
+    if (reply.agentId && reply.agentId !== card.agentId && !ids.includes(reply.agentId)) {
+      ids.push(reply.agentId);
+    }
+    if (
+      isHandoffMessage(reply)
+      && reply.audienceId
+      && reply.audienceId !== card.agentId
+      && !ids.includes(reply.audienceId)
+    ) {
       ids.push(reply.audienceId);
     }
   }
@@ -396,6 +451,29 @@ export function isLeaderAssignment(message: ChatMessage): boolean {
     && Boolean(message.audienceId);
 }
 
+function messageDelegationId(message: ChatMessage): string | null {
+  const raw = message.sourceMeta?.delegationId;
+  return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+}
+
+/** 智能体对另一位智能体说话：派活、派单，或普通 @。评论不算。 */
+export function isHandoffMessage(message: ChatMessage): boolean {
+  if (isLeaderAssignment(message)) return true;
+  if (message.role !== "assistant" || !message.agentId) return false;
+  if (message.messageKind === "card_note") return false;
+  return message.audienceType === "agent"
+    && Boolean(message.audienceId)
+    && message.audienceId !== message.agentId
+    && (message.messageKind === "message" || message.messageKind === "delegation");
+}
+
+/** 只有负责人能新开卡片；队员再 @ 别人时并进自己所在的那张卡。 */
+export function isHandoffOpener(message: ChatMessage, ownerId: string | null = null): boolean {
+  if (!isHandoffMessage(message) && !isLeaderAssignment(message)) return false;
+  if (isLeaderAssignment(message) || message.messageKind === "delegation") return true;
+  return !ownerId || message.agentId === ownerId;
+}
+
 /** 负责人把任务派给自己：会话里只出任务卡片，不画 @自己。 */
 export function isSelfAssignment(message: ChatMessage): boolean {
   return isLeaderAssignment(message) && message.agentId === message.audienceId;
@@ -464,49 +542,12 @@ export function shouldHideAssistantSpeaker(previous: ChatMessage | undefined, cu
 }
 
 /**
- * 派活后第一条对用户的助手回复：在其下方嵌子任务回复卡片。
- * 后续汇总回复不再重复嵌套。
- * 若时间线里已有被指派方 @ 回来的桥接消息，则不再嵌套（避免双份）。
+ * 子任务状态已经画在派活卡片里，负责人对用户的回复下面不再嵌一张等待卡。
  */
 export function subtaskEmbedForMessage(
-  messages: ChatMessage[],
-  index: number,
+  _messages: ChatMessage[],
+  _index: number,
 ): AssignmentSubtaskRef | null {
-  const current = messages[index];
-  if (!current || current.role !== "assistant") return null;
-  if (current.messageKind === "assignment" || current.audienceType === "agent") return null;
-
-  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-    const previous = messages[cursor];
-    if (!previous) continue;
-    if (previous.role === "user") break;
-    if (!isLeaderAssignment(previous)) continue;
-    const afterAssignment: ChatMessage[] = [];
-    for (let scan = cursor + 1; scan < messages.length; scan += 1) {
-      const item = messages[scan];
-      if (!item || item.role === "user") break;
-      afterAssignment.push(item);
-    }
-    const assigneeId = previous.audienceId;
-    // 父会话已有 B@A 桥接时不再嵌套，避免与真实对话双份
-    if (assigneeId && afterAssignment.some((item) =>
-      item.role === "assistant"
-      && item.audienceType === "agent"
-      && item.agentId === assigneeId
-      && item.messageKind !== "assignment"
-    )) {
-      return null;
-    }
-    const gap = messages.slice(cursor + 1, index);
-    if (gap.some((item) =>
-      item.role === "assistant"
-      && item.messageKind !== "assignment"
-      && item.audienceType !== "agent"
-    )) {
-      return null;
-    }
-    return parseAssignmentSubtask(previous.content);
-  }
   return null;
 }
 

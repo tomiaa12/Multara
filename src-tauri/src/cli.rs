@@ -31,9 +31,10 @@ multara — Multara 内置 CLI
   automation   list|get|create|update
   channel      list|get|enable|disable
   feishu       send --to <句柄> --text <正文>
-  skill        list|get|builtin|import
+  skill        list|get|builtin|import|actions|run
   runtime      list
   session      history|delegate|reference|cancel|discuss|next|note|resume|reply
+  test         create|list|get|update|run|runs|status|cancel|report
   terminal     list|read|open|run|write|focus
   browser      open|snapshot|click|fill|type|press|eval|screenshot
   device       list|boot|screen|snapshot|press|fill|gesture|tap|type|home
@@ -50,7 +51,7 @@ stdout 为 JSON。提示与 --help 走 stderr。解析 stdout 时不要 2>&1。
   MULTARA_SESSION_ID  当前聊天会话，用于继承需求
 ");
     let sessions = tr!("独立对话：默认使用当前对话关联的需求。目标对话忙时，新消息会排队。--notify 会在结束后把结果回传给发起的智能体。\n  multara session create [--project <id|name>]... [--agent <id|name> | --squad <id|name>] [--title <title>] (--message <text> | --message-file <path|-> | --empty) [--attach <path>]... [--mode auto|plan|agent] [--request-id <id>] [--notify]\n  multara session send <sessionId> [--project <id|name>] (--message <text> | --message-file <path|->) [--attach <path>]... [--mode auto|plan|agent] [--if-busy queue|reject] [--request-id <id>] [--notify]\n  multara session list [--project <id|name>] [--limit <n>]\n  multara session get <sessionId> [--run <runId>] [--limit <n>]\n  multara session wait <sessionId> [--run <runId>] [--timeout <seconds>]\n  multara session stop <sessionId> [--run <runId>]");
-    format!("{base}\n\n{sessions}")
+    format!("{base}\n\n{sessions}\n  multara skill actions <skill> [--agent <id>]\n  multara skill run <skill> --input <json>")
 }
 
 pub fn run() {
@@ -86,6 +87,7 @@ pub fn should_run_as_cli(args: &[String]) -> bool {
             | "mcp"
             | "runtime"
             | "session"
+            | "test"
             | "terminal"
             | "device"
             | "web"
@@ -105,6 +107,25 @@ pub fn run_args(
 ) -> Result<(), i32> {
     // 热进程不把这一轮的运行 id 写进环境，CLI 从覆盖文件读。
     crate::warm_pool::apply_task_env_overlay();
+    if args.first().map(String::as_str) == Some("test") {
+        if args.len() == 1
+            || matches!(args[1].as_str(), "--help" | "-h")
+            || args.get(2).is_some_and(|arg| arg == "--help")
+        {
+            let _ = writeln!(stderr, "{}", crate::testing::cli::help());
+            return Ok(());
+        }
+        return match crate::testing::cli::run(&args[1..]) {
+            Ok(output) => {
+                let _ = writeln!(stdout, "{output}");
+                Ok(())
+            }
+            Err(error) => {
+                let _ = writeln!(stderr, "{error}");
+                Err(1)
+            }
+        };
+    }
     // `-h` 只在开头才算求助，否则恰好等于 `-h` 的描述或评论会被吞掉。
     // canvas / terminal 有自己的 --help。
     let owns_help = matches!(
@@ -178,7 +199,10 @@ pub fn run_args(
             Err(output.code)
         };
     }
-    if matches!(args.first().map(String::as_str), Some("surface") | Some("browser")) {
+    if matches!(
+        args.first().map(String::as_str),
+        Some("surface") | Some("browser")
+    ) {
         let output = if args[0] == "browser" {
             crate::browser_cli::run(&args[1..])
         } else {
@@ -634,11 +658,19 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
                 .ok_or_else(|| tr!("渠道不存在"))?;
             ops::json(&channel_json(&installation))
         }
-        ("feishu", "send") => {
+        ("feishu", "send" | "send-checked") => {
             let handle = parsed.flag(&["to"]).ok_or_else(|| tr!("缺少 --to"))?;
             let text = parsed.flag(&["text"]).ok_or_else(|| tr!("缺少 --text"))?;
             let run_id = env::var("MULTARA_RUN_ID").map_err(|_| tr!("没有可发送的飞书收件人"))?;
-            crate::channel::feishu_send::send(db, &run_id, handle, text)
+            let expected = if verb == "send-checked" {
+                Some((
+                    parsed.flag(&["installation"]).ok_or_else(|| tr!("缺少 --installation"))?,
+                    parsed.flag(&["open-id"]).ok_or_else(|| tr!("缺少 --open-id"))?,
+                ))
+            } else {
+                None
+            };
+            crate::channel::feishu_send::send(db, &run_id, handle, text, expected)
         }
         ("channel", "enable") | ("channel", "disable") => {
             let id = id.ok_or_else(|| tr!("缺少渠道 id"))?;
@@ -649,6 +681,18 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
             )
             .map_err(|error| error.to_string())?;
             ops::json(&serde_json::json!({ "id": id, "enabled": enabled }))
+        }
+        ("skill", "actions") => {
+            let name = id.as_deref().ok_or("Missing skill name")?;
+            let skill = name.strip_prefix("skill:multara:").unwrap_or(name);
+            ops::json(&crate::executor::delegated_action::describe(
+                db, &app_data_dir()?, skill, parsed.flag(&["agent"]),
+            )?)
+        }
+        ("skill", "run") => {
+            let skill = id.as_deref().ok_or("Missing skill name")?;
+            let input = parsed.flag(&["input"]).ok_or("Missing --input JSON")?;
+            crate::executor::delegated_action::skill_run(db, &app_data_dir()?, skill, input)
         }
         ("skill", "list") => ops::json(&ops::skill::list_scanned()),
         ("mcp", "list") => ops::json(&ops::skill::list_mcp()),
@@ -1191,7 +1235,7 @@ fn ensure_workflow_node_scope(
                     | "edge"
                     | "input"
             )
-            | ("feishu", "send")
+            | ("feishu", "send" | "send-checked")
             | ("canvas", _)
     );
     if !foreign {

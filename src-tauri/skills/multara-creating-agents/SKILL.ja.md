@@ -35,3 +35,13 @@ Miku は、表示名、ワークスペースのメモ（`instructions`）、ラ�
 
 - エージェントを作成または大幅に変更する場合は、先にプレビューを提示し、人の確認を待ちます。
 - 繰り返し必要になる能力は specialist にし、すべての作業を執事エージェントに積み上げないようにします。
+
+## multara skill run
+
+作成・更新前にアクションを確認し、--skills で Skill と dependencies を追加します。--agent で available を確認します。通常の Skill はそのまま使います。新規・変更時はエージェント → Skills でユーザーに確認と承認を依頼し、承認ファイルを自分で書かないでください。照会には提示された読み取り専用の skill run を優先します。Miku は承認済みで引数が明確な場合のみ提示された @action を使い、それ以外は自然言語で依頼します。
+
+```sh
+multara skill actions example
+multara skill actions example --agent AGENT_ID
+multara skill run example --input '{"action":"lookup","id":"123"}'
+```

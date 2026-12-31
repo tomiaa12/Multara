@@ -34,6 +34,7 @@
     "@dicebear/collection": "^9.4.2",
     "@dicebear/core": "^9.4.3",
     "@guolao/vue-monaco-editor": "^1.6.0",
+    "@headlessui/vue": "^1.7.23",
     "@iconify-json/material-icon-theme": "^1.2.71",
     "@iconify-json/vscode-icons": "^1.2.77",
     "@iconify/vue": "^5.0.1",

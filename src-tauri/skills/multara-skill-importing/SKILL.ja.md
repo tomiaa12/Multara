@@ -19,3 +19,25 @@ Skill は、エージェントが読み込める操作手順です。組み込�
 - プラットフォームのオブジェクトを作成・変更する前に、対応する `multara-*` skill を読み込みます。
 - SKILL.md の全文をシステムプロンプトに貼り付けないでください。ランタイムの brief には名前だけを載せ、必要になったときにファイルを読みます。
 - `~/.multara/skills` はユーザー skill です。組み込みの `multara-*` と混在させないでください。
+
+## multara skill run
+
+CLI がある場合は SKILL.md の横に actions.json と scripts/index.mjs を用意します。照会のみ readOnly にし、必須項目と依存フォルダ名を記載します。関連プロジェクトには projectContext と project を使います。run-json と JSON 文字列を受け取り、検証して JSON オブジェクトを一つだけ出力します。更新時は SHA-256 を再計算し再承認します。インポートではフォルダ全体を保持し、未知のスクリプトを実行しません。
+
+```json
+{
+  "script": "index.mjs",
+  "sha256": "<SHA-256>",
+  "dependencies": [],
+  "guide": "Look up one item by id",
+  "actions": {"lookup": {"readOnly": true, "required": ["id"], "projectContext": false}}
+}
+```
+
+`node scripts/index.mjs run-json '{"action":"lookup","id":"123"}'` → `{"ok":true,"data":{}}`
+
+```sh
+multara skill actions example
+multara skill actions example --agent AGENT_ID
+multara skill run example --input '{"action":"lookup","id":"123"}'
+```

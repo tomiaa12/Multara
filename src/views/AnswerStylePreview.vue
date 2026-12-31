@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, onUnmounted, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import AssistantMessage from "../components/chat/AssistantMessage.vue";
 import AssignmentStack from "../components/chat/AssignmentStack.vue";
+import ChatQuestionCarousel from "../components/chat/ChatQuestionCarousel.vue";
+import { extractQuestions } from "../components/chat/question-block";
 import UserPrompt from "../components/chat/UserPrompt.vue";
 import {
   assignmentReplies,
   coveredBridgeIds,
-  foldedAssignmentReplyIds,
   sessionCardOwnerId,
   shouldHideAssistantSpeaker,
   speakerForMessage,
@@ -63,20 +64,36 @@ function speaker(message: ChatMessage, messages: ChatMessage[]) {
   );
 }
 
-function repliesOf(section: AnswerStyleSection, message: ChatMessage) {
+const sectionAssignments = computed(() => new Map(sections.value.map((section) => {
   const grouped = assignmentReplies(section.messages, ownerId.value);
-  const hidden = coveredBridgeIds(section.messages);
-  return (grouped.get(message.id) ?? []).filter((reply) => !hidden.has(reply.id));
+  const folded = coveredBridgeIds(section.messages);
+  for (const replies of grouped.values()) {
+    for (const reply of replies) folded.add(reply.id);
+  }
+  return [section.id, { grouped, folded }];
+})));
+
+const previewAnswers = ref<Record<string, string>>({});
+const questionCarousels = ref<Record<string, { focus: () => void }>>({});
+
+function previewQuestions(section: AnswerStyleSection) {
+  if (section.questionState !== "pending" || section.id in previewAnswers.value) return null;
+  for (const message of section.messages) {
+    if (message.role !== "assistant") continue;
+    const { questions } = extractQuestions(message.content, { genui: true });
+    if (questions.length) return { messageId: message.id, questions };
+  }
+  return null;
 }
 
-function foldedIds(section: AnswerStyleSection) {
-  const ids = foldedAssignmentReplyIds(section.messages, ownerId.value);
-  for (const id of coveredBridgeIds(section.messages)) ids.add(id);
-  return ids;
+function questionState(section: AnswerStyleSection) {
+  if (section.id in previewAnswers.value) return previewAnswers.value[section.id] ? "answered" : "skipped";
+  return section.questionState ?? null;
 }
 
-function assignmentMap(section: AnswerStyleSection) {
-  return assignmentReplies(section.messages, ownerId.value);
+function registerQuestionCarousel(id: string, instance: unknown) {
+  if (instance) questionCarousels.value[id] = instance as { focus: () => void };
+  else delete questionCarousels.value[id];
 }
 
 function embedSubtask(section: AnswerStyleSection, message: ChatMessage) {
@@ -134,7 +151,7 @@ function targetAvatar(message: ChatMessage) {
             view-only
           />
           <AssignmentStack
-            v-else-if="assignmentMap(section).has(message.id)"
+            v-else-if="sectionAssignments.get(section.id)?.grouped.has(message.id)"
             :session-id="ANSWER_STYLE_SESSION_ID"
           >
             <AssistantMessage
@@ -144,31 +161,47 @@ function targetAvatar(message: ChatMessage) {
               :allow-continue="false"
               :hide-speaker="hideSpeaker(section, message, messageIndex)"
               :embed-subtask="embedSubtask(section, message)"
-              :question-state="section.questionState ?? null"
+              :question-state="questionState(section)"
+              :question-answer="previewAnswers[section.id]"
+              :can-answer-question="previewQuestions(section)?.messageId === message.id"
+              @focus-question="questionCarousels[section.id]?.focus()"
               :ui-interactive="false"
+              in-card
             />
             <AssistantMessage
-              v-for="reply in repliesOf(section, message)"
+              v-for="reply in sectionAssignments.get(section.id)?.grouped.get(message.id) ?? []"
               :key="reply.id"
               :message="reply"
               :speaker="speaker(reply, section.messages)"
               :running="messageRunning(section, reply)"
               :allow-continue="false"
               :ui-interactive="false"
+              in-card
             />
           </AssignmentStack>
           <AssistantMessage
-            v-else-if="!foldedIds(section).has(message.id)"
+            v-else-if="!sectionAssignments.get(section.id)?.folded.has(message.id)"
             :message="message"
             :speaker="speaker(message, section.messages)"
             :running="messageRunning(section, message)"
             :allow-continue="false"
             :hide-speaker="hideSpeaker(section, message, messageIndex)"
             :embed-subtask="embedSubtask(section, message)"
-            :question-state="section.questionState ?? null"
+            :question-state="questionState(section)"
+              :question-answer="previewAnswers[section.id]"
+              :can-answer-question="previewQuestions(section)?.messageId === message.id"
+              @focus-question="questionCarousels[section.id]?.focus()"
             :ui-interactive="false"
           />
         </template>
+        <ChatQuestionCarousel
+          v-if="previewQuestions(section)"
+          :ref="(instance) => registerQuestionCarousel(section.id, instance)"
+          :questions="previewQuestions(section)?.questions ?? []"
+          :auto-focus="false"
+          @submit="previewAnswers[section.id] = $event"
+          @skip="previewAnswers[section.id] = ''"
+        />
       </div>
     </section>
   </div>

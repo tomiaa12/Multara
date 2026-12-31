@@ -88,15 +88,18 @@ export type Run = {
   turns?: { role: "user" | "assistant"; content: string }[];
   timeline?: TimelineItem[];
 };
+export type TestCliReceipt = { key: string; signature: string; value: unknown };
 export const state = reactive({
   plans: [] as Plan[],
   personas: templates.slice(),
   runs: [] as Run[],
   concurrency: 2,
+  cliReceipts: [] as TestCliReceipt[],
   error: "",
   ready: false,
 });
 const busy = new Set<string>();
+const stagedBatches = new Set<string>();
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 export async function data(key: string, data?: string) {
   if (!inTauri()) {
@@ -109,8 +112,8 @@ export async function data(key: string, data?: string) {
 }
 let writes = Promise.resolve();
 export function save() {
-  const { plans, personas, runs, concurrency } = state;
-  const snapshot = JSON.stringify({ plans, personas, runs, concurrency });
+  const { plans, personas, runs, concurrency, cliReceipts } = state;
+  const snapshot = JSON.stringify({ plans, personas, runs, concurrency, cliReceipts });
   const pending = writes
     .then(() => data("testing-v1", snapshot))
     .then(() => {});
@@ -120,7 +123,13 @@ export function save() {
   return pending;
 }
 export const active = (r: Run) => !r.end;
-export async function load() {
+let loading: Promise<void> | null = null;
+export function load() {
+  if (state.ready) return Promise.resolve();
+  loading ??= loadState().finally(() => { loading = null; });
+  return loading;
+}
+async function loadState() {
   try {
     if (inTauri() && navigator.locks) {
       const acquired = await new Promise<boolean>((resolve, reject) => {
@@ -206,16 +215,20 @@ export function validate(p: Plan) {
   if (lines.length > p.limit) throw Error(tt("步骤数量超过上限"));
   return lines;
 }
-export function enqueue(p: Plan) {
+export function enqueue(p: Plan, staged = false) {
   validate(p);
   const batchId = uid();
   if (!inTauri()) throw Error(tt("请在 Multara 桌面端运行"));
+  if (staged) stagedBatches.add(batchId);
+  const runIds: string[] = [];
   for (let n = 0; n < p.repeat; n++)
     for (const device of p.platform === "web" ? ["web"] : p.devices) {
       for (const person of p.personas.length ? p.personas : [""]) {
+        const id = uid();
+        runIds.push(id);
         state.runs.unshift({
           batchId,
-          id: uid(),
+          id,
           plan: { ...clone(p), repeat: 1 },
           device,
           persona: clone(state.personas.filter((x) => x.id === person))[0],
@@ -226,13 +239,19 @@ export function enqueue(p: Plan) {
         });
       }
     }
-  pump();
+  if (!staged) pump();
+  return { batchId, runIds };
+}
+export function releaseStagedBatch(batchId: string, saved: boolean) {
+  stagedBatches.delete(batchId);
+  if (saved) pump();
+  else state.runs = state.runs.filter((run) => run.batchId !== batchId);
 }
 export function pump() {
   for (const r of [...state.runs].reverse()) {
     if (busy.size >= state.concurrency) break;
     const key = r.device === "web" ? r.id : r.device;
-    if (r.status !== "排队" || busy.has(key)) continue;
+    if (r.status !== "排队" || busy.has(key) || (r.batchId && stagedBatches.has(r.batchId))) continue;
     busy.add(key);
     r.status = "准备";
     void execute(r).finally(() => {

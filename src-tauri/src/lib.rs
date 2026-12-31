@@ -635,6 +635,7 @@ pub fn run() {
             write_skill_file,
             skill_file_count,
             transfer_resource,
+            commands::skill_action_previews,
             save_agent,
             delete_agent,
             save_squad,

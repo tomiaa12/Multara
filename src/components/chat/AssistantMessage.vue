@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { skillReport } from "./skill-report";
 import { computed, ref } from "vue";
 import { vDetailsMotion } from "../../ui/motion";
 import { RouterLink } from "vue-router";
@@ -6,7 +7,7 @@ import type { ChatMessage, TimelineItem } from "../../domain/types";
 import AgentAvatar from "../AgentAvatar.vue";
 import AgentLiveStatus from "../AgentLiveStatus.vue";
 import { liveAssistantText, stripPingTimeoutNotice } from "../../domain/assistant-text";
-import { splitWorkAndSummary, timelineElapsedMs } from "./timeline-display";
+import { splitWorkAndReply, timelineElapsedMs } from "./timeline-display";
 import {
   assignmentVisibleText,
   isLeaderAssignment,
@@ -37,6 +38,7 @@ import { toolResultUis } from "./genui/tool-ui";
 import McpAppFrame from "./McpAppFrame.vue";
 import { t } from "../../i18n";
 import { messageRunOpen } from "./message-run-state";
+import { rowUiFlag } from "./row-ui-state";
 import { decideWorkflowGate } from "../../services/backend";
 import { runQuickAction, type QuickActionLike } from "./workflow-gate-action";
 
@@ -50,6 +52,7 @@ const props = withDefaults(defineProps<{
   questionState?: "pending" | "answered" | "skipped" | null;
   /** 已回答时，下一条用户消息的正文 */
   questionAnswer?: string;
+  canAnswerQuestion?: boolean;
   /** 回看场景（如收件箱）：子代理默认全折叠，只显示摘要 */
   defaultCollapseSubagents?: boolean;
   /** 窄布局：计划卡片只显示标题、摘要和步骤数 */
@@ -60,15 +63,19 @@ const props = withDefaults(defineProps<{
   embedSubtask?: AssignmentSubtaskRef | null;
   /** 界面块能否提交（预览、只读回看时为 false） */
   uiInteractive?: boolean;
+  /** 对话卡片内：头像和名字跟回答同一行，不显示页脚 */
+  inCard?: boolean;
 }>(), {
   allowFork: false,
   compact: false,
   hideSpeaker: false,
   embedSubtask: null,
   uiInteractive: true,
+  inCard: false,
 });
 const emit = defineEmits<{
   "pick-action": [prompt: string];
+  "focus-question": [];
 }>();
 const store = useAppStore();
 const runOpen = computed(() =>
@@ -77,8 +84,7 @@ const runOpen = computed(() =>
 const cursorRuntime = computed(() => {
   const agent = store.data?.agents.find((item) => item.id === props.message.agentId);
   const runtime = store.data?.runtimes.find((item) => item.id === agent?.runtimeId);
-  if (runtime?.provider === "cursor" || agent?.runtimeId === "cursor") return true;
-  return /cursor/i.test(props.message.failureReason ?? "");
+  return runtime?.provider === "cursor" || agent?.runtimeId === "cursor";
 });
 
 // 工作流审批：带 action 的快捷操作直接决定 gate，不发聊天消息
@@ -121,43 +127,31 @@ async function pickQuickAction(action: QuickActionLike) {
 }
 // 生成式界面开关：提问别名和界面块渲染都跟它走
 const genUiEnabled = computed(() => isGenUiEnabled(store.data?.settings));
-const liveText = computed(() => liveAssistantText(props.message.timeline));
-const turn = computed(() => splitWorkAndSummary(props.message.timeline));
+const liveText = computed(() => liveAssistantText(props.message.timeline.filter((item) => !item.parentCallId?.trim())));
+const turn = computed(() => splitWorkAndReply(props.message.timeline));
 const foldElapsedMs = computed(() => props.message.elapsedMs ?? timelineElapsedMs(props.message.timeline));
 const rawContent = computed(() => {
-  const fallback = stripPingTimeoutNotice(
-    props.running ? liveText.value || props.message.content : props.message.content || liveText.value,
-  );
-  if (!turn.value.hasWork) return fallback;
-  const summary = stripPingTimeoutNotice(turn.value.summary);
-  if (summary.trim()) return summary;
-  // 过程说明已经穿在分组之间，结尾总结还没写出来时不再把它们铺到折叠下面。
-  if (turn.value.work.some((item) => item.eventType === "text" && item.content?.trim())) return "";
-  return fallback;
+  if (props.message.messageKind === "no_response") return "";
+  const paragraphs = turn.value.paragraphs;
+  const stored = stripPingTimeoutNotice(props.message.content).trim();
+  if (!paragraphs.length) return props.message.failureReason ? "" : stored;
+  // 旧记录或部分运行时只把最终答复写入 content，时间线上仅有之前的正文。
+  if (!props.running && !props.message.failureReason && stored
+    && stored !== liveText.value.trim() && !paragraphs.includes(stored)
+    && stored !== paragraphs.join("\n\n") && stored !== paragraphs.join("")) {
+    return [...paragraphs, stored].join("\n\n");
+  }
+  return paragraphs.join("\n\n");
 });
 const hidesAssignment = computed(() => isLeaderAssignment(props.message));
 const selfAssignment = computed(() => isSelfAssignment(props.message));
 const bridgeTaskId = computed(() => taskIdFromBridgeMessage(props.message));
-const bodyRaw = computed(() =>
-  props.message.failureReason ? liveText.value : rawContent.value,
-);
-const extracted = computed(() => extractQuestions(bodyRaw.value, { genui: genUiEnabled.value }));
+const extracted = computed(() => extractQuestions(rawContent.value, { genui: genUiEnabled.value }));
 const bodyText = computed(() => {
-  if (!hidesAssignment.value) return extracted.value.body;
+  if (!hidesAssignment.value) return skillReport(extracted.value.body);
   // 有子任务链接时不再复述「请处理子任务…」全文
-  if (parseAssignmentSubtask(extracted.value.body || bodyRaw.value)) return "";
+  if (parseAssignmentSubtask(extracted.value.body || rawContent.value)) return "";
   return assignmentVisibleText(extracted.value.body);
-});
-/** 失败消息没有正文时，复制内容取失败摘要 + 技术详情 */
-const footerText = computed(() => {
-  if (bodyText.value.trim() || !props.message.failureReason) {
-    if (hidesAssignment.value && assignmentSubtask.value) {
-      return assignmentSubtask.value.title;
-    }
-    return bodyText.value;
-  }
-  const summary = props.message.content || t("chat.runFailedSummary");
-  return `${summary}\n\n${props.message.failureReason}`;
 });
 const questions = computed(() => extracted.value.questions);
 const questionAnswerLines = computed(() =>
@@ -173,7 +167,7 @@ const questionStateLabel = computed(() => {
 });
 const plans = computed(() => plansInMessage(store.planStates(props.message.sessionId), props.message.id));
 const assignmentSubtask = computed(() =>
-  hidesAssignment.value ? parseAssignmentSubtask(bodyRaw.value) : null,
+  hidesAssignment.value ? parseAssignmentSubtask(rawContent.value) : null,
 );
 const bridgeSubtask = computed<AssignmentSubtaskRef | null>(() => {
   const id = bridgeTaskId.value;
@@ -234,10 +228,28 @@ const assignmentText = computed(() => {
 });
 const showSpeaker = computed(() =>
   Boolean(props.speaker)
-  && !props.hideSpeaker
+  && (props.inCard || !props.hideSpeaker)
   && !(props.message.role === "system"
     && (props.message.sourceType === "cli-created" || props.message.sourceType === "cli-result")),
 );
+const showFooter = computed(() => !props.inCard && !props.running && !runOpen.value);
+const cardBodyOpen = rowUiFlag(() => `card-body:${props.message.id}`);
+const processOpen = rowUiFlag(() => `process:${props.message.id}`);
+const cardBodyLong = computed(() => {
+  const text = (props.inCard ? (assignmentText.value || bodyText.value) : "").trim();
+  return text.length > 160 || text.split("\n").length > 3;
+});
+const cardCanExpand = computed(() =>
+  Boolean(props.inCard) && (cardBodyLong.value || turn.value.work.length > 0),
+);
+function onCardReplyClick(event: MouseEvent) {
+  if (!cardCanExpand.value) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest("a, button, .assignment-subtask, .process-fold, .card-reply-toggle, .permission-card")) return;
+  const next = !(processOpen.value || cardBodyOpen.value);
+  if (turn.value.work.length) processOpen.value = next;
+  if (cardBodyLong.value) cardBodyOpen.value = next;
+}
 const delegationCard = computed(() =>
   delegationForMessage(props.message, store.delegations[props.message.sessionId] ?? []),
 );
@@ -279,6 +291,21 @@ const mcpCalls = computed(() => {
  * 点了、还在发送队列里的块：点击后立即置灰，防止连点发多条。
  * 从队列推出来而不是另存：发送成功后乐观消息接手（变成已提交），失败时出队，按钮自动恢复。
  */
+const footerText = computed(() => [
+  bodyText.value.trim(),
+  ...questions.value.map((question) => [
+    question.question,
+    ...question.options.map((option) => `- ${option.label}`),
+  ].join("\n")),
+  ...plans.value.map((entry) => entry.artifact.markdown),
+  ...toolUis.value.map((tool) => [
+    tool.command,
+    JSON.stringify(tool.spec, null, 2),
+  ].join("\n")),
+  props.message.failureReason ? (props.message.content || t("chat.runFailedSummary")) : "",
+  props.message.failureReason,
+  props.message.messageKind === "no_response" ? (props.message.content || t("chat.runNoText")) : "",
+].filter(Boolean).join("\n\n"));
 const genUiSending = computed(() => genUiSendingIds(store.queuedMessages, props.message.id));
 const genUiBusy = computed(() => Boolean(props.running) || store.sessionProcessing(props.message.sessionId));
 const genUiDisabled = computed(() => !props.uiInteractive || genUiBusy.value);
@@ -307,25 +334,20 @@ const outboundRecipient = computed(() => {
 <template>
   <!-- 派单卡片跟在当时那条时间线消息上，宽度跟普通回复同一列 -->
   <article
-    v-if="delegationCard"
+    v-if="delegationCard && !inCard"
     class="chat-turn assistant-turn"
   >
-    <div v-if="showSpeaker" class="speaker-row">
-      <AgentAvatar
-        class="assistant-avatar"
-        :class="speaker?.roleKind"
-        :value="speaker?.avatar"
-        :name="speaker?.name"
-        :size="22"
-      />
-      <div class="speaker-meta">
-        <b>{{ speaker?.name }}</b>
-        <span class="speaker-pill" :class="speaker?.roleKind">{{ speaker?.roleLabel }}</span>
-      </div>
-    </div>
     <DelegationCard
       :item="delegationCard"
-      @cancel="(id) => store.cancelDelegation(message.sessionId, id)"
+    />
+    <MessageFooter
+      v-if="!running && !runOpen"
+      :content="message.content"
+      :show-copy="Boolean(message.content.trim())"
+      :created-at="message.createdAt"
+      :session-id="message.sessionId"
+      :message-id="message.id"
+      :allow-fork="allowFork"
     />
   </article>
 
@@ -333,6 +355,8 @@ const outboundRecipient = computed(() => {
   <article
     v-else-if="showsTaskCard"
     class="chat-turn assistant-turn internal assignment-turn"
+    :class="{ 'card-reply': inCard, 'is-expandable': cardCanExpand }"
+    @click="onCardReplyClick"
   >
     <div v-if="showSpeaker" class="speaker-row">
       <AgentAvatar
@@ -340,18 +364,34 @@ const outboundRecipient = computed(() => {
         :class="speaker?.roleKind"
         :value="speaker?.avatar"
         :name="speaker?.name"
-        :size="22"
+        :size="inCard ? 18 : 22"
       />
       <div class="speaker-meta">
         <b>{{ speaker?.name }}</b>
-        <span class="speaker-pill" :class="speaker?.roleKind">{{ speaker?.roleLabel }}</span>
+        <span v-if="!inCard" class="speaker-pill" :class="speaker?.roleKind">{{ speaker?.roleLabel }}</span>
       </div>
     </div>
-    <div v-if="showsAssignmentMention" class="mention-line">
-      <span class="at-name">@{{ assignedName }}</span>
-      <span v-if="assignmentText && !assignmentIsBlock" class="assignment-instruction">{{ assignmentText }}</span>
-    </div>
-    <RichContent v-if="showsAssignmentMention && assignmentText && assignmentIsBlock" class="assignment-body" :content="assignmentText" />
+    <template v-if="inCard">
+      <div
+        v-if="showsAssignmentMention"
+        class="card-reply-body mention-line"
+        :class="{ 'is-clamped': cardBodyLong && !cardBodyOpen }"
+      ><span class="at-name">@{{ assignedName }}</span>{{ assignmentText }}</div>
+    </template>
+    <template v-else>
+      <div v-if="showsAssignmentMention" class="mention-line">
+        <span class="at-name">@{{ assignedName }}</span>
+        <span v-if="assignmentText && !assignmentIsBlock" class="assignment-instruction">{{ assignmentText }}</span>
+      </div>
+      <RichContent v-if="showsAssignmentMention && assignmentText && assignmentIsBlock" class="assignment-body" :content="assignmentText" />
+    </template>
+    <button
+      v-if="inCard && cardBodyLong"
+      type="button"
+      class="card-reply-toggle"
+      :aria-expanded="cardBodyOpen"
+      @click="cardBodyOpen = !cardBodyOpen"
+    >{{ cardBodyOpen ? t("chat.card.collapseReply") : t("chat.card.expandReply") }}</button>
     <RouterLink
       v-if="taskCard"
       class="assignment-subtask"
@@ -370,10 +410,23 @@ const outboundRecipient = computed(() => {
         :dialog-title="taskCard.title"
       />
     </RouterLink>
+    <MessageFooter
+      v-if="showFooter"
+      :content="[assignmentText, taskCard?.title].filter(Boolean).join('\n')"
+      :created-at="message.createdAt"
+      :session-id="message.sessionId"
+      :message-id="message.id"
+      :allow-fork="allowFork"
+    />
   </article>
 
-  <article v-else class="chat-turn assistant-turn" :class="{ internal: isInternal }">
-    <div v-if="showSpeaker && isChannelOutbound" class="speaker-row">
+  <article
+    v-else
+    class="chat-turn assistant-turn"
+    :class="{ internal: isInternal && !inCard, 'card-reply': inCard, 'is-expandable': cardCanExpand, 'is-answer-to-user': !isInternal && !inCard && message.role === 'assistant' && !isChannelOutbound }"
+    @click="onCardReplyClick"
+  >
+    <div v-if="showSpeaker && !inCard && isChannelOutbound" class="speaker-row">
       <AgentAvatar
         class="assistant-avatar"
         :class="speaker?.roleKind"
@@ -392,15 +445,55 @@ const outboundRecipient = computed(() => {
         :class="speaker?.roleKind"
         :value="speaker?.avatar"
         :name="speaker?.name"
-        :size="22"
+        :size="inCard ? 18 : 22"
       />
       <div class="speaker-meta">
         <b>{{ speaker?.name }}</b>
-        <span class="speaker-pill" :class="speaker?.roleKind">{{ speaker?.roleLabel }}</span>
-        <span v-if="message.failureReason" class="speaker-pill fail">{{ t("chat.failPill") }}</span>
+        <span v-if="!inCard" class="speaker-pill" :class="speaker?.roleKind">{{ speaker?.roleLabel }}</span>
       </div>
     </div>
-    <div v-if="isInternalReply && internalReplyReady" class="mention-line reply-text">
+    <ProcessFold
+      :items="turn.work"
+      :running="running"
+      :elapsed-ms="foldElapsedMs"
+      :run-id="message.runId"
+      :message-id="message.id"
+      :default-collapse-subagents="inCard || defaultCollapseSubagents"
+    />
+    <div
+      v-if="inCard && (internalReplyReady || bodyText.trim())"
+      class="card-reply-body reply-text"
+      :class="{ 'is-clamped': cardBodyLong && !cardBodyOpen }"
+    >
+      <span v-if="audienceLabel && isInternalReply" class="at-name">@{{ audienceLabel }}</span>
+      <template v-if="genUiSegments">
+        <template v-for="(segment, index) in genUiSegments" :key="segment.kind === 'md' ? `card-md-${index}` : `card-ui-${segment.index}`">
+          <RichContent v-if="segment.kind === 'md'" v-show="segment.text.trim()" :content="segment.text" />
+          <GenUiBlock
+            v-else
+            :segment="segment"
+            :message-id="message.id"
+            :state-id="message.runId || message.id"
+            :over-limit="segment.index >= GENUI_MAX_BLOCKS"
+            :submissions="genUiSubmitted"
+            :sending="genUiSending"
+            :disabled="genUiDisabled"
+            :disabled-reason="genUiDisabledReason"
+            :session-id="uiInteractive ? message.sessionId : undefined"
+            @action="onGenUiAction"
+          />
+        </template>
+      </template>
+      <RichContent v-else-if="bodyText.trim()" :content="bodyText" />
+    </div>
+    <button
+      v-if="inCard && cardBodyLong"
+      type="button"
+      class="card-reply-toggle"
+      :aria-expanded="cardBodyOpen"
+      @click="cardBodyOpen = !cardBodyOpen"
+    >{{ cardBodyOpen ? t("chat.card.collapseReply") : t("chat.card.expandReply") }}</button>
+    <div v-if="!inCard && isInternalReply && internalReplyReady" class="mention-line reply-text">
       <span v-if="audienceLabel" class="at-name">@{{ audienceLabel }}</span>
       <template v-if="genUiSegments">
         <template v-for="(segment, index) in genUiSegments" :key="segment.kind === 'md' ? `reply-md-${index}` : `reply-ui-${segment.index}`">
@@ -423,14 +516,7 @@ const outboundRecipient = computed(() => {
       <RichContent v-else-if="bodyText.trim()" :content="bodyText" />
     </div>
     <div class="assistant-main">
-      <ProcessFold
-        :items="turn.work"
-        :running="running"
-        :elapsed-ms="foldElapsedMs"
-        :run-id="message.runId"
-        :default-collapse-subagents="defaultCollapseSubagents"
-      />
-      <template v-if="genUiSegments && !isInternalReply">
+      <template v-if="genUiSegments && !isInternalReply && !inCard">
         <template v-for="(segment, index) in genUiSegments" :key="segment.kind === 'md' ? `md-${index}` : `ui-${segment.index}`">
           <RichContent v-if="segment.kind === 'md'" v-show="segment.text.trim()" :content="segment.text" />
           <GenUiBlock
@@ -448,9 +534,29 @@ const outboundRecipient = computed(() => {
           />
         </template>
       </template>
-      <RichContent v-else-if="bodyText.trim() && !isInternalReply" :content="bodyText" />
-      <!-- 工具结果带 UI：multara ... --ui 的输出提到正文下方，工具本身仍在过程里折叠 -->
-      <div v-for="(tool, index) in toolUis" :key="tool.callId" class="tool-ui">
+      <RichContent v-else-if="bodyText.trim() && !isInternalReply && !inCard" :content="bodyText" />
+      <FailureBubble
+        v-if="message.failureReason"
+        :message="message"
+        :duplicate-count="duplicateCount"
+        :allow-continue="allowContinue && !running"
+        :cursor-runtime="cursorRuntime"
+        @continue="emit('pick-action', CONTINUE_ASSIGNMENT)"
+      />
+      <div v-else-if="message.messageKind === 'no_response'" class="empty-answer">
+        {{ message.content || t("chat.runNoText") }}
+      </div>
+      <details
+        v-for="(tool, index) in toolUis"
+        :key="tool.callId"
+        v-details-motion
+        class="tool-ui"
+        open
+      >
+        <summary class="tool-ui-source" :title="tool.command">
+          <span>{{ t("chat.toolResult") }}</span>
+          <code>{{ tool.command }}</code>
+        </summary>
         <GenUiBlock
           :segment="{ kind: 'ui', index: 100 + index, raw: tool.raw, source: tool.raw, specs: [tool.spec] }"
           :message-id="message.id"
@@ -460,10 +566,9 @@ const outboundRecipient = computed(() => {
         />
         <details v-details-motion class="tool-ui-raw">
           <summary>{{ t("genui.viewRawOutput") }}</summary>
-          <pre><code>$ {{ tool.command }}
-{{ tool.raw }}</code></pre>
+          <pre><code>{{ tool.raw }}</code></pre>
         </details>
-      </div>
+      </details>
       <McpAppFrame
         v-for="call in mcpCalls"
         :key="call.use.callId ?? call.use.seq"
@@ -482,6 +587,7 @@ const outboundRecipient = computed(() => {
         :key="entry.key"
         :entry="entry"
         :compact="compact"
+        :interactive="uiInteractive"
         :session-id="message.sessionId"
       />
       <p v-if="running && extracted.streaming" class="question-summary-pending">{{ t("chat.questionPreparing") }}</p>
@@ -496,32 +602,15 @@ const outboundRecipient = computed(() => {
               {{ question.options.map((option) => option.label).join(" / ") }}
             </span>
           </div>
-          <span v-if="questionStateLabel" class="question-summary-state">{{ questionStateLabel }}</span>
+          <UiButton v-if="canAnswerQuestion" size="small" variant="primary" @click="emit('focus-question')">
+            {{ t("chat.question.open") }}
+          </UiButton>
+          <span v-else-if="questionStateLabel" class="question-summary-state">{{ questionStateLabel }}</span>
         </template>
-      </div>
-      <FailureBubble
-        v-if="message.failureReason"
-        :message="message"
-        :duplicate-count="duplicateCount"
-        :allow-continue="allowContinue && !running"
-        :cursor-runtime="cursorRuntime"
-        @continue="emit('pick-action', CONTINUE_ASSIGNMENT)"
-      />
-      <div v-else-if="message.messageKind === 'no_response'" class="empty-answer">
-        {{ message.content || t("chat.runNoText") }}
       </div>
       <CliMessageSource
         v-if="message.sourceType === 'cli-created' || message.sourceType === 'cli-result'"
         :message="message"
-      />
-      <MessageFooter
-        v-if="!running && !runOpen && (bodyText.trim() || message.failureReason)"
-        :content="footerText"
-        :created-at="message.createdAt"
-        :elapsed-ms="message.timeline.length ? null : message.elapsedMs"
-        :session-id="message.sessionId"
-        :message-id="message.id"
-        :allow-fork="allowFork"
       />
       <div v-if="message.quickActions.length && !running && !runOpen" class="quick-actions">
         <UiButton
@@ -534,6 +623,16 @@ const outboundRecipient = computed(() => {
         >{{ action.label }}</UiButton>
         <span v-if="gateError" class="quick-action-error">{{ gateError }}</span>
       </div>
+      <MessageFooter
+        v-if="showFooter"
+        :content="footerText"
+        :show-copy="Boolean(footerText)"
+        :created-at="message.createdAt"
+        :elapsed-ms="turn.work.length ? null : message.elapsedMs"
+        :session-id="message.sessionId"
+        :message-id="message.id"
+        :allow-fork="allowFork"
+      />
       <UiModal v-if="commentPrompt" @click.self="closeCommentPrompt(null)" @close="closeCommentPrompt(null)">
         <form class="modal" @submit.prevent="closeCommentPrompt(commentText)">
           <h2>{{ commentPrompt.action.label }}</h2>

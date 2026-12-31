@@ -32,6 +32,7 @@ const props = withDefaults(defineProps<{
   turnRunning?: boolean;
   questionState?: "pending" | "answered" | "skipped" | null;
   questionAnswer?: string;
+  canAnswerQuestion?: boolean;
   defaultCollapseSubagents?: boolean;
   /** 窄布局（右下角气泡）：计划卡片只显示摘要 */
   compact?: boolean;
@@ -41,6 +42,8 @@ const props = withDefaults(defineProps<{
   embedSubtask?: AssignmentSubtaskRef | null;
   /** 消息里的界面块能否提交（预览、只读回看时为 false） */
   uiInteractive?: boolean;
+  /** 对话卡片内的紧凑回答行 */
+  inCard?: boolean;
 }>(), {
   uiInteractive: true,
   questionState: null,
@@ -48,6 +51,7 @@ const props = withDefaults(defineProps<{
   compact: false,
   hideSpeaker: false,
   embedSubtask: null,
+  inCard: false,
   duplicateCount: 1,
   targetLabel: "智能体",
   targetAvatar: "M",
@@ -66,6 +70,7 @@ const emit = defineEmits<{
   "start-reask": [messageId: string, content: string, attachments: MessageAttachmentInput[]];
   "target-change": [value: string];
   "pick-action": [prompt: string];
+  "focus-question": [];
   stop: [];
 }>();
 
@@ -149,12 +154,15 @@ function startReask(
     :allow-fork="allowFork"
     :question-state="questionState"
     :question-answer="questionAnswer"
+    :can-answer-question="canAnswerQuestion"
     :default-collapse-subagents="defaultCollapseSubagents"
     :compact="compact"
     :hide-speaker="hideSpeaker"
     :embed-subtask="embedSubtask"
     :ui-interactive="uiInteractive"
+    :in-card="inCard"
     @pick-action="emit('pick-action', $event)"
+    @focus-question="emit('focus-question')"
   />
 </template>
 

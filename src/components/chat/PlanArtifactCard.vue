@@ -11,14 +11,15 @@ import type { PlanEntry } from "./plan-state";
 import { PLAN_PREVIEW_STEPS, PLAN_STATUS_TONE, undoableChangedFiles } from "./plan-card";
 import { rowUiFlag } from "./row-ui-state";
 
-/** 卡片不放操作：批准 / 拒绝在输入框上方的 ComposerPlanHint 和预览弹窗，完善直接在输入框回复 */
 const props = withDefaults(defineProps<{
   entry: PlanEntry;
   sessionId: string;
   /** 窄布局：只显示标题、摘要和步骤数 */
   compact?: boolean;
+  interactive?: boolean;
 }>(), {
   compact: false,
+  interactive: true,
 });
 
 const store = useAppStore();
@@ -30,6 +31,10 @@ const previewing = ref(false);
 const undoing = ref(false);
 const undoNotice = ref("");
 
+const canReview = computed(() => props.interactive
+  && !store.sessionProcessing(props.sessionId)
+  && !store.awaitingAnswer(props.sessionId)
+  && store.planStates(props.sessionId).latestAwaitingKey === props.entry.key);
 const plan = computed(() => props.entry.artifact);
 const previewSteps = computed(() => plan.value.steps.slice(0, PLAN_PREVIEW_STEPS));
 const hiddenStepCount = computed(() => plan.value.steps.length - previewSteps.value.length);
@@ -87,12 +92,15 @@ async function undoChanges() {
     </template>
     <p v-if="plan.changedFiles.length" class="plan-artifact-changes">
       <span>{{ t("chat.plan.changedFiles", { n: plan.changedFiles.length }) }}</span>
-      <UiButton size="small" variant="ghost" :disabled="undoing" @click="undoChanges">
+      <UiButton v-if="interactive" size="small" variant="ghost" :disabled="undoing" @click="undoChanges">
         <LoaderCircle v-if="undoing" class="process-spinner" :size="12" />
         {{ t("chat.plan.undoChanges") }}
       </UiButton>
     </p>
+    <UiButton v-if="canReview" size="small" variant="primary" @click="previewing = true">
+      {{ t("chat.plan.review") }}
+    </UiButton>
     <UiNotice v-if="undoNotice" :message="undoNotice" @close="undoNotice = ''" />
-    <PlanPreviewModal v-if="previewing" :entry="entry" :session-id="sessionId" @close="previewing = false" />
+    <PlanPreviewModal v-if="previewing" :entry="entry" :session-id="sessionId" :actionable="canReview" @close="previewing = false" />
   </section>
 </template>

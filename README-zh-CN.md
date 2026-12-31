@@ -22,6 +22,14 @@
 
 </div>
 
+**macOS 首次启动**
+
+macOS 版尚未签名。请先确认下载来源可信，将 `Multara.app` 拖到「应用程序」文件夹，然后在首次打开前运行以下终端命令。
+
+```sh
+xattr -cr /Applications/Multara.app
+```
+
 <p align="center">
   <img src="docs/public/shots/zh-CN/workbench.png" alt="Multara 工作台" width="100%">
 </p>

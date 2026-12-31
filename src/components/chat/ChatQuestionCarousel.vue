@@ -12,10 +12,11 @@ import { createComposerIme } from "./composer-ime";
 import { t } from "../../i18n";
 import { isApplePlatform } from "../../utils/platform";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   questions: ChatQuestion[];
   agentName?: string;
-}>();
+  autoFocus?: boolean;
+}>(), { autoFocus: true });
 const emit = defineEmits<{
   submit: [text: string];
   skip: [];
@@ -196,6 +197,7 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
+  if (!props.autoFocus || !document.hasFocus()) return;
   // 只在用户没有聚焦其他输入时接管键盘，避免打断正在写的草稿
   const active = document.activeElement as HTMLElement | null;
   if (!active || active === document.body || !active.closest("input, textarea, [contenteditable='true']")) {
@@ -203,7 +205,13 @@ onMounted(() => {
   }
 });
 
-defineExpose({ focus: () => root.value?.focus() });
+async function focus() {
+  collapsed.value = false;
+  await nextTick();
+  if (document.hasFocus()) root.value?.focus();
+}
+
+defineExpose({ focus });
 </script>
 
 <template>

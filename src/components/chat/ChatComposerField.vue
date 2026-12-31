@@ -35,6 +35,7 @@ import { createComposerIme } from "./composer-ime";
 import { listOsDroppedEntries, type OsDroppedEntry } from "./workspace-file-drag";
 import { insertComposerLineBreak, LINE_BREAK_PAD, stripLineBreakPad } from "./composer-linebreak";
 import { stripNonCharacterKeyText } from "../../ui/non-character-input";
+import { nextPopupZIndex } from "../ui/popup-z-index";
 
 export type { ComposerNode };
 
@@ -65,6 +66,13 @@ const emit = defineEmits<{
 }>();
 
 const editor = ref<HTMLDivElement | null>(null);
+const chipActionButton = ref<HTMLButtonElement | null>(null);
+const chipAction = ref<{
+  chip: HTMLElement;
+  left: number;
+  bottom: number;
+  zIndex: number;
+} | null>(null);
 const chipText = new Map<string, string>();
 const contextById = computed(() => new Map(props.contexts.map((item) => [item.id, item])));
 const ime = createComposerIme();
@@ -440,12 +448,74 @@ function applyEdit(nodes: ComposerNode[], caret: number) {
 }
 
 function emitChange(group = "", replaying = false) {
+  chipAction.value = null;
   const nodes = snapshot();
   if (!replaying && !ime.isComposing() && !closing && !locked.value) history.record(entry(nodes), group);
   lastEmitted = nodes;
   refreshEmpty(nodes);
   emit("change", nodes);
 }
+
+function chipPlainText(chip: HTMLElement): string | undefined {
+  const node = contextFromChip(chip);
+  if (isLinkChip(node)) return node.url;
+  if (isPasteTextChip(node)) return node.text;
+  if ((chip.dataset.chipKind === "file" || chip.dataset.chipKind === "folder") && "path" in node) {
+    return node.path;
+  }
+}
+
+function onFieldClick(event: MouseEvent) {
+  const chip = event.target instanceof Element ? event.target.closest(".composer-chip") : null;
+  if (!(chip instanceof HTMLElement) || locked.value || !chipPlainText(chip)) return;
+  if (chipAction.value?.chip === chip) {
+    chipAction.value = null;
+    return;
+  }
+  const rect = chip.getBoundingClientRect();
+  chipAction.value = {
+    chip,
+    left: rect.left,
+    bottom: window.innerHeight - rect.top + 4,
+    zIndex: nextPopupZIndex(),
+  };
+}
+
+function convertChipToText() {
+  const chip = chipAction.value?.chip;
+  chipAction.value = null;
+  const root = editor.value;
+  if (!chip || !root?.contains(chip) || locked.value) return;
+  const value = chipPlainText(chip);
+  const selection = window.getSelection();
+  if (!value || !selection) return;
+  root.focus();
+  const range = document.createRange();
+  range.selectNode(chip);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  rememberSelection();
+  insertNodesAtCaret([{ type: "text", value }]);
+}
+
+watch(chipAction, (action, _, onCleanup) => {
+  if (!action) return;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const close = () => { chipAction.value = null; };
+  document.addEventListener("pointerdown", (event) => {
+    if (!(event.target instanceof Node)) return;
+    if (!action.chip.contains(event.target) && !chipActionButton.value?.contains(event.target)) close();
+  }, { capture: true, signal });
+  window.addEventListener("scroll", close, { capture: true, signal });
+  window.addEventListener("wheel", close, { passive: true, signal });
+  window.addEventListener("resize", close, { signal });
+  onCleanup(() => controller.abort());
+});
+
+watch(locked, (value) => {
+  if (value) chipAction.value = null;
+});
 
 function placeCaretAfter(node: Node) {
   const selection = window.getSelection();
@@ -459,6 +529,11 @@ function placeCaretAfter(node: Node) {
 
 function insertText(value: string) {
   if (!value) return;
+  if (!document.hasFocus()) {
+    restore([...snapshot(), { type: "text", value }]);
+    emitChange();
+    return;
+  }
   focus();
   document.execCommand("insertText", false, value);
   emitChange();
@@ -477,7 +552,9 @@ function insertChip(item: EditorSelectionContext) {
   rememberSelection();
   const chip = createChip(item);
   const space = document.createTextNode("\u00a0");
-  const selection = window.getSelection();
+  // WKWebView 会在选区进入 contenteditable 时隐式聚焦。后台插入只改草稿。
+  const foreground = document.hasFocus();
+  const selection = foreground ? window.getSelection() : null;
   const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
   if (isPlaceholderOnly(root)) {
     root.replaceChildren(chip, space);
@@ -488,7 +565,7 @@ function insertChip(item: EditorSelectionContext) {
   } else {
     root.append(chip, space);
   }
-  placeCaretAfter(space);
+  if (foreground) placeCaretAfter(space);
   emitChange();
 }
 
@@ -503,6 +580,7 @@ function insertMissing(contexts: EditorSelectionContext[]) {
 function restore(nodes: ComposerNode[]) {
   const root = editor.value;
   if (!root) return;
+  chipAction.value = null;
   for (const chip of root.querySelectorAll<HTMLElement>(".composer-chip")) unmountChip(chip);
   root.replaceChildren();
   for (const node of nodes) {
@@ -587,7 +665,7 @@ function onFieldMouseUp(event: MouseEvent) {
 
 function focus() {
   const root = editor.value;
-  if (!root) return;
+  if (!root || !document.hasFocus()) return;
   const hadSelection = root.contains(window.getSelection()?.anchorNode ?? null);
   root.focus();
   if (hadSelection) return;
@@ -604,7 +682,7 @@ function focus() {
 
 function focusEnd() {
   const root = editor.value;
-  if (!root) return;
+  if (!root || !document.hasFocus()) return;
   root.focus();
   if (!placeCaretAfterTrailingChip(root)) {
     const selection = window.getSelection();
@@ -757,6 +835,12 @@ function isModifierCopyOrSelect(event: KeyboardEvent) {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape" && chipAction.value) {
+    event.preventDefault();
+    event.stopPropagation();
+    chipAction.value = null;
+    return;
+  }
   if (props.disabled) return;
   if (props.readonly) {
     if (isModifierCopyOrSelect(event)) return;
@@ -1097,5 +1181,19 @@ defineExpose({
     @paste="onPaste"
     @input="onInput"
     @mouseup="onFieldMouseUp"
+    @click="onFieldClick"
   />
+  <Teleport to="body">
+    <button
+      v-if="chipAction"
+      ref="chipActionButton"
+      type="button"
+      class="composer-chip-text-action"
+      :style="{ left: `${chipAction.left}px`, bottom: `${chipAction.bottom}px`, zIndex: chipAction.zIndex }"
+      @mousedown.prevent
+      @click.stop="convertChipToText"
+    >
+      {{ t(chipAction.chip.dataset.chipKind === "link" ? "chat.unlinkChip" : "chat.convertChipToText") }}
+    </button>
+  </Teleport>
 </template>

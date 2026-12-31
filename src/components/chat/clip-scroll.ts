@@ -1,25 +1,15 @@
-/** 嵌套预览（终端输出）把滚轮交给外层可滚动容器，避免挡住回答列表。 */
-export function scrollableAncestor(start: HTMLElement | null): HTMLElement | null {
-  let node = start?.parentElement ?? null;
-  while (node) {
-    const overflow = getComputedStyle(node).overflowY;
-    if (
-      (overflow === "auto" || overflow === "scroll" || overflow === "overlay")
-      && node.scrollHeight > node.clientHeight + 1
-    ) {
-      return node;
-    }
-    node = node.parentElement;
-  }
-  return null;
-}
+// 虚拟消息列表只在内层滚动区到达边界后接管滚轮。
+const NESTED_SCROLL_SELECTOR =
+  ".user-prompt.is-expanded .composer-field, .shell-body > .clip-scroll-view";
+const EDGE_TOLERANCE_PX = 1;
 
-export function forwardWheel(event: WheelEvent, start: HTMLElement | null): boolean {
-  if (event.ctrlKey || event.metaKey) return false;
-  const parent = scrollableAncestor(start);
-  if (!parent) return false;
-  parent.scrollTop += event.deltaY;
-  parent.scrollLeft += event.deltaX;
-  event.preventDefault();
-  return true;
+export function nestedScrollHasRoom(target: EventTarget | null, deltaY: number): boolean {
+  if (!(target instanceof Element) || !deltaY) return false;
+  const scroll = target.closest<HTMLElement>(NESTED_SCROLL_SELECTOR);
+  if (!scroll) return false;
+  const end = scroll.scrollHeight - scroll.clientHeight;
+  if (end <= EDGE_TOLERANCE_PX) return false;
+  return deltaY < 0
+    ? scroll.scrollTop > EDGE_TOLERANCE_PX
+    : scroll.scrollTop < end - EDGE_TOLERANCE_PX;
 }

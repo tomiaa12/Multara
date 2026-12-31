@@ -18,7 +18,7 @@ import {
   orderHomeProjects,
   type HomeProject,
 } from "./project-home";
-import { RUN_RAIL_MAX, RUN_RAIL_MIN, readRunRail, writeRunRail } from "./requirement-home-mode";
+import { RUN_RAIL_MAX, RUN_RAIL_MIN, readRunRail, requestedRunProjectId, writeRunRail } from "./requirement-home-mode";
 import { applyStoredOrder, runMenuOrder } from "./requirement-run-menu";
 
 const props = defineProps<{
@@ -166,6 +166,18 @@ async function selectProject(id: string) {
   menuFollowsSession.value = false;
   await focusChat();
 }
+
+watch([requestedRunProjectId, () => props.rows], ([id, rows]) => {
+  if (!id || !rows.length) return;
+  requestedRunProjectId.value = null;
+  const row = rows.find((item) => item.id === id);
+  if (!row) return;
+  if (!matchesHomeFilter(row, filter.value, query.value)) {
+    filter.value = row.archived ? "archived" : "all";
+    query.value = "";
+  }
+  void selectProject(id);
+}, { immediate: true });
 
 async function selectSession(projectId: string, sessionId: string) {
   selectedId.value = projectId;

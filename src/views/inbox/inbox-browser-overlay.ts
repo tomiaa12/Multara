@@ -6,6 +6,7 @@ const FLOATING_SELECTOR = [
   ".context-menu",
   ".ds-select-popover",
   ".quick-pick",
+  ".inbox-browser-address-options",
 ].join(", ");
 
 export type BrowserFrameRect = {

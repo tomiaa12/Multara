@@ -4074,6 +4074,7 @@ function handleWorkbenchShortcuts(event: KeyboardEvent) {
     return;
   }
   if (ctrl && !event.altKey && !event.shiftKey && event.code === "Backquote") {
+    if (props.embedded) return;
     event.preventDefault();
     void openNewTerminalPicker();
     return;
@@ -7389,7 +7390,7 @@ defineExpose({
         @select="(id) => (id === 'device' ? openDeviceTab() : openBrowserTab())"
         @close="addTabMenu = null"
       />
-      <div v-if="embedded && hostTabActive" class="editor-host-body">
+      <div v-if="embedded" v-show="hostTabActive" class="editor-host-body">
         <slot name="host-body" />
       </div>
       <aside v-if="embedded && $slots['host-side']" class="editor-host-side">

@@ -793,6 +793,7 @@ watch(
               :default-collapse-subagents="thread || historyViewOnly"
               :hide-speaker="hideSpeaker(message)"
               :embed-subtask="subtaskEmbed(message)"
+              in-card
             />
             <AssistantMessage
               v-for="reply in repliesOf(message)"
@@ -804,6 +805,7 @@ watch(
               :allow-continue="false"
               :default-collapse-subagents="thread || historyViewOnly"
               :hide-speaker="false"
+              in-card
             />
           </AssignmentStack>
           <AssistantMessage
@@ -837,7 +839,6 @@ watch(
       <div v-for="item in leftoverDelegations" :key="item.id" class="chat-turn">
         <DelegationCard
           :item="item"
-          @cancel="(id) => store.cancelDelegation(sessionId, id)"
         />
       </div>
     </div>

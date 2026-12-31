@@ -22,6 +22,14 @@
 
 </div>
 
+**macOS에서 처음 실행하기**
+
+macOS 버전은 아직 서명되지 않았습니다. 다운로드 출처를 신뢰할 수 있는지 확인한 후 `Multara.app`을 응용 프로그램 폴더로 옮기세요. 처음 실행하기 전에 터미널에서 다음 명령을 실행하세요.
+
+```sh
+xattr -cr /Applications/Multara.app
+```
+
 <p align="center">
   <img src="docs/public/shots/ko/workbench.png" alt="Multara 워크벤치" width="100%">
 </p>

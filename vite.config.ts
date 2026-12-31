@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { e2eVitePlugin } from "./scripts/e2e-vite-plugin";
 import { devInvokeVitePlugin } from "./scripts/dev-invoke-vite-plugin";
+import { testingMapVitePlugin } from "./scripts/testing-map-vite-plugin";
 
 const host = process.env.TAURI_DEV_HOST;
 /** 开发桥无鉴权：默认只监听本机，显式 MULTARA_DEV_LAN=1 才放开到局域网 */
@@ -34,7 +35,7 @@ const mockDev = process.env.MULTARA_MOCK === "1";
 export default defineConfig({
   // 生产包里 Monaco worker 若写成 /assets/*.js，自定义协议的 WebView 会加载失败，语法颜色和 diff 都不会出来。
   base: "./",
-  plugins: [vue(), e2eVitePlugin(), devInvokeVitePlugin()],
+  plugins: [vue(), e2eVitePlugin(), devInvokeVitePlugin(), testingMapVitePlugin()],
   define: {
     "import.meta.env.MULTARA_BROWSER_DEV": JSON.stringify(browserDev),
     "import.meta.env.MULTARA_MOCK": JSON.stringify(mockDev),

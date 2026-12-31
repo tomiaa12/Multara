@@ -39,7 +39,6 @@ import {
   assignmentReplies,
   cardLiveAgentId,
   coveredBridgeIds,
-  foldedAssignmentReplyIds,
   openAssignmentAssigneeIds,
   sessionCardOwnerId,
 } from "./chat/message-speaker";
@@ -451,8 +450,10 @@ const previewWorkLabel = computed(() => {
 const cardOwnerId = computed(() => sessionCardOwnerId(session.value, store.data?.squads ?? []));
 const assignmentReplyMap = computed(() => assignmentReplies(displayMessages.value, cardOwnerId.value));
 const foldedReplyIds = computed(() => {
-  const ids = foldedAssignmentReplyIds(displayMessages.value, cardOwnerId.value);
-  for (const id of coveredBridgeIds(displayMessages.value)) ids.add(id);
+  const ids = coveredBridgeIds(displayMessages.value);
+  for (const replies of assignmentReplyMap.value.values()) {
+    for (const reply of replies) ids.add(reply.id);
+  }
   return ids;
 });
 const cardAssigneeIds = computed(() => openAssignmentAssigneeIds(displayMessages.value, cardOwnerId.value));
@@ -471,8 +472,7 @@ function questionAnswerFor(message: ChatMessage) {
 }
 
 function repliesOf(message: ChatMessage) {
-  const hidden = coveredBridgeIds(displayMessages.value);
-  return (assignmentReplyMap.value.get(message.id) ?? []).filter((reply) => !hidden.has(reply.id));
+  return assignmentReplyMap.value.get(message.id) ?? [];
 }
 
 function cardWorkingAgentId(message: ChatMessage) {
@@ -524,6 +524,12 @@ const pendingQuestion = computed(() => {
   }
   return null;
 });
+
+const questionCarousel = ref<{ focus: () => void } | null>(null);
+
+function focusPendingQuestion() {
+  questionCarousel.value?.focus();
+}
 
 function answerQuestion(text: string) {
   if (!pendingQuestion.value || !session.value || !text.trim()) return;
@@ -2045,6 +2051,7 @@ defineExpose({
         ref="messageList"
         :items="messageGroups"
         :sticky-prompt="stickyUserTurn"
+        :sticky-prompt-label="t('chat.openSentPrompt')"
         :keep-alive="keepGroupAlive"
         :aria-label="t('chat.messagesLabel')"
         @follow-change="onThreadFollowChange"
@@ -2095,6 +2102,7 @@ defineExpose({
                 :compact="compact"
                 :hide-speaker="shouldHideAssistantSpeaker(group.messages[messageIndex - 1], message)"
                 :embed-subtask="subtaskEmbedForIndex(message)"
+                :in-card="true"
                 :allow-continue="!historyViewOnly && !lockSentPrompts && allowContinueFor(message)"
                 :allow-fork="sessionCommands && !preview"
                 :restore-nonce="restoreNonce"
@@ -2102,6 +2110,8 @@ defineExpose({
                 :turn-running="userTurnRunning(message)"
                 :question-state="questionStates.get(message.id) ?? null"
                 :question-answer="questionAnswerFor(message)"
+                :can-answer-question="pendingQuestion?.messageId === message.id"
+                @focus-question="focusPendingQuestion"
                 @start-reask="startReaskFromMessage"
                 @stop="stopAgent"
                 @target-change="updateTarget"
@@ -2125,12 +2135,15 @@ defineExpose({
                 :default-collapse-subagents="embedded || historyViewOnly"
                 :compact="compact"
                 :hide-speaker="false"
+                :in-card="true"
                 :allow-continue="!historyViewOnly && !lockSentPrompts && allowContinueFor(reply)"
                 :allow-fork="sessionCommands && !preview"
                 :restore-nonce="restoreNonce"
                 :restore-message-id="restoreMessageId"
                 :question-state="questionStates.get(reply.id) ?? null"
                 :question-answer="questionAnswerFor(reply)"
+                :can-answer-question="pendingQuestion?.messageId === reply.id"
+                @focus-question="focusPendingQuestion"
                 @start-reask="startReaskFromMessage"
                 @stop="stopAgent"
                 @target-change="updateTarget"
@@ -2161,7 +2174,9 @@ defineExpose({
               :restore-message-id="restoreMessageId"
               :turn-running="userTurnRunning(message)"
               :question-state="questionStates.get(message.id) ?? null"
-                :question-answer="questionAnswerFor(message)"
+              :question-answer="questionAnswerFor(message)"
+              :can-answer-question="pendingQuestion?.messageId === message.id"
+              @focus-question="focusPendingQuestion"
               @start-reask="startReaskFromMessage"
               @stop="stopAgent"
               @target-change="updateTarget"
@@ -2200,7 +2215,6 @@ defineExpose({
         <div v-for="item in leftoverDelegations" :key="item.id" class="chat-turn">
           <DelegationCard
             :item="item"
-            @cancel="(id) => session?.id && store.cancelDelegation(session.id, id)"
           />
         </div>
       </div>
@@ -2231,9 +2245,11 @@ defineExpose({
       </div>
       <ChatQuestionCarousel
         v-if="pendingQuestion"
+        ref="questionCarousel"
         :key="pendingQuestion.messageId"
         :questions="pendingQuestion.questions"
         :agent-name="pendingQuestion.agentName"
+        :auto-focus="false"
         @submit="answerQuestion"
         @skip="skipQuestion"
       />

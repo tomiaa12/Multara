@@ -17,6 +17,10 @@ const PENDING_CHILD_ID = "b2c3d4e5-f6a7-8901-bcde-f12345678901";
 const PENDING_CHILD_TITLE = "补过期验证码回归";
 const SELF_CHILD_ID = "c3d4e5f6-a7b8-9012-cdef-123456789012";
 const SELF_CHILD_TITLE = "队长自己改提交字段";
+const PARALLEL_CODER_ID = "d4e5f6a7-b8c9-0123-def0-234567890123";
+const PARALLEL_CODER_TITLE = "改登录页长度校验";
+const PARALLEL_REVIEW_ID = "e5f6a7b8-c9d0-1234-ef01-345678901234";
+const PARALLEL_REVIEW_TITLE = "补过期验证码回归";
 
 let seq = 0;
 function event(partial: Partial<TimelineItem> & Pick<TimelineItem, "eventType">): TimelineItem {
@@ -121,6 +125,8 @@ export const answerStyleTasks: Task[] = [
   task({ id: CHILD_ID, title: CHILD_TITLE, status: "done", agentId: ANSWER_STYLE_CODER_ID }),
   task({ id: PENDING_CHILD_ID, title: PENDING_CHILD_TITLE, status: "in_progress", agentId: ANSWER_STYLE_REVIEWER_ID }),
   task({ id: SELF_CHILD_ID, title: SELF_CHILD_TITLE, status: "in_progress", agentId: ANSWER_STYLE_LEAD_ID }),
+  task({ id: PARALLEL_CODER_ID, title: PARALLEL_CODER_TITLE, status: "done", agentId: ANSWER_STYLE_CODER_ID }),
+  task({ id: PARALLEL_REVIEW_ID, title: PARALLEL_REVIEW_TITLE, status: "in_progress", agentId: ANSWER_STYLE_REVIEWER_ID }),
 ];
 
 export const answerStyleDelegations: SessionDelegation[] = [
@@ -211,6 +217,7 @@ export const answerStyleSections: AnswerStyleSection[] = [
             },
           }),
           event({ eventType: "tool_result", tool: "Edit", callId: "ans-e1", output: "updated" }),
+          ...pair("Shell", "ans-completed-shell", { command: "pnpm test -- login" }, "2 tests passed"),
         ],
       }),
     ],
@@ -218,7 +225,7 @@ export const answerStyleSections: AnswerStyleSection[] = [
   {
     id: "internal",
     title: "智能体互相对话",
-    when: "受众是另一个智能体时，画出带边框的内部卡，正文前加 @对方。子任务做完桥回父会话时，就是 B @A。",
+    when: "负责人 @ 队员后收进一张对话卡片。卡内头像和名字跟回答同一行，过程默认折叠。",
     messages: [
       message({
         id: "preview-answer-user-internal",
@@ -243,13 +250,17 @@ export const answerStyleSections: AnswerStyleSection[] = [
         audienceId: ANSWER_STYLE_LEAD_ID,
         content: "长度校验已经补上，提交字段也对过了。",
         elapsedMs: 5400,
+        timeline: [
+          event({ eventType: "thinking", content: "先对登录页的长度判断。" }),
+          ...pair("Read", "ans-internal-r1", { path: "src/views/LoginView.vue" }, "ok"),
+        ],
       }),
     ],
   },
   {
     id: "assignment",
     title: "子任务派活",
-    when: "负责人建子任务并指派后，父会话写出派活卡：@被派人 + 子任务链接。对方回复收进同一张框，给用户的总结留在框外。",
+    when: "负责人建子任务并指派后，父会话写出对话卡片：头像、名字、@被派人。这一路的回复都留在同一张卡里。",
     messages: [
       message({
         id: "preview-answer-user-asg",
@@ -289,7 +300,7 @@ export const answerStyleSections: AnswerStyleSection[] = [
   {
     id: "assignment-pending",
     title: "子任务等待回复",
-    when: "已经派活、负责人先对用户说了一句，被派人还没回。第一条对用户的回复下面会嵌等待卡。",
+    when: "已经派活、负责人先对用户说了一句，被派人还没回。等待状态留在上面那张对话卡片里。",
     messages: [
       message({
         id: "preview-answer-user-pend",
@@ -316,13 +327,56 @@ export const answerStyleSections: AnswerStyleSection[] = [
         elapsedMs: 1800,
       }),
     ],
-    embedPreviewById: {
-      [PENDING_CHILD_ID]: {
-        status: "in_progress",
-        agent: { id: ANSWER_STYLE_REVIEWER_ID, name: "Reviewer", avatar: "R" },
-        pending: true,
-      },
-    },
+  },
+  {
+    id: "assignment-parallel",
+    title: "同时派给多人",
+    when: "负责人同一轮把活派给两个队员，各开一张对话卡片，互不嵌套。",
+    messages: [
+      message({
+        id: "preview-answer-user-parallel",
+        role: "user",
+        targetType: "squad",
+        targetId: ANSWER_STYLE_SQUAD_ID,
+        content: "长度校验和回归分开做。",
+      }),
+      message({
+        id: "preview-answer-asg-parallel-coder",
+        role: "assistant",
+        agentId: ANSWER_STYLE_LEAD_ID,
+        audienceType: "agent",
+        audienceId: ANSWER_STYLE_CODER_ID,
+        messageKind: "assignment",
+        content: `请处理子任务「${PARALLEL_CODER_TITLE}」（\`${PARALLEL_CODER_ID}\`），完成后向我汇报。`,
+      }),
+      message({
+        id: "preview-answer-asg-parallel-reviewer",
+        role: "assistant",
+        agentId: ANSWER_STYLE_LEAD_ID,
+        audienceType: "agent",
+        audienceId: ANSWER_STYLE_REVIEWER_ID,
+        messageKind: "assignment",
+        content: `请处理子任务「${PARALLEL_REVIEW_TITLE}」（\`${PARALLEL_REVIEW_ID}\`），完成后向我汇报。`,
+      }),
+      message({
+        id: "preview-answer-parallel-coder-reply",
+        role: "assistant",
+        agentId: ANSWER_STYLE_CODER_ID,
+        audienceType: "agent",
+        audienceId: ANSWER_STYLE_LEAD_ID,
+        content: "长度校验已经改完。",
+        elapsedMs: 6400,
+      }),
+      message({
+        id: "preview-answer-parallel-reviewer-reply",
+        role: "assistant",
+        agentId: ANSWER_STYLE_REVIEWER_ID,
+        audienceType: "agent",
+        audienceId: ANSWER_STYLE_LEAD_ID,
+        content: "过期回归还在跑。",
+        elapsedMs: 4200,
+      }),
+    ],
   },
   {
     id: "assignment-self",
@@ -350,7 +404,7 @@ export const answerStyleSections: AnswerStyleSection[] = [
   {
     id: "delegation",
     title: "派单",
-    when: "负责人执行 session delegate 后出现。卡上写双方、说明和状态；做完后下面出结果。进行中可以取消。",
+    when: "负责人派单后各开一张对话卡片。并发两路就是两张卡，交回结果写在对应卡片里。",
     messages: [
       message({
         id: "preview-answer-user-del",
@@ -384,7 +438,7 @@ export const answerStyleSections: AnswerStyleSection[] = [
   {
     id: "discussion",
     title: "讨论派单",
-    when: "负责人执行 session discuss 后，同一张派单卡改成讨论：列出轮流发言，并标下一位。",
+    when: "讨论收进一张对话卡片，发言按顺序往下排，不另套一层。",
     messages: [
       message({
         id: "preview-answer-user-discuss",
@@ -479,7 +533,7 @@ export const answerStyleSections: AnswerStyleSection[] = [
   {
     id: "plan",
     title: "计划卡",
-    when: "规划模式产出带 markdown 的计划时，挂在这条回答下面。批准和拒绝在输入框上方。",
+    when: "规划模式产出带 markdown 的计划时，挂在这条回答下面。从回答卡片可以直接打开计划审阅。",
     messages: [
       message({
         id: "preview-answer-user-plan",
@@ -562,7 +616,7 @@ export const answerStyleSections: AnswerStyleSection[] = [
   {
     id: "failure",
     title: "失败",
-    when: "这一轮运行失败时，回答位置出失败气泡，技术详情默认展开。",
+    when: "先显示失败原因和可用操作，技术详情默认收起。",
     messages: [
       message({
         id: "preview-answer-user-fail",
@@ -659,7 +713,7 @@ export const answerStyleSections: AnswerStyleSection[] = [
   {
     id: "running",
     title: "运行中",
-    when: "这一轮还在跑、正文还没写完时，过程区保持展开，下面可以继续长出工具。",
+    when: "正文继续显示，工作过程和终端分别默认收起。",
     runningIds: ["preview-answer-running"],
     messages: [
       message({
@@ -678,11 +732,12 @@ export const answerStyleSections: AnswerStyleSection[] = [
         runId: "preview-answer-run-live",
         timeline: [
           event({ eventType: "thinking", content: "先读登录页，再对提交字段。" }),
+          event({ eventType: "text", content: "我会先核对登录表单，再跑相关测试。" }),
           event({
             eventType: "tool_use",
-            tool: "Read",
-            callId: "ans-live-r1",
-            input: { path: "src/views/LoginView.vue", offset: 20, limit: 36 },
+            tool: "Shell",
+            callId: "ans-live-shell",
+            input: { command: "pnpm test -- login" },
           }),
         ],
       }),

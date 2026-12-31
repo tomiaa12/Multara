@@ -2,6 +2,7 @@
 import { onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import DOMPurify from "dompurify";
+import { requestedRunProjectId, requirementHomeMode } from "../../../../views/dashboard/requirement-home-mode";
 
 defineOptions({ inheritAttrs: false });
 
@@ -44,7 +45,15 @@ function selectTab(index: number) {
 }
 
 const router = useRouter();
-function openLink(item: { kind: string; id: string }) {
+async function openLink(item: { kind: string; id: string }) {
+  if (item.kind === "project" && requirementHomeMode.value === "run") {
+    if (router.currentRoute.value.path !== "/projects") {
+      const failure = await router.push("/projects");
+      if (failure || router.currentRoute.value.path !== "/projects") return;
+    }
+    requestedRunProjectId.value = item.id;
+    return;
+  }
   const path = item.kind === "task" ? `/tasks/${item.id}` : `/projects/${item.id}`;
   void router.push(path);
 }

@@ -1,3 +1,4 @@
+pub(crate) mod delegated_action;
 use std::{
     collections::HashMap,
     io::{BufReader, Read, Write},
@@ -1689,6 +1690,15 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
         }
         emit(&app, &run, "running", None, None, None);
         emit_phase(&app, &run, "preparing");
+        if let Some(result) = delegated_action::try_run(&app, &run) {
+            if !is_stopped(&app, &run.id) {
+                match result {
+                    Ok(output) => finish(&app, &run, "completed", &output, None),
+                    Err(error) => finish(&app, &run, "failed", "", Some(error)),
+                }
+            }
+            return;
+        }
         let (program, args, _) = match execution_for(&app, &run, &run.assignment) {
             Ok(execution) => execution,
             Err(error) => {
@@ -1704,14 +1714,25 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             }
         };
         let launch_provider = provider_for(&app, &run.runtime_id);
-        let (resource_context, mcp_config) =
-            match resource_context(&app, &run.agent_id, &launch_provider, &run.assignment) {
-                Ok(context) => context,
-                Err(error) => {
-                    finish(&app, &run, "failed", "", Some(error));
-                    return;
-                }
-            };
+        let delegated_by = app
+            .state::<AppState>()
+            .lock_db()
+            .ok()
+            .and_then(|db| crate::ops::delegation::run_from_name(&db, &run.id));
+        let delegated = delegated_by.is_some();
+        let (resource_context, mcp_config) = match resource_context(
+            &app,
+            &run.agent_id,
+            &launch_provider,
+            &run.assignment,
+            delegated.then_some(run.instructions.as_str()),
+        ) {
+            Ok(context) => context,
+            Err(error) => {
+                finish(&app, &run, "failed", "", Some(error));
+                return;
+            }
+        };
         if abort_stopped(&app, &run, None) {
             return;
         }
@@ -1766,6 +1787,9 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 .lock_db()
                 .ok()
                 .map(|db| {
+                    if delegated {
+                        return String::new();
+                    }
                     let focus_squad_id = db
                         .query_row(
                             "SELECT target_type, target_id FROM chat_sessions WHERE id = ?1",
@@ -1796,12 +1820,12 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             let memory_dir = crate::agent_memory::ensure(&memory_root, &run.agent_id)
                 .map(|path| path.to_string_lossy().to_string())
                 .unwrap_or_default();
-            let memory_excerpt = if memory_dir.is_empty() {
+            let memory_excerpt = if delegated || memory_dir.is_empty() {
                 String::new()
             } else {
                 crate::agent_memory::excerpt(std::path::Path::new(&memory_dir))
             };
-            let mut brief = runtime_brief::build(runtime_brief::RuntimeBrief {
+            let spec = runtime_brief::RuntimeBrief {
                 agent_id: &run.agent_id,
                 agent_name: &run.agent_name,
                 identity_block: &identity,
@@ -1824,17 +1848,12 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 lead: Some(lead),
                 memory_dir: &memory_dir,
                 memory_excerpt: &memory_excerpt,
-            });
-            if !lead {
-                if let Some(from) = app
-                    .state::<AppState>()
-                    .lock_db()
-                    .ok()
-                    .and_then(|db| crate::ops::delegation::run_from_name(&db, &run.id))
-                {
-                    brief = runtime_brief::fill_member_from(&brief, &from);
-                }
-            }
+            };
+            let brief = if let Some(from) = &delegated_by {
+                runtime_brief::fill_member_from(&runtime_brief::build_delegation(spec), from)
+            } else {
+                runtime_brief::build(spec)
+            };
             let assignment = {
                 let prepared = app
                     .state::<AppState>()
@@ -1869,16 +1888,19 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             );
             // 续接时简报被丢掉，负责人角色和分支合并方向要跟这一轮走。
             let prompt = if resume_id.is_some() && conversation::resumes_via_cli(&launch_provider) {
-                let mut extra = runtime_brief::resume_role_reminder(locale, lead, &roster);
-                if !lead {
-                    if let Some(from) = app
-                        .state::<AppState>()
-                        .lock_db()
-                        .ok()
-                        .and_then(|db| crate::ops::delegation::run_from_name(&db, &run.id))
-                    {
-                        extra = runtime_brief::fill_member_from(&extra, &from);
-                    }
+                let mut extra = runtime_brief::resume_role_reminder(
+                    locale,
+                    lead,
+                    if delegated { "" } else { &roster },
+                );
+                if let Some(from) = &delegated_by {
+                    extra = runtime_brief::fill_member_from(&extra, from);
+                    extra.push_str(&format!(
+                        "\n{}\n{}\n{}",
+                        runtime_brief::delegation_rules(locale),
+                        identity,
+                        resource_context
+                    ));
                 }
                 if workspace_context.2 {
                     extra.push('\n');
@@ -1888,6 +1910,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
             } else {
                 prompt
             };
+            let prompt = prompt + &delegated_action::guide(&app, &run, lead && !delegated);
             let scanned = if prompt.contains("[实体引用] skill")
                 || prompt.contains("[实体引用] mcp")
             {
@@ -2120,6 +2143,7 @@ fn spawn_run(app: AppHandle, mut run: QueuedRun) {
                 .current_dir(&cwd)
                 .env("CI", "1")
                 .env("MULTARA_SESSION_ID", &run.session_id)
+                .env_remove("MULTARA_TASK_ID")
                 .env("MULTARA_AGENT_ID", &run.agent_id);
             if let Some(overlay) = &warm_overlay {
                 if let Ok(previous) = std::env::var("BASH_ENV") {
@@ -2926,8 +2950,9 @@ fn collect_turn_env(app: &AppHandle, run: &QueuedRun) -> Vec<(String, String)> {
     let mut env = vec![("MULTARA_RUN_ID".into(), run.id.clone())];
     if let Ok(db) = app.state::<AppState>().lock_db() {
         if let Ok(task_id) = db.query_row(
-            "SELECT id FROM tasks WHERE session_id = ?1 LIMIT 1",
-            [&run.session_id],
+            "SELECT t.id FROM tasks t JOIN agent_runs r ON r.session_id=t.session_id
+             WHERE r.id=?1 AND r.delegation_id IS NULL LIMIT 1",
+            [&run.id],
             |row| row.get::<_, String>(0),
         ) {
             env.push(("MULTARA_TASK_ID".into(), task_id));
@@ -5850,6 +5875,7 @@ fn resource_context(
     agent_id: &str,
     runtime_id: &str,
     message: &str,
+    delegated_identity: Option<&str>,
 ) -> Result<(String, Option<tempfile::NamedTempFile>), String> {
     let state = app.state::<AppState>();
     let db = state.lock_db()?;
@@ -5917,6 +5943,29 @@ fn resource_context(
             continue;
         };
         let skill_path = std::path::Path::new(&resource.source_path).join("SKILL.md");
+        if let Some(identity) = delegated_identity {
+            let guide = skill_path.with_file_name("DELEGATE.md");
+            let summary = std::fs::read_to_string(guide)
+                .ok()
+                .filter(|s| !s.trim().is_empty() && s.len() <= 8192)
+                .map(|text| {
+                    if identity.contains(text.trim()) {
+                        "Quick reference already included in Agent Identity.".to_string()
+                    } else {
+                        text
+                    }
+                })
+                .unwrap_or_else(|| {
+                    format!("{}\nRead the skill before using it.", resource.description)
+                });
+            skill_sections.push(format!(
+                "### {} (`{}`)\n{}\nRead SKILL.md only when needed for this assignment.",
+                resource.name,
+                skill_path.display(),
+                summary
+            ));
+            continue;
+        }
         let size = std::fs::metadata(&skill_path)
             .map_err(|error| error.to_string())?
             .len();

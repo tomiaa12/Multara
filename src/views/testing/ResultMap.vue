@@ -10,6 +10,8 @@ const props = defineProps<{ run: Run; runs: Run[] }>();
 const emit = defineEmits<{ back: []; details: [] }>();
 const frame = ref<HTMLIFrameElement>();
 const error = ref("");
+const ready = ref(false);
+const frameUrl = new URL("testing-map/frame.html", document.baseURI).href;
 const batch = computed(() => [
   props.run,
   ...props.runs.filter(
@@ -23,11 +25,18 @@ const batch = computed(() => [
 ]);
 let disposed = false;
 let loading = 0;
+let startupTimeout = 0;
 function send(message: object) {
   frame.value?.contentWindow?.postMessage(message, "*");
 }
 async function receive(e: MessageEvent) {
   if (!frame.value || e.source !== frame.value.contentWindow) return;
+  if (e.data?.type === "ready") {
+    window.clearTimeout(startupTimeout);
+    ready.value = true;
+    void load();
+    return;
+  }
   if (e.data?.type === "rendered")
     frame.value.dataset.screens = String(e.data.screens);
   if (e.data?.type === "back") emit("back");
@@ -42,9 +51,15 @@ async function receive(e: MessageEvent) {
     }
   }
 }
-onMounted(() => window.addEventListener("message", receive));
+onMounted(() => {
+  window.addEventListener("message", receive);
+  startupTimeout = window.setTimeout(() => {
+    if (!ready.value) error.value = tt("Could not load the app map.");
+  }, 8000);
+});
 onBeforeUnmount(() => {
   disposed = true;
+  window.clearTimeout(startupTimeout);
   window.removeEventListener("message", receive);
 });
 watch(
@@ -56,7 +71,7 @@ watch(
       )
       .join("|"),
   () => {
-    if (frame.value) void load();
+    if (ready.value) void load();
   },
 );
 function sizeOf(raw: string) {
@@ -194,18 +209,24 @@ async function load() {
 }
 </script>
 <template>
-  <div v-if="error">
-    {{ error }}
+  <div v-if="error" class="map-fallback" role="alert">
+    <p>{{ error }}</p>
+    <UiButton @click="emit('back')">{{ tt("Back") }}</UiButton>
     <UiButton @click="emit('details')">{{ tt("Run details") }}</UiButton>
   </div>
-  <iframe
-    v-else
-    ref="frame"
-    :title="tt('App map')"
-    sandbox="allow-scripts"
-    src="/testing-map/index.html"
-    @load="load"
-  />
+  <template v-else>
+    <div v-if="!ready" class="map-fallback" role="status">
+      <p>{{ tt("加载中…") }}</p>
+      <UiButton @click="emit('details')">{{ tt("Run details") }}</UiButton>
+    </div>
+    <iframe
+      v-show="ready"
+      ref="frame"
+      :title="tt('App map')"
+      sandbox="allow-scripts"
+      :src="frameUrl"
+    />
+  </template>
 </template>
 <style scoped>
 iframe {
@@ -215,5 +236,11 @@ iframe {
   flex: 1;
   border: 0;
   display: block;
+}
+.map-fallback {
+  padding: 16px;
+}
+.map-fallback > button + button {
+  margin-inline-start: 8px;
 }
 </style>

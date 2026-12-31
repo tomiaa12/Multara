@@ -11,7 +11,7 @@ import type { McpAppInfo } from "../../services/backend";
 import { useCanvasStore } from "../../stores/canvas";
 import { fillComposerFromUi } from "./ui-outbound";
 import { McpAppBridge, hostStyleVariables } from "./McpAppBridge";
-import { locale } from "../../i18n";
+import { locale, t } from "../../i18n";
 
 const props = defineProps<{
   sessionId: string;
@@ -184,6 +184,10 @@ onBeforeUnmount(() => {
 
 <template>
   <!-- 没有界面（工具没声明、或 MCP Apps 关着）：什么都不画 -->
+  <div v-if="info || failed" class="mcp-app-source">
+    <span>{{ t("chat.toolResult") }}</span>
+    <code>{{ info?.tool || toolUse.tool }}</code>
+  </div>
   <div
     v-if="!resolved || info || failed"
     ref="root"

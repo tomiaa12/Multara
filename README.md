@@ -22,6 +22,14 @@ Your team and agents share one workspace. A lead assigns the work.
 
 </div>
 
+**First launch on macOS**
+
+The macOS build is unsigned. Only proceed if you trust the download source. Move `Multara.app` to `/Applications`, then run the following command in Terminal before opening the app.
+
+```sh
+xattr -cr /Applications/Multara.app
+```
+
 <p align="center">
   <img src="docs/public/shots/en/workbench.png" alt="Multara workbench" width="100%">
 </p>

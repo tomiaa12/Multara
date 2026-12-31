@@ -571,9 +571,28 @@ export async function transferResource(
   return invoke<GlobalResource[]>("transfer_resource", { resourceId, targetOwner, copy });
 }
 
-export async function saveAgent(input: Omit<Agent, "id"> & { id?: string }): Promise<Agent[]> {
+export type ActionChanges = Record<string, string | null>;
+export interface SkillActionPreview {
+  skill: string;
+  script?: string;
+  sha256?: string;
+  digest?: string;
+  registered: boolean;
+  current: boolean;
+  error?: string;
+  missing?: string[];
+  dependencies?: string[];
+  actions?: Record<string, { required: string[]; readOnly: boolean; projectContext: boolean }>;
+}
+
+export async function skillActionPreviews(agentId: string, skillIds: string[]): Promise<SkillActionPreview[]> {
+  if (!hasBackend()) return [];
+  return invoke("skill_action_previews", { agentId, skillIds });
+}
+
+export async function saveAgent(input: Omit<Agent, "id"> & { id?: string }, actionChanges?: ActionChanges): Promise<Agent[]> {
   if (!hasBackend()) throw new Error("请在桌面应用中配置智能体");
-  return invoke<Agent[]>("save_agent", { input });
+  return invoke<Agent[]>("save_agent", { input, actionChanges });
 }
 
 export async function deleteAgent(agentId: string): Promise<Agent[]> {

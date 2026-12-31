@@ -9,6 +9,7 @@ import { MouseWheelClassifier, normalizedWheelDelta, wheelTarget } from "./wheel
 import { scrollbarGeometry, scrollTopForSliderDrag, scrollTopForTrackClick, type ScrollbarGeometry } from "./scrollbar-state";
 import { stickyTurnState, type StickyState } from "./sticky-turn";
 import { restoreRowDetails, snapshotRowDetails } from "../row-ui-state";
+import { nestedScrollHasRoom } from "../clip-scroll";
 
 const props = withDefaults(defineProps<{
   items: T[];
@@ -20,6 +21,7 @@ const props = withDefaults(defineProps<{
   paddingTop?: number;
   paddingBottom?: number;
   ariaLabel?: string;
+  stickyPromptLabel?: string;
 }>(), {
   stickyPrompt: false,
   keepAlive: undefined,
@@ -45,7 +47,6 @@ const KEY_LINE = 40;
 
 const host = ref<HTMLElement | null>(null);
 const rowsEl = ref<HTMLElement | null>(null);
-const stickyEl = ref<HTMLElement | null>(null);
 const list = new ThreadListLayout({ paddingTop: props.paddingTop, paddingBottom: props.paddingBottom });
 const wheelClassifier = new MouseWheelClassifier();
 
@@ -262,6 +263,7 @@ const offScroll = list.scrollable.onScroll((event) => {
 function onWheel(event: WheelEvent) {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
   const delta = normalizedWheelDelta(event);
+  if (nestedScrollHasRoom(event.target, delta.y)) return;
   wheelClassifier.accept(Date.now(), delta.x, delta.y);
   const target = wheelTarget(list.scrollable.futureScrollTop, event);
   if (target === null) return;
@@ -461,6 +463,16 @@ function revealRow(rowId: string, offset = 0): boolean {
   return true;
 }
 
+function activateStickyPrompt() {
+  const id = stickyItem.value?.item.id;
+  if (!id || !revealRow(id)) return;
+  // 粘住的提问来自当前已挂载的行。直接聚焦原输入框，沿用其原位编辑行为。
+  const field = rowNodes.get(id)?.querySelector<HTMLElement>(
+    ".user-turn .user-prompt .composer-field[contenteditable='true']",
+  );
+  (field ?? host.value)?.focus({ preventScroll: true });
+}
+
 /** 行内某个元素（如未读分割线）对齐到视口顶 */
 function revealElementInRow(rowId: string, selector: string): boolean {
   if (!revealRow(rowId)) return false;
@@ -531,14 +543,18 @@ defineExpose({
     <div
       v-if="stickyItem && sticky"
       :key="stickyItem.item.id"
-      ref="stickyEl"
       class="thread-sticky"
       :class="{ 'source-node-partially-visible': sticky.sourcePartiallyVisible }"
       :style="{ top: `${sticky.position}px`, maxHeight: `${sticky.height}px` }"
-      aria-hidden="true"
-      @click="revealRow(stickyItem.item.id)"
+      role="button"
+      tabindex="0"
+      :aria-label="stickyPromptLabel"
+      @pointerdown.stop
+      @click="activateStickyPrompt"
+      @keydown.enter.self.prevent="activateStickyPrompt"
+      @keydown.space.self.prevent="activateStickyPrompt"
     >
-      <div class="thread-sticky-body">
+      <div class="thread-sticky-body" inert aria-hidden="true">
         <slot name="sticky" :item="stickyItem.item" :index="stickyItem.index" />
       </div>
     </div>

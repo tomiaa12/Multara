@@ -7,15 +7,13 @@ import {
   formatLiveElapsed,
   groupTimeline,
   permissionOutcome,
-  splitWorkAndSummary,
+  splitWorkAndReply,
   liveWorkLabel,
   shellTranscript,
   exploreLine,
-  shellCardMode,
   shellFailed,
   shellResultText,
   toolCallLabel,
-  processFoldCollapsed,
   workFoldLabel,
   type TimelineBlock,
 } from "./timeline-display";
@@ -256,7 +254,7 @@ describe("groupTimeline", () => {
     expect(childrenOf(blocks[0]).map((child) => child.type)).toEqual(["explore"]);
   });
 
-  test("interleaves narration between tool groups and keeps the last text as the summary", () => {
+  test("keeps text before and between tools in the visible reply", () => {
     const items = [
       { ...item("text"), seq: 1, content: "先看会话。" },
       { ...item("tool_use", "Read", { path: "a.ts" }), seq: 2, callId: "r1" },
@@ -265,21 +263,29 @@ describe("groupTimeline", () => {
       { ...item("tool_use", "Grep", { pattern: "permission" }), seq: 5, callId: "g1" },
       { ...item("text"), seq: 6, content: "结论在这里。" },
     ];
-    const split = splitWorkAndSummary(items);
-    expect(split.hasWork).toBe(true);
-    expect(split.summary).toBe("结论在这里。");
-    const blocks = groupTimeline(split.work);
-    expect(blocks.map((block) => block.type)).toEqual(["narration", "explore", "narration", "explore"]);
-    expect(blocks[0]).toMatchObject({ item: { content: "先看会话。" } });
-    expect(blocks[2]).toMatchObject({ item: { content: "确认条还在。" } });
+    const split = splitWorkAndReply(items);
+    expect(split.paragraphs).toEqual(["先看会话。", "确认条还在。", "结论在这里。"]);
+    expect(groupTimeline(split.work).map((block) => block.type)).toEqual(["explore"]);
+  });
+
+  test("keeps nested agent narration in the tool process", () => {
+    const shell = { ...item("tool_use", "Shell", { command: "pnpm test" }), seq: 2, callId: "shell" };
+    const nested = { ...item("text"), seq: 3, content: "内部过程", parentCallId: "shell" };
+    const reply = splitWorkAndReply([
+      { ...item("text"), seq: 1, content: "开始检查。" },
+      shell,
+      nested,
+      { ...item("text"), seq: 4, content: "检查完成。" },
+    ]);
+    expect(reply.paragraphs).toEqual(["开始检查。", "检查完成。"]);
+    expect(reply.work).toEqual([shell, nested]);
   });
 
   test("leaves a reply with no tools out of the work fold", () => {
-    const split = splitWorkAndSummary([
+    const split = splitWorkAndReply([
       { ...item("text"), seq: 1, content: "只有回答。" },
     ]);
-    expect(split.hasWork).toBe(false);
-    expect(split.summary).toBe("");
+    expect(split.paragraphs).toEqual(["只有回答。"]);
     expect(groupTimeline(split.work)).toEqual([]);
   });
 
@@ -552,16 +558,8 @@ describe("shellTranscript", () => {
   });
 });
 
-describe("shell card visibility", () => {
+describe("shell failure", () => {
   const use = { seq: 1, eventType: "tool_use" as const, callId: "s", tool: "Shell", content: null, input: null, output: null, createdAt: "" };
-
-  test("stays a title while the command runs, then follows the result", () => {
-    expect(shellCardMode({ settled: false, failed: false, hasOutput: false, user: null })).toBe("hidden");
-    expect(shellCardMode({ settled: true, failed: false, hasOutput: true, user: null })).toBe("peek");
-    expect(shellCardMode({ settled: true, failed: false, hasOutput: false, user: null })).toBe("hidden");
-    expect(shellCardMode({ settled: true, failed: true, hasOutput: true, user: null })).toBe("full");
-    expect(shellCardMode({ settled: true, failed: true, hasOutput: true, user: "peek" })).toBe("peek");
-  });
 
   test("treats an error status or a non-zero exit as a failure", () => {
     expect(shellFailed({
@@ -576,15 +574,6 @@ describe("shell card visibility", () => {
       use,
       result: { ...use, eventType: "tool_result", status: "ok", output: JSON.stringify({ exitCode: 0, stdout: "ok" }) },
     })).toBe(false);
-  });
-});
-
-describe("processFoldCollapsed", () => {
-  test("folds completed runs but keeps user-stopped runs expanded", () => {
-    expect(processFoldCollapsed({ running: false, blockCount: 2, runStatus: "completed" })).toBe(true);
-    expect(processFoldCollapsed({ running: false, blockCount: 2, runStatus: "stopped" })).toBe(false);
-    expect(processFoldCollapsed({ running: true, blockCount: 2, runStatus: "running" })).toBe(false);
-    expect(processFoldCollapsed({ running: false, depth: 1, blockCount: 2, runStatus: "completed" })).toBe(false);
   });
 });
 

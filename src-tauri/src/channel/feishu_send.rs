@@ -228,8 +228,19 @@ pub fn prompt_for_run(db: &Connection, run_id: &str) -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
-pub fn send(db: &Connection, run_id: &str, handle: &str, text: &str) -> Result<String, String> {
+pub fn send(
+    db: &Connection,
+    run_id: &str,
+    handle: &str,
+    text: &str,
+    expected: Option<(&str, &str)>,
+) -> Result<String, String> {
     let target = authorize(db, run_id, handle, text)?;
+    if let Some((installation_id, open_id)) = expected {
+        if target.installation_id != installation_id || target.open_id != open_id {
+            return Err(tr!("本轮授权的飞书收件人与指定联系人不符，已跳过发送"));
+        }
+    }
     let installation = installation(db, &target.installation_id)?;
     let secret = super::secret::load_cli(&installation.id)
         .ok_or_else(|| tr!("渠道凭据缺失，请重新填写 App Secret"))?;
@@ -1340,6 +1351,8 @@ mod tests {
         let target = authorize(&db, "r2", "feishu:1", "明天见").unwrap();
         assert_eq!(target.root_run_id, "r1");
         assert_eq!(target.label, "ou_abcdef");
+        let mismatch = super::send(&db, "r2", "feishu:1", "hello", Some(("inst", "other")));
+        assert!(mismatch.is_err());
     }
 
     #[test]

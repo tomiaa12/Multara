@@ -15,7 +15,7 @@ use std::{
 };
 use tauri::{
     webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder},
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, WebviewUrl,
 };
 use url::Url;
 use uuid::Uuid;
@@ -361,6 +361,18 @@ fn main_window(app: &AppHandle) -> Result<tauri::Window, String> {
     app.get_window("main").ok_or_else(|| tr!("主窗口不存在"))
 }
 
+/// 自动化视口可以比标签小。更大的尺寸只在隐藏视口里使用，避免盖住宿主界面。
+fn viewport_size(
+    requested: Option<(f64, f64)>,
+    pane: Option<(f64, f64)>,
+    visible: bool,
+) -> Option<(f64, f64)> {
+    match (requested, pane) {
+        (Some((w, h)), Some((pw, ph))) if visible => Some((w.min(pw), h.min(ph))),
+        _ => requested.or(pane),
+    }
+}
+
 fn apply_bounds(
     webview: &tauri::Webview,
     x: f64,
@@ -372,15 +384,14 @@ fn apply_bounds(
         let mut map = slots();
         let slot = map.entry(webview.label().to_string()).or_default();
         slot.bounds = Some((x, y, width, height));
-        slot.viewport.unwrap_or((width, height))
+        viewport_size(slot.viewport, Some((width, height)), true).unwrap_or((width, height))
     };
     webview
-        .set_position(LogicalPosition::new(x, y))
-        .map_err(|error| error.to_string())?;
-    webview
-        .set_size(LogicalSize::new(width.max(1.0), height.max(1.0)))
-        .map_err(|error| error.to_string())?;
-    Ok(())
+        .set_bounds(Rect {
+            position: LogicalPosition::new(x, y).into(),
+            size: LogicalSize::new(width.max(1.0), height.max(1.0)).into(),
+        })
+        .map_err(|error| error.to_string())
 }
 
 fn hide_webview(webview: &tauri::Webview) -> Result<(), String> {
@@ -906,7 +917,16 @@ pub fn destroy(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_page_probe, note_url, validate_http_url, webview_label};
+    use super::{format_page_probe, note_url, validate_http_url, viewport_size, webview_label};
+
+    #[test]
+    fn visible_viewport_cannot_exceed_its_pane() {
+        let pane = Some((640.0, 480.0));
+        let requested = Some((1280.0, 360.0));
+        assert_eq!(viewport_size(requested, pane, true), Some((640.0, 360.0)));
+        assert_eq!(viewport_size(requested, pane, false), requested);
+        assert_eq!(viewport_size(None, pane, true), pane);
+    }
 
     #[test]
     fn repeated_url_is_reported_once() {

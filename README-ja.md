@@ -22,6 +22,14 @@
 
 </div>
 
+**macOS での初回起動**
+
+macOS 版は署名されていません。ダウンロード元が信頼できることを確認し、`Multara.app` を「アプリケーション」フォルダに移動してください。初回起動前に「ターミナル」で次のコマンドを実行してください。
+
+```sh
+xattr -cr /Applications/Multara.app
+```
+
 <p align="center">
   <img src="docs/public/shots/ja/workbench.png" alt="Multara のワークベンチ" width="100%">
 </p>

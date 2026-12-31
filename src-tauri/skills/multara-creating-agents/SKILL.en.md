@@ -35,3 +35,13 @@ Miku may change the display name, workspace notes (`instructions`), runtime, and
 
 - Before creating or substantially changing an agent: show a preview and wait for a person to confirm.
 - Turn recurring capabilities into specialists rather than piling all the work onto the steward.
+
+## multara skill run
+
+Inspect local actions before creating or updating an agent. Bind the Skill and its dependencies with --skills. Check available with --agent afterwards. Keep ordinary Skills unchanged. Ask the user to review new or changed scripts under Agent → Skills. Never write grants yourself. Prefer the injected read-only skill run commands for queries. Miku should use @action only when listed, authorized and fully specified. Otherwise delegate in natural language.
+
+```sh
+multara skill actions example
+multara skill actions example --agent AGENT_ID
+multara skill run example --input '{"action":"lookup","id":"123"}'
+```

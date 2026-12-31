@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from "vue";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import { Combobox, ComboboxInput, ComboboxOption, ComboboxOptions } from "@headlessui/vue";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ArrowLeft, ArrowRight, ChevronDown, ExternalLink, RotateCw } from "@lucide/vue";
 import { onLocalEvent } from "../../dev/dev-events";
@@ -47,12 +48,9 @@ const useNative = inTauri();
 
 const stack = ref<string[]>([]);
 const index = ref(-1);
-const draft = ref("");
+const addressQuery = ref("");
+const addressBox = ref<HTMLElement | null>(null);
 const reloadNonce = ref(0);
-const picker = ref<"" | "history" | "address">("");
-const pickerQuery = ref("");
-const pickerIndex = ref(0);
-const pickerInput = ref<HTMLInputElement | null>(null);
 const frameHost = ref<HTMLElement | null>(null);
 const freezeImg = ref<HTMLImageElement | null>(null);
 const freezeSrc = ref("");
@@ -65,12 +63,13 @@ let resizeObserver: ResizeObserver | undefined;
 let overlayObserver: MutationObserver | undefined;
 let unlistenNavigated: UnlistenFn | undefined;
 let syncTimer: ReturnType<typeof setTimeout> | undefined;
-let lastSyncedUrl = "";
+let nativeCreated = false;
+let pendingNavigation: { url: string } | null = null;
+let lastOpenRequest = "";
 let frozen = false;
 let overlayHeld = false;
 const viewOwner = Symbol("browser");
 let disposed = false;
-let forceNavigation = false;
 let pickPollTimer: ReturnType<typeof setInterval> | undefined;
 let chatMenuPollTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -82,23 +81,33 @@ const canForward = computed(() =>
     : index.value >= 0 && index.value < stack.value.length - 1,
 );
 const showFrame = computed(() => !!current.value);
-const historyMatches = computed(() => {
-  const query = pickerQuery.value.trim().toLowerCase();
-  if (!query) return props.links;
-  return props.links.filter((url) => url.toLowerCase().includes(query));
-});
-const pickerPlaceholder = computed(() => {
-  if (picker.value === "history") return t("inbox.tool.historyPlaceholder");
-  return t("inbox.tool.address");
+const addressChoices = computed(() => {
+  const query = addressQuery.value.trim();
+  const matches = [...new Set([...stack.value.slice().reverse(), ...props.links])]
+    .filter((url) => !query || url.toLowerCase().includes(query.toLowerCase()))
+    .slice(0, 12);
+  const typed = normalizeBrowserUrl(query);
+  return typed && !matches.includes(typed) ? [typed, ...matches] : matches;
 });
 
 function navigate(raw: string) {
+  if (typeof raw !== "string") return;
   const url = normalizeBrowserUrl(raw);
   if (!url) return;
+  addressQuery.value = "";
+  if (current.value === url) return;
   stack.value = [...stack.value.slice(0, index.value + 1), url];
   index.value = stack.value.length - 1;
-  draft.value = url;
-  void nextTick(() => scheduleSync(true));
+  pendingNavigation = { url };
+  void nextTick(scheduleSync);
+}
+
+function onAddressChange(event: Event) {
+  if (event.target instanceof HTMLInputElement) addressQuery.value = event.target.value;
+}
+
+function focusAddress() {
+  addressBox.value?.querySelector("input")?.focus();
 }
 
 function browserEval(script: string) {
@@ -112,7 +121,7 @@ function back() {
     return;
   }
   index.value -= 1;
-  draft.value = current.value;
+  addressQuery.value = "";
 }
 
 function forward() {
@@ -122,7 +131,7 @@ function forward() {
     return;
   }
   index.value += 1;
-  draft.value = current.value;
+  addressQuery.value = "";
 }
 
 function reload() {
@@ -135,7 +144,7 @@ function reload() {
 }
 
 function onSubmit() {
-  navigate(draft.value);
+  navigate(addressBox.value?.querySelector("input")?.value ?? "");
 }
 
 /** eval 结果有时是 JSON 字符串再套一层。菜单和选区都要解到对象。 */
@@ -161,37 +170,9 @@ function focusHost() {
   void getCurrentWebview().setFocus();
 }
 
-function openPicker(kind: "history" | "address") {
-  picker.value = kind;
-  pickerQuery.value = "";
-  pickerIndex.value = 0;
-  scheduleSync(false);
-  void nextTick(() => pickerInput.value?.focus());
-}
-
-function closePicker() {
-  picker.value = "";
-  scheduleSync(false);
-}
-
-function movePicker(delta: number) {
-  const count = picker.value === "history" ? historyMatches.value.length : 0;
-  if (!count) return;
-  pickerIndex.value = (pickerIndex.value + delta + count) % count;
-}
-
-function confirmPicker() {
-  if (picker.value === "history") {
-    const url = historyMatches.value[pickerIndex.value];
-    if (url) navigate(url);
-    closePicker();
-    return;
-  }
-  navigate(pickerQuery.value);
-  closePicker();
-}
-
 function openUrlFromProp(raw: string) {
+  if (raw === lastOpenRequest) return;
+  lastOpenRequest = raw;
   const line = raw.includes("\n") ? raw.slice(raw.indexOf("\n") + 1) : raw;
   if (line) navigate(line);
 }
@@ -200,38 +181,33 @@ function readBounds() {
   const el = frameHost.value;
   if (!el) return null;
   const rect = el.getBoundingClientRect();
-  if (rect.width < 2 || rect.height < 2) return null;
-  return {
-    x: rect.left,
-    y: rect.top,
-    width: rect.width,
-    height: rect.height,
-    left: rect.left,
-    top: rect.top,
-    right: rect.right,
-    bottom: rect.bottom,
-  };
+  const pane = el.closest(".inbox-surface-pane, .editor-area")?.getBoundingClientRect();
+  const left = Math.ceil(Math.max(0, rect.left, pane?.left ?? 0));
+  const top = Math.ceil(Math.max(0, rect.top, pane?.top ?? 0));
+  const right = Math.floor(Math.min(window.innerWidth, rect.right, pane?.right ?? window.innerWidth));
+  const bottom = Math.floor(Math.min(window.innerHeight, rect.bottom, pane?.bottom ?? window.innerHeight));
+  if (right - left < 2 || bottom - top < 2) return null;
+  return { x: left, y: top, width: right - left, height: bottom - top, left, top, right, bottom };
 }
 
 function overlayBlocksBrowser() {
   const bounds = readBounds();
-  return !!picker.value || hostOverlayBlocksBrowser(bounds);
+  return hostOverlayBlocksBrowser(bounds);
 }
 
 function onHostOverlayMaybeChanged() {
   const next = overlayBlocksBrowser();
   if (next === overlayHeld) return;
   overlayHeld = next;
-  scheduleSync(false);
+  scheduleSync();
 }
 
 function isLive() {
   return !disposed && pageLive.value && props.active && !!current.value && document.visibilityState !== "hidden";
 }
 
-function scheduleSync(forceUrl: boolean) {
+function scheduleSync() {
   if (!useNative || disposed) return;
-  forceNavigation ||= forceUrl;
   if (!isLive()) {
     clearTimeout(syncTimer);
     syncTimer = undefined;
@@ -303,7 +279,8 @@ async function syncNative() {
   overlayHeld = blocked;
   try {
     if (blocked) {
-      await freezeThenHide();
+      if (addressBox.value?.querySelector(".inbox-browser-address-options")) await hideNative();
+      else await freezeThenHide();
       return;
     }
     if (!live || !bounds) {
@@ -311,14 +288,10 @@ async function syncNative() {
       await hideNative();
       return;
     }
-    const nextUrl = forceNavigation || url !== lastSyncedUrl ? url : null;
-    forceNavigation = false;
-    // 先记下，避免覆盖请求返回前就到达的跳转结果。
-    const previousUrl = lastSyncedUrl;
-    if (nextUrl) lastSyncedUrl = nextUrl;
-    const syncing = backend.inboxBrowserSet({
+    const navigation = pendingNavigation;
+    await backend.inboxBrowserSet({
       browserId: props.browserId,
-      url: nextUrl,
+      url: navigation?.url ?? (nativeCreated ? null : url),
       x: bounds.x,
       y: bounds.y,
       width: bounds.width,
@@ -326,10 +299,8 @@ async function syncNative() {
       visible: true,
       logLabel: props.logLabel,
     });
-    await syncing.catch((error) => {
-      if (nextUrl && lastSyncedUrl === nextUrl) lastSyncedUrl = previousUrl;
-      throw error;
-    });
+    nativeCreated = true;
+    if (pendingNavigation === navigation) pendingNavigation = null;
     if (frozen) {
       await nextPaint();
       await unfreeze();
@@ -341,23 +312,13 @@ async function syncNative() {
 
 function onNativeNavigated(url: string) {
   if (!url || !/^(https?|file):\/\//i.test(url)) return;
-  draft.value = url;
   if (stack.value[index.value] !== url) {
     // 页内跳转：对齐地址栏，并写入栈以便 iframe 回退路径一致
     stack.value = [...stack.value.slice(0, index.value + 1), url];
     index.value = stack.value.length - 1;
   }
-  lastSyncedUrl = url;
   emit("navigate", url);
-  const active = document.activeElement;
-  if (active instanceof HTMLElement && active.classList.contains("inbox-browser-address")) {
-    focusHost();
-  }
 }
-
-watch(historyMatches, () => {
-  pickerIndex.value = 0;
-});
 
 watch(
   () => props.openUrl,
@@ -367,29 +328,33 @@ watch(
 );
 
 watch(
-  () => [props.active, current.value, picker.value] as const,
-  () => scheduleSync(false),
+  () => [props.active, current.value] as const,
+  () => scheduleSync(),
 );
 
 onActivated(() => {
   pageLive.value = true;
-  scheduleSync(false);
+  scheduleSync();
 });
 
 onDeactivated(() => {
   pageLive.value = false;
   void closeChatMenu();
   void stopPagePick();
-  scheduleSync(false);
+  scheduleSync();
 });
 
 onMounted(async () => {
-  if (!useNative) return;
+  if (!useNative) {
+    if (props.openUrl) openUrlFromProp(props.openUrl);
+    return;
+  }
   if (typeof ResizeObserver !== "undefined") {
-    resizeObserver = new ResizeObserver(() => scheduleSync(false));
+    resizeObserver = new ResizeObserver(() => scheduleSync());
     if (frameHost.value) resizeObserver.observe(frameHost.value);
   }
-  window.addEventListener("resize", onWindowResize);
+  window.addEventListener("resize", scheduleSync);
+  window.addEventListener("scroll", scheduleSync, true);
   document.addEventListener("visibilitychange", onVisibility);
   overlayObserver = new MutationObserver(() => onHostOverlayMaybeChanged());
   overlayObserver.observe(document.body, {
@@ -407,22 +372,18 @@ onMounted(async () => {
     return;
   }
   if (props.openUrl) openUrlFromProp(props.openUrl);
-  scheduleSync(true);
+  scheduleSync();
 });
 
-function onWindowResize() {
-  scheduleSync(false);
-}
-
 function onVisibility() {
-  scheduleSync(false);
+  scheduleSync();
 }
 
 watch(frameHost, (el, prev) => {
   if (!useNative || !resizeObserver) return;
   if (prev) resizeObserver.unobserve(prev);
   if (el) resizeObserver.observe(el);
-  scheduleSync(false);
+  scheduleSync();
 });
 
 function stopPickPolling() {
@@ -687,6 +648,8 @@ watch(
   () => props.active,
   (active) => {
     if (!active) {
+      addressQuery.value = "";
+      addressBox.value?.querySelector("input")?.blur();
       void closeChatMenu();
       void stopPagePick();
     }
@@ -698,7 +661,8 @@ onBeforeUnmount(() => {
   clearTimeout(syncTimer);
   stopPickPolling();
   stopChatMenuPolling();
-  window.removeEventListener("resize", onWindowResize);
+  window.removeEventListener("resize", scheduleSync);
+  window.removeEventListener("scroll", scheduleSync, true);
   document.removeEventListener("visibilitychange", onVisibility);
   overlayObserver?.disconnect();
   resizeObserver?.disconnect();
@@ -725,16 +689,29 @@ onBeforeUnmount(() => {
       <UiButton variant="ghost" size="icon" :tip="t('inbox.tool.reload')" :disabled="!current" @click="reload">
         <RotateCw :size="14" />
       </UiButton>
-      <input
-        v-model="draft"
-        class="inbox-browser-address"
-        type="text"
-        spellcheck="false"
-        :placeholder="t('inbox.tool.address')"
-        :aria-label="t('inbox.tool.address')"
-        @pointerdown="focusHost"
-        @focus="focusHost"
-      />
+      <div ref="addressBox" class="inbox-browser-address-box">
+        <Combobox :model-value="current" immediate @update:model-value="navigate">
+          <ComboboxInput
+            class="inbox-browser-address"
+            type="text"
+            inputmode="url"
+            autocapitalize="off"
+            autocomplete="off"
+            spellcheck="false"
+            :placeholder="t('inbox.tool.address')"
+            :aria-label="t('inbox.tool.address')"
+            @change="onAddressChange"
+            @pointerdown="focusHost"
+            @blur="addressQuery = ''"
+          />
+          <!-- 全局 vs-scroll 会把定位改为 relative，这里用原生滚动保留下拉层的绝对定位。 -->
+          <ComboboxOptions v-if="addressChoices.length" class="inbox-browser-address-options">
+            <ComboboxOption v-for="url in addressChoices" :key="url" :value="url" :title="url">
+              {{ url }}
+            </ComboboxOption>
+          </ComboboxOptions>
+        </Combobox>
+      </div>
       <UiButton
         v-if="useNative"
         variant="ghost"
@@ -781,55 +758,15 @@ onBeforeUnmount(() => {
     </div>
     <div v-if="!showFrame" class="inbox-browser-empty">
       <div class="inbox-browser-actions sessions-watermark-actions" role="toolbar" :aria-label="t('inbox.tool.browser')">
-        <button type="button" class="sessions-add-tab-watermark-entry" @click="openPicker('history')">
+        <button type="button" class="sessions-add-tab-watermark-entry" @click="focusAddress">
           <Codicon name="history" class="sessions-add-tab-watermark-icon" :size="16" />
           <span class="sessions-add-tab-watermark-label">{{ t("inbox.tool.history") }}</span>
         </button>
-        <button type="button" class="sessions-add-tab-watermark-entry" @click="openPicker('address')">
+        <button type="button" class="sessions-add-tab-watermark-entry" @click="focusAddress">
           <Codicon name="link" class="sessions-add-tab-watermark-icon" :size="16" />
           <span class="sessions-add-tab-watermark-label">{{ t("inbox.tool.openAddress") }}</span>
         </button>
       </div>
-    </div>
-    <div
-      v-if="picker"
-      class="quick-pick"
-      role="dialog"
-      :aria-label="pickerPlaceholder"
-    >
-      <input
-        ref="pickerInput"
-        v-model="pickerQuery"
-        :placeholder="pickerPlaceholder"
-        :aria-label="pickerPlaceholder"
-        @keydown.escape.stop="closePicker"
-        @keydown.enter.prevent="confirmPicker"
-        @keydown.down.prevent="movePicker(1)"
-        @keydown.up.prevent="movePicker(-1)"
-      />
-      <template v-if="picker === 'history'">
-        <button
-          v-for="(url, itemIndex) in historyMatches"
-          :key="url"
-          type="button"
-          :class="{ active: itemIndex === pickerIndex }"
-          @click="navigate(url); closePicker()"
-          @mouseenter="pickerIndex = itemIndex"
-        >
-          <Codicon name="globe" :size="16" />
-          <span>{{ url }}</span>
-        </button>
-        <p v-if="!historyMatches.length">{{ t("inbox.tool.noPages") }}</p>
-      </template>
-      <button
-        v-else-if="pickerQuery.trim()"
-        type="button"
-        class="active"
-        @click="confirmPicker"
-      >
-        <Codicon name="arrow-right" :size="16" />
-        <span>{{ t("inbox.tool.goTo", { url: pickerQuery.trim() }) }}</span>
-      </button>
     </div>
   </section>
 </template>

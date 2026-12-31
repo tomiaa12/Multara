@@ -315,15 +315,15 @@ const wordWrap = computed(() => store.data?.settings.wordWrap === "true");
 /** 与编码模式一致：磁盘变更后刷新右侧 Git / 更改。 */
 type GitRefreshable = { refresh: () => Promise<void> };
 const sourceControlPanel = ref<GitRefreshable | null>(null);
+const sourceControlSidebar = ref<GitRefreshable | null>(null);
 const uncommittedChanges = ref<GitRefreshable | null>(null);
 /** 组件在 surfaces 的 v-for 里，用函数 ref 避免 Vue 3.5 把 ref 收成数组。 */
 function bindSourceControlPanel(el: unknown) {
   sourceControlPanel.value = (el as GitRefreshable | null) ?? null;
 }
-watch(gitBarOpen, (open, was) => {
-  if (!open || was !== false) return;
-  void sourceControlPanel.value?.refresh();
-});
+function bindSourceControlSidebar(el: unknown) {
+  sourceControlSidebar.value = (el as GitRefreshable | null) ?? null;
+}
 function bindUncommittedChanges(el: unknown) {
   uncommittedChanges.value = (el as GitRefreshable | null) ?? null;
 }
@@ -335,14 +335,21 @@ const watcherExcludes = computed(() =>
     .sort(),
 );
 
+const visibleGitPanel = computed(() => {
+  if (!railActive.value || !stageOpen.value) return null;
+  if (gitSideVisible.value) return sourceControlSidebar.value;
+  if (activeSurface.value?.kind === "changes") return sourceControlPanel.value;
+  if (activeSurface.value?.kind === "uncommitted") return uncommittedChanges.value;
+  return null;
+});
+
 async function refreshGitViews() {
-  await Promise.all([
-    sourceControlPanel.value?.refresh() ?? Promise.resolve(),
-    uncommittedChanges.value?.refresh() ?? Promise.resolve(),
-  ]);
+  if (document.visibilityState !== "hidden") await visibleGitPanel.value?.refresh();
 }
 
-const gitChangeRefreshScheduler = createRefreshScheduler(refreshGitViews);
+const gitChangeRefreshScheduler = createRefreshScheduler(refreshGitViews, {
+  isFocused: () => document.visibilityState !== "hidden",
+});
 let gitWatchUnlisten: (() => void) | null = null;
 let gitWatchDisposed = false;
 
@@ -513,6 +520,19 @@ function readTerminalHeight() {
 
 /** keep-alive 缓存时后台实例不抢布局 / 预览；真正销毁才走 onBeforeUnmount。 */
 const railActive = ref(true);
+watch(visibleGitPanel, (panel, _, onCleanup) => {
+  if (!panel) return;
+  const requestRefresh = () => gitChangeRefreshScheduler.request();
+  requestRefresh();
+  const poll = window.setInterval(requestRefresh, 5000);
+  window.addEventListener("focus", requestRefresh);
+  onCleanup(() => {
+    window.clearInterval(poll);
+    window.removeEventListener("focus", requestRefresh);
+  });
+}, { flush: "post" });
+
+
 const fileEditor = useInboxEditor({
   files: () => useWorkbenchEditor.value ? [] : [
     ...editorTabs.value.filter((tab) => !tab.emptyFiles && !tab.diff && !tab.commitFiles),
@@ -1090,9 +1110,9 @@ async function openTerminalFor(target: Workspace) {
   });
 }
 
-async function openNewTerminalPicker() {
+async function openNewTerminalPicker(alwaysShow = false) {
   if (!props.workspaces.length) return;
-  if (props.workspaces.length === 1) {
+  if (!alwaysShow && props.workspaces.length === 1) {
     await openTerminalFor(props.workspaces[0]!);
     return;
   }
@@ -1873,11 +1893,11 @@ function beginTerminalResize(event: PointerEvent) {
 
 function onKeydown(event: KeyboardEvent) {
   const ctrl = event.metaKey || event.ctrlKey;
-  if (!ctrl || event.altKey || event.shiftKey || event.code !== "Backquote") return;
-  const target = event.target;
-  if (target instanceof HTMLElement && target.closest("input, textarea, [contenteditable='true']")) return;
+  if (!railActive.value || !ctrl || event.altKey || event.shiftKey || event.code !== "Backquote") return;
+  if (!props.workspaces.length || event.isComposing) return;
   event.preventDefault();
-  void toggleTerminal();
+  event.stopPropagation();
+  if (!event.repeat) void openNewTerminalPicker(true);
 }
 
 function closeTerminal() {
@@ -2176,7 +2196,7 @@ onMounted(() => {
 
 onActivated(() => {
   railActive.value = true;
-  window.addEventListener("keydown", onKeydown);
+  window.addEventListener("keydown", onKeydown, true);
   applyGitWatch();
   writeLayout();
   void nextTick(() => {
@@ -2199,7 +2219,7 @@ watch(terminalPick, (open) => {
 onDeactivated(() => {
   railActive.value = false;
   terminalPick.value = false;
-  window.removeEventListener("keydown", onKeydown);
+  window.removeEventListener("keydown", onKeydown, true);
   void explorerBackend.watchWorkspaces(gitWatchOwner, [], watcherExcludes.value).catch(() => undefined);
   floatHostObserver?.disconnect();
   floatHostObserver = null;
@@ -2221,7 +2241,7 @@ onBeforeUnmount(() => {
   fileCursor?.dispose();
   fileCursor = null;
   terminalPick.value = false;
-  window.removeEventListener("keydown", onKeydown);
+  window.removeEventListener("keydown", onKeydown, true);
   window.removeEventListener("pointerdown", onTerminalPickOutside, true);
   floatHostObserver?.disconnect();
   floatHostObserver = null;
@@ -2428,7 +2448,7 @@ onBeforeUnmount(() => {
                 v-else-if="tab.kind === 'browser'"
                 :links="links"
                 :session-id="sessionId"
-                :active="!filesHostActive && activeSurfaceKey === tab.key"
+                :active="railActive && !filesHostActive && activeSurfaceKey === tab.key"
                 :browser-id="tab.key"
                 :open-url="browserRequestTarget === tab.key ? browserRequest : ''"
                 :log-label="logLabel"
@@ -2441,6 +2461,7 @@ onBeforeUnmount(() => {
                 :theme="theme"
                 :side-width="filesWidth"
                 @resize-side="beginFilesResize"
+                @attach-file="attachExplorerPath"
               />
               <SearchView
                 v-else-if="tab.kind === 'search'"
@@ -2476,6 +2497,7 @@ onBeforeUnmount(() => {
                 @open-changes="openChanges"
                 @open-file="(target) => openInGit(target.workspaceId, target.path)"
                 @merge-focus="emit('mergeFocus', $event)"
+                @attach-file="attachExplorerPath"
               />
             </div>
           </template>
@@ -2495,7 +2517,7 @@ onBeforeUnmount(() => {
               />
               <SourceControlPanel
                 v-if="gitSideVisible"
-                :ref="bindSourceControlPanel"
+                :ref="bindSourceControlSidebar"
                 :project-id="workspace?.projectId ?? ''"
                 :workspaces="gitWorkspaces"
                 :show-file-history="false"
@@ -2504,6 +2526,7 @@ onBeforeUnmount(() => {
                 @open-changes="openChanges"
                 @open-file="(target) => openInGit(target.workspaceId, target.path)"
                 @merge-focus="emit('mergeFocus', $event)"
+                @attach-file="attachExplorerPath"
               />
               <template v-else>
                 <WorkspaceExplorer
@@ -2605,7 +2628,7 @@ onBeforeUnmount(() => {
             v-else-if="tab.kind === 'browser'"
             :links="links"
             :session-id="sessionId"
-            :active="activeSurfaceKey === tab.key"
+            :active="railActive && activeSurfaceKey === tab.key"
             :browser-id="tab.key"
             :open-url="browserRequestTarget === tab.key ? browserRequest : ''"
             :log-label="logLabel"
@@ -2618,6 +2641,7 @@ onBeforeUnmount(() => {
             :theme="theme"
             :side-width="filesWidth"
             @resize-side="beginFilesResize"
+            @attach-file="attachExplorerPath"
           />
           <SearchView
             v-else-if="tab.kind === 'search'"
@@ -2705,6 +2729,7 @@ onBeforeUnmount(() => {
                 @open-changes="openChanges"
                 @open-file="(target) => openInGit(target.workspaceId, target.path)"
                 @merge-focus="emit('mergeFocus', $event)"
+                @attach-file="attachExplorerPath"
               />
             </aside>
           </div>

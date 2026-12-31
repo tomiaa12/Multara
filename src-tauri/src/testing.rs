@@ -14,6 +14,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 use tauri::{Emitter, Manager, State};
+pub mod cli;
 mod jobs;
 pub use jobs::*;
 

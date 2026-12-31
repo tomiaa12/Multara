@@ -189,7 +189,7 @@ fn handle_request(app: &AppHandle, mut request: tiny_http::Request, port: u16) {
         }
     };
     // terminal / surface 会在主机界面上弹出窗口，远程设备发起的运行不开放。
-    let device_run = matches!(namespace.as_str(), "terminal" | "surface" | "browser")
+    let device_run = matches!(namespace.as_str(), "terminal" | "surface" | "browser" | "test")
         && app
             .state::<AppState>()
             .lock_db()
@@ -219,6 +219,28 @@ fn handle_request(app: &AppHandle, mut request: tiny_http::Request, port: u16) {
             Ok(value) => value,
             Err(error) => error.to_json(),
         },
+        "test" if ctx.session_id.starts_with(crate::workflow::WF_NODE_PREFIX) => {
+            json!({ "ok": false, "reason": "test.workflow_scope", "message": "Testing commands are not available from workflow nodes." })
+        }
+        "test" => {
+            let state = app.state::<AppState>();
+            let project = state.lock_db().and_then(|db| {
+                use rusqlite::OptionalExtension;
+                db.query_row("SELECT project_id FROM chat_sessions WHERE id=?1", [&ctx.session_id], |row| row.get::<_, Option<String>>(0))
+                    .optional()
+                    .map(|id| id.flatten())
+                    .map_err(|error| error.to_string())
+            });
+            match project {
+                Ok(project) => canvas_bridge::request_frontend(
+                    app,
+                    "test-ctl",
+                    json!({ "method": method, "args": args, "project": project, "agentId": ctx.agent_id }),
+                    Duration::from_secs(35),
+                ),
+                Err(error) => json!({ "ok": false, "reason": "test.unavailable", "message": error }),
+            }
+        }
         "device" => crate::device_hub::input::dispatch(&method, &args),
         "session" => match session_ctl::dispatch(app, &ctx, &method, &args) {
             Ok(value) => value,

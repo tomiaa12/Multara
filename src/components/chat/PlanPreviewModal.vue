@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { ClipboardList, LoaderCircle, X } from "@lucide/vue";
-import { useAppStore } from "../../stores/app";
 import { copyText } from "../../utils/clipboard";
 import { useI18n } from "../../i18n";
 import RichContent from "./RichContent.vue";
@@ -11,25 +10,24 @@ import { usePlanAction } from "./use-plan-action";
 const props = defineProps<{
   entry: PlanEntry;
   sessionId: string;
+  actionable: boolean;
 }>();
 
 const emit = defineEmits<{ close: [] }>();
 
-const store = useAppStore();
 const { t } = useI18n();
 const { pendingAction, actionError, act } = usePlanAction(() => props.sessionId);
 const copied = ref(false);
 
 const plan = computed(() => props.entry.artifact);
-const actionable = computed(() => store.planStates(props.sessionId).latestAwaitingKey === props.entry.key);
 
 async function copyPlan() {
   await copyText(plan.value.markdown);
   copied.value = true;
 }
 
-async function approve() {
-  if (await act(props.entry, "approve")) emit("close");
+async function decide(action: "approve" | "reject") {
+  if (props.actionable && await act(props.entry, action)) emit("close");
 }
 </script>
 
@@ -56,7 +54,11 @@ async function approve() {
       <UiNotice v-if="actionError" tone="error" sticky :message="actionError" @close="actionError = ''" />
       <div class="modal-actions">
         <UiButton variant="ghost" @click="copyPlan">{{ copied ? t("chat.plan.copied") : t("chat.plan.copy") }}</UiButton>
-        <UiButton v-if="actionable" variant="primary" :disabled="Boolean(pendingAction)" @click="approve">
+        <UiButton v-if="actionable" variant="outline" :disabled="Boolean(pendingAction)" @click="decide('reject')">
+          <LoaderCircle v-if="pendingAction === 'reject'" class="process-spinner" :size="12" />
+          {{ t("chat.plan.reject") }}
+        </UiButton>
+        <UiButton v-if="actionable" variant="primary" :disabled="Boolean(pendingAction)" @click="decide('approve')">
           <LoaderCircle v-if="pendingAction === 'approve'" class="process-spinner" :size="12" />
           {{ t("chat.plan.approve") }}
         </UiButton>

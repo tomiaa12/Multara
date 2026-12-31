@@ -6,7 +6,7 @@ export function messageRunOpen(status: RunStatus | undefined): boolean {
 }
 
 /**
- * 过程区是否按运行中展开。
+ * 消息是否仍在运行。
  * Cursor 把正文一段段追加到 `run:` 气泡上，有字不代表这轮结束。
  * 已落库的中途回报是另一条消息，转圈只留在 `run:` 上。
  */

@@ -3,6 +3,7 @@ import { applyLanguageSetting, t } from "../../i18n";
 import type { Agent, ChatMessage, ChatSession, RunEvent, Squad } from "../../domain/types";
 import {
   assignmentReplies,
+  chronologicalAssignmentReplies,
   cardLiveAgentId,
   coveredBridgeIds,
   foldedAssignmentReplyIds,
@@ -142,9 +143,12 @@ describe("assignmentReplies", () => {
     ];
     expect(assignmentReplies(messages).get("a1")?.map((item) => item.id)).toEqual(["r1", "note", "r2"]);
     expect(foldedAssignmentReplyIds(messages).has("summary")).toBe(false);
+
+    const interleaved = [...messages.slice(0, -3), messages.at(-1)!, ...messages.slice(-3, -1)];
+    expect(chronologicalAssignmentReplies(interleaved).get("a1")?.map((item) => item.id)).toEqual(["r1"]);
   });
 
-  it("派单卡片留在时间线上，不收进派活卡片", () => {
+  it("负责人再派一张单时另开卡片，不塞进上一张派活", () => {
     const messages = [
       message({ id: "u1", role: "user" }),
       message({
@@ -166,8 +170,96 @@ describe("assignmentReplies", () => {
         content: "去测一下",
       }),
     ];
+    expect([...assignmentReplies(messages).keys()]).toEqual(["a1", "d1"]);
     expect(assignmentReplies(messages).get("a1")?.map((item) => item.id)).toEqual([]);
     expect(foldedAssignmentReplyIds(messages).has("d1")).toBe(false);
+  });
+
+  it("派单后的交回和评论收进同一张卡片", () => {
+    const messages = [
+      message({ id: "u1", role: "user" }),
+      message({
+        id: "d1",
+        role: "assistant",
+        agentId: "lead",
+        messageKind: "delegation",
+        audienceType: "agent",
+        audienceId: "member",
+        sourceMeta: { delegationId: "del-1" },
+        content: "去测一下",
+      }),
+      message({
+        id: "n1",
+        role: "assistant",
+        agentId: "member",
+        audienceType: "agent",
+        audienceId: "del-1",
+        messageKind: "card_note",
+        sourceMeta: { delegationId: "del-1" },
+        content: "测完了",
+      }),
+      message({ id: "summary", role: "assistant", agentId: "lead", audienceType: "user", content: "可以合" }),
+    ];
+    expect(assignmentReplies(messages, "lead").get("d1")?.map((item) => item.id)).toEqual(["n1"]);
+    expect(foldedAssignmentReplyIds(messages, "lead").has("n1")).toBe(true);
+    expect(foldedAssignmentReplyIds(messages, "lead").has("summary")).toBe(false);
+  });
+
+  it("派单交回没有 sourceMeta 时，仍按 audienceId 收进卡片", () => {
+    const messages = [
+      message({ id: "u1", role: "user" }),
+      message({
+        id: "d1",
+        role: "assistant",
+        agentId: "lead",
+        messageKind: "delegation",
+        audienceType: "agent",
+        audienceId: "member",
+        sourceMeta: { delegationId: "del-1" },
+        content: "去测一下",
+      }),
+      message({
+        id: "n1",
+        role: "assistant",
+        agentId: "member",
+        audienceType: "agent",
+        audienceId: "del-1",
+        messageKind: "card_note",
+        content: "测完了",
+      }),
+    ];
+    expect(assignmentReplies(messages, "lead").get("d1")?.map((item) => item.id)).toEqual(["n1"]);
+  });
+
+  it("负责人直接 @ 队员时开卡片，对方再 @ 别人仍留在这张卡里", () => {
+    const messages = [
+      message({ id: "u1", role: "user" }),
+      message({
+        id: "at-1",
+        role: "assistant",
+        agentId: "lead",
+        audienceType: "agent",
+        audienceId: "member",
+        content: "先核对长度",
+      }),
+      message({
+        id: "at-2",
+        role: "assistant",
+        agentId: "member",
+        audienceType: "agent",
+        audienceId: "reviewer",
+        content: "请看一眼提示",
+      }),
+      message({
+        id: "at-3",
+        role: "assistant",
+        agentId: "reviewer",
+        audienceType: "agent",
+        audienceId: "member",
+        content: "提示可以",
+      }),
+    ];
+    expect(assignmentReplies(messages, "lead").get("at-1")?.map((item) => item.id)).toEqual(["at-2", "at-3"]);
   });
 
   it("队员只评论时仍收回这张卡片，不另开一条给用户的回复", () => {
@@ -515,7 +607,7 @@ describe("assignment / speaker collapse", () => {
     expect(shouldHideAssistantSpeaker(undefined, second)).toBe(false);
   });
 
-  it("embeds subtask under the first parent reply after assignment", () => {
+  it("does not embed a second subtask card under the lead reply", () => {
     const assignment = message({
       id: "asg",
       role: "assistant",
@@ -526,38 +618,7 @@ describe("assignment / speaker collapse", () => {
       content: "请处理子任务「实现：交收审驳回后认证审自动驳回」（`39187a5c-aaaa-bbbb-cccc-ddddeeeeffff`），完成后向我汇报。",
     });
     const first = message({ id: "a1", role: "assistant", agentId: "lead", content: "子任务已建好" });
-    const second = message({ id: "a2", role: "assistant", agentId: "lead", content: "汇总结果" });
-    const messages = [assignment, first, second];
-    expect(subtaskEmbedForMessage(messages, 1)).toEqual({
-      title: "实现：交收审驳回后认证审自动驳回",
-      id: "39187a5c-aaaa-bbbb-cccc-ddddeeeeffff",
-    });
-    expect(subtaskEmbedForMessage(messages, 2)).toBeNull();
-  });
-
-  it("skips embed when assignee already bridged a reply into the parent timeline", () => {
-    const assignment = message({
-      id: "asg",
-      role: "assistant",
-      agentId: "lead",
-      messageKind: "assignment",
-      audienceType: "agent",
-      audienceId: "member",
-      content: "请处理子任务「实现：交收审驳回后认证审自动驳回」（`39187a5c-aaaa-bbbb-cccc-ddddeeeeffff`），完成后向我汇报。",
-    });
-    const note = message({ id: "a1", role: "assistant", agentId: "lead", content: "子任务已建好" });
-    const bridge = message({
-      id: "bridge:child",
-      role: "assistant",
-      agentId: "member",
-      audienceType: "agent",
-      audienceId: "lead",
-      content: "补丁已应用，测试通过。",
-    });
-    const summary = message({ id: "a2", role: "assistant", agentId: "lead", content: "汇总结果" });
-    expect(subtaskEmbedForMessage([assignment, note], 1)).not.toBeNull();
-    expect(subtaskEmbedForMessage([assignment, note, bridge, summary], 1)).toBeNull();
-    expect(subtaskEmbedForMessage([assignment, bridge, summary], 2)).toBeNull();
+    expect(subtaskEmbedForMessage([assignment, first], 1)).toBeNull();
   });
 
   it("工作流总览消息没有 agentId 时用会话负责人的名字和头像", () => {

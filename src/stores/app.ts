@@ -818,9 +818,9 @@ export const useAppStore = defineStore("app", () => {
     data.value.resources = await backend.signOutMcp(name);
   }
 
-  async function saveAgent(input: Omit<Agent, "id"> & { id?: string }) {
+  async function saveAgent(input: Omit<Agent, "id"> & { id?: string }, actionChanges?: backend.ActionChanges) {
     if (!data.value) return;
-    data.value.agents = await backend.saveAgent(input);
+    data.value.agents = await backend.saveAgent(input, actionChanges);
   }
 
   async function deleteAgent(agentId: string) {

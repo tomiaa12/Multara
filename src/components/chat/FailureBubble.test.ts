@@ -30,12 +30,15 @@ it("selects the current Cursor HTTP version and keeps every card in sync", async
   const app = createApp(() => h("div", [
     h(FailureBubble, { message, cursorRuntime: true }),
     h(FailureBubble, { message, cursorRuntime: true }),
+    h(FailureBubble, { message, cursorRuntime: false }),
   ]));
   app.component("UiButton", UiButton).component("UiSelect", UiSelect).component("UiTooltip", UiTooltip);
   app.mount(host);
   unmount = () => { app.unmount(); host.remove(); };
   await flush();
 
+  expect([...host.querySelectorAll(".failure-http-label")].map((label) => label.textContent))
+    .toEqual(["Cursor 网络协议", "Cursor 网络协议"]);
   const triggers = [...host.querySelectorAll<HTMLElement>("[role=combobox]")];
   expect(triggers.map((item) => item.textContent?.trim())).toEqual(["HTTP/1.1", "HTTP/1.1"]);
 

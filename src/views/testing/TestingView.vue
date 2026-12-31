@@ -309,7 +309,7 @@ const matches = (p: Plan) =>
 const runs = computed(() => s.runs.filter((r) => matches(r.plan)));
 const run = computed(() => s.runs.find((r) => r.id === selected.value));
 const showDetails = ref(false);
-const hasMap = computed(() => !!run.value);
+const hasMap = computed(() => Boolean(run.value && hasMapSteps(run.value)));
 const chatAgent = computed(() =>
   (app.data?.agents ?? []).find(
     (agent) => agent.id === (run.value?.plan.agentId || "miku"),
@@ -647,8 +647,13 @@ async function removePlan() {
   void save();
   edit();
 }
+function hasMapSteps(r: Run) {
+  return r.steps.length > 0 || Boolean(r.batchId && s.runs.some((related) =>
+    related.batchId === r.batchId && related.plan.target === r.plan.target && related.steps.length > 0,
+  ));
+}
 function view(r: Run) {
-  showDetails.value = false;
+  showDetails.value = !hasMapSteps(r);
   selected.value = r.id;
   idx.value = -1;
   compareOpen.value = false;
