@@ -3,7 +3,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::Instant,
 };
 
 static OWNERS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
@@ -193,7 +192,6 @@ fn execute(
     mut command: Command,
     root: &Path,
     dir: &Path,
-    until: Instant,
     flag: &AtomicBool,
 ) -> Result<String, String> {
     let log = dir.join("process.log");
@@ -221,11 +219,11 @@ fn execute(
                 Err(format!("{status}\n{tail}"))
             };
         }
-        if flag.load(Ordering::Acquire) || Instant::now() > until {
+        if flag.load(Ordering::Acquire) {
             crate::git::kill_process_tree(child.id());
             let _ = child.kill();
             child.wait().map_err(err)?;
-            return Err("任务超时或已取消".into());
+            return Err("已取消".into());
         }
         std::thread::sleep(Duration::from_millis(150))
     }
@@ -238,7 +236,6 @@ pub async fn test_process(
     id: String,
     root: String,
     command: String,
-    timeout: u64,
     trace: Option<Value>,
 ) -> Result<String, String> {
     let dir = output_dir(&app, &owner)?;
@@ -257,8 +254,7 @@ pub async fn test_process(
         if !root.is_absolute() || !root.is_dir() {
             return Err("工作目录无效".into());
         }
-        let until = Instant::now() + Duration::from_secs(timeout.clamp(1, 7200));
-        let run = |cmd| execute(cmd, root, &dir, until, &flag);
+        let run = |cmd| execute(cmd, root, &dir, &flag);
         if let Some(trace) = trace {
             check_owner(&id, &owner)?;
             if id.starts_with("ssh:") || device::device_kind(&id)?.0 != "android" {

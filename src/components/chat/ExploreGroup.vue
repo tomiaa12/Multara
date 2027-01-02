@@ -4,11 +4,12 @@ import { vDetailsMotion } from "../../ui/motion";
 import { ChevronDown } from "@lucide/vue";
 import type { ExploreEntry, FileRevealTarget, PairedTool } from "./timeline-display";
 import { exploreDetail, exploreLine, exploreTitle, fileRevealTarget, itemKind } from "./timeline-display";
+import ShellCard from "./ShellCard.vue";
 import ThinkingLine from "./ThinkingLine.vue";
 import ClipScroll from "./ClipScroll.vue";
 import { useAppStore } from "../../stores/app";
 
-const props = defineProps<{ items: ExploreEntry[]; running?: boolean; runningTail?: boolean }>();
+const props = defineProps<{ items: ExploreEntry[]; inline?: boolean; runId?: string | null; running?: boolean; runningTail?: boolean }>();
 const store = useAppStore();
 const language = computed(() => store.data?.settings.language);
 const title = computed(() => exploreTitle(props.items, language.value));
@@ -33,8 +34,8 @@ function entryKey(entry: ExploreEntry) {
 </script>
 
 <template>
-  <details v-details-motion class="explore-group">
-    <summary>
+  <component :is="inline ? 'div' : 'details'" v-details-motion class="explore-group">
+    <summary v-if="!inline">
       <span>{{ title }}</span>
       <ChevronDown :size="12" />
     </summary>
@@ -44,6 +45,12 @@ function entryKey(entry: ExploreEntry) {
           v-if="entry.kind === 'thinking'"
           :item="entry.item"
           :running="runningTail && index === items.length - 1"
+        />
+        <ShellCard
+          v-else-if="itemKind(entry.item.use) === 'shell'"
+          :item="entry.item"
+          :running="running && !entry.item.result"
+          :run-id="runId"
         />
         <UiTooltip
           v-else
@@ -68,5 +75,5 @@ function entryKey(entry: ExploreEntry) {
         </UiTooltip>
       </template>
     </ClipScroll>
-  </details>
+  </component>
 </template>

@@ -8,6 +8,9 @@ import {
   groupTimeline,
   permissionOutcome,
   splitWorkAndReply,
+  replyLayout,
+  liveProcessTitle,
+  exploreTitle,
   liveWorkLabel,
   shellTranscript,
   exploreLine,
@@ -268,6 +271,43 @@ describe("groupTimeline", () => {
     expect(groupTimeline(split.work).map((block) => block.type)).toEqual(["explore"]);
   });
 
+  test("interleaves live tool groups and folds narration into completed work", () => {
+    const events = ["first", "next", "answer"].flatMap((content, i) => [
+      { ...item("tool_use", "Read"), seq: i * 3, callId: String(i) },
+      { ...item("text"), seq: i * 3 + 1, content },
+      { ...item("tool_result"), seq: i * 3 + 2, callId: String(i), output: "ok" },
+    ]);
+    const live = replyLayout(events, "", true);
+    expect(live.before.map(p => p.text)).toEqual(["first", "next"]);
+    expect(live.before.map(p => p.work.length)).toEqual([2, 2]);
+    expect(live.body).toBe("answer");
+    expect(live.work).toHaveLength(2);
+    const done = replyLayout(events, "firstnextanswer", false);
+    expect(done.before).toEqual([]);
+    expect(done.body).toBe("answer");
+    expect(done.work.filter(e => e.eventType === "text").map(e => e.content)).toEqual(["first", "next"]);
+    expect(replyLayout(events, "stored reply", false).body).toBe("stored reply");
+    expect(replyLayout(events.slice(0, 4), "", false).body).toBe("");
+  });
+
+  test("uses each live section’s own counts and keeps terminal output inside exploration", () => {
+    const events = [
+      { ...item("tool_use", "Read", { path: "file.md" }), seq: 1, callId: "r" },
+      { ...item("tool_use", "Shell", { command: "pnpm test" }), seq: 2, callId: "s" },
+      { ...item("tool_result"), seq: 3, callId: "s", output: "passed" },
+      { ...item("text"), seq: 4, content: "checked" },
+      { ...item("tool_use", "Bash", { command: "multara web click web:1 @e1" }), seq: 5, callId: "c" },
+      { ...item("tool_use", "Browser", { url: "https://example.test" }), seq: 6, callId: "b" },
+    ];
+    const live = replyLayout(events, "", true);
+    const previous = groupTimeline(live.before[0].work);
+    expect(previous).toHaveLength(1);
+    expect(previous[0]).toMatchObject({ type: "explore", items: [{ kind: "tool" }, { item: { result: { output: "passed" } } }] });
+    expect(liveProcessTitle(previous, "zh-CN")).toBe("已探索 1 个文件、1 次终端操作");
+    if (previous[0].type === "explore") expect(exploreTitle(previous[0].items, "en")).toBe("Explored 1 file, 1 terminal command");
+    expect(liveProcessTitle(groupTimeline(live.work), "zh-CN")).toBe("已探索 2 次浏览器操作");
+  });
+
   test("keeps nested agent narration in the tool process", () => {
     const shell = { ...item("tool_use", "Shell", { command: "pnpm test" }), seq: 2, callId: "shell" };
     const nested = { ...item("text"), seq: 3, content: "内部过程", parentCallId: "shell" };
@@ -427,8 +467,8 @@ describe("groupTimeline event tree", () => {
     const levelC = childrenOf(childrenOf(blocks[0])[0]);
     expect(levelC.map((block) => block.type)).toEqual(["subagent"]);
     const levelD = childrenOf(levelC[0]);
-    expect(levelD.map((block) => block.type)).toEqual(["shell"]);
-    expect(levelD[0]).toMatchObject({ item: { use: { callId: "t4-d" }, incomplete: false } });
+    expect(levelD.map((block) => block.type)).toEqual(["explore"]);
+    expect(levelD[0]).toMatchObject({ items: [{ item: { use: { callId: "t4-d" }, incomplete: false } }] });
   });
 
   test("puts events with a missing parent at the root and warns once", () => {
@@ -478,8 +518,8 @@ describe("groupTimeline event tree", () => {
       use(6, "mix-sh", "Bash", "mix-a", { command: "pnpm test" }),
     ]);
     const children = childrenOf(blocks[0]);
-    expect(children.map((block) => block.type)).toEqual(["explore", "permission", "shell"]);
-    expect(children[2]).toMatchObject({ item: { incomplete: true } });
+    expect(children.map((block) => block.type)).toEqual(["explore", "permission", "explore"]);
+    expect(children[2]).toMatchObject({ items: [{ item: { incomplete: true } }] });
   });
 
   test("keeps interleaved parallel subagents separate and sorted by seq", () => {

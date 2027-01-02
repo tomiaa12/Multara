@@ -1,9 +1,9 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
-import { e2eVitePlugin } from "./scripts/e2e-vite-plugin";
-import { devInvokeVitePlugin } from "./scripts/dev-invoke-vite-plugin";
-import { testingMapVitePlugin } from "./scripts/testing-map-vite-plugin";
+import { e2eVitePlugin } from "./scripts/e2e-vite-plugin.ts";
+import { devInvokeVitePlugin } from "./scripts/dev-invoke-vite-plugin.ts";
+import { testingMapVitePlugin } from "./scripts/testing-map-vite-plugin.ts";
 
 const host = process.env.TAURI_DEV_HOST;
 /** 开发桥无鉴权：默认只监听本机，显式 MULTARA_DEV_LAN=1 才放开到局域网 */

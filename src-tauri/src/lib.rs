@@ -1,6 +1,7 @@
 #[macro_use]
 pub mod i18n;
 pub mod agent_memory;
+pub mod project_memory;
 pub mod app_locale;
 pub mod automation;
 pub mod builtin_agents;
@@ -246,12 +247,27 @@ fn reveal_main_window(app: &tauri::App, theme_setting: Option<&str>) -> tauri::R
     // 放大到一半又重来几次（新系统上更明显）。
     let _ = window.restore_state(RESTORED_WINDOW_FLAGS);
     persist_main_window_state(&window);
-    window.show()?;
-    #[cfg(windows)]
-    win_taskbar_icon::apply(&window);
-    #[cfg(windows)]
-    win_resize::hold_webview_until_resize_ends(&window);
-    let _ = window.set_focus();
+    #[cfg(target_os = "macos")]
+    {
+        // tao queues NSWindow.zoom on the main queue, but show() is synchronous.
+        // Keep the window hidden until that queued restore has run.
+        dispatch2::DispatchQueue::main().exec_async(move || {
+            if let Err(error) = window.show() {
+                eprintln!("无法显示主窗口: {error}");
+                return;
+            }
+            let _ = window.set_focus();
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        window.show()?;
+        #[cfg(windows)]
+        win_taskbar_icon::apply(&window);
+        #[cfg(windows)]
+        win_resize::hold_webview_until_resize_ends(&window);
+        let _ = window.set_focus();
+    }
     Ok(())
 }
 
@@ -506,6 +522,7 @@ pub fn run() {
             testing::test_drive_busy,
             testing::test_findings,
             testing::test_report,
+            testing::test_recording,
             testing::test_shots,
             testing::test_lease,
             testing::test_busy,
@@ -663,6 +680,9 @@ pub fn run() {
             set_task_archived,
             list_active_runs,
             list_agent_memory,
+            project_memory::change_project_memory_file,
+            project_memory::list_project_memory,
+            project_memory::save_project_memory,
             list_agent_runs,
             agent_system_context,
             list_runtime_models,

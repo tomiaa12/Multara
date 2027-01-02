@@ -134,6 +134,8 @@ import { isHtmlFile, isMarkdownFile } from "./workbench/markdown-source";
 import EditorBreadcrumbs from "./workbench/EditorBreadcrumbs.vue";
 import EditorOutline from "./workbench/EditorOutline.vue";
 import ExplorerTimeline from "./workbench/ExplorerTimeline.vue";
+import { Brain } from "@lucide/vue";
+import ProjectMemoryPanel from "./workbench/ProjectMemoryPanel.vue";
 import SearchView from "./workbench/SearchView.vue";
 import DevicePanel from "./workbench/DevicePanel.vue";
 import { deviceFloat, floatDevice, takeDockedDevice } from "../stores/device-float";
@@ -455,8 +457,9 @@ const GIT_DISK_CHANGE = () => t("workbench.gitDiskChange");
 const externalChangePending = ref(false);
 const externalChangeMessage = ref(AGENT_DISK_CHANGE());
 const diskChangeNotes = new Map<string, string>();
-const LEFT_TABS = ["files", "git", "search"] as const;
+const LEFT_TABS = ["files", "git", "search", "memory"] as const;
 type LeftTab = (typeof LEFT_TABS)[number];
+const hasMemory = computed(() => Boolean(projectId.value) && !props.preview);
 const leftTab = ref<LeftTab>("files");
 const searchView = ref<{
   findIn: (workspaceId: string, include: string) => void;
@@ -796,6 +799,7 @@ function scrollActiveSidebarTabIntoView() {
 function shiftSidebarTab(delta: -1 | 1) {
   const index = LEFT_TABS.indexOf(leftTab.value);
   const next = LEFT_TABS[index + delta];
+  if (next === "memory" && !hasMemory.value) return;
   if (!next) return;
   leftTab.value = next;
 }
@@ -7032,19 +7036,34 @@ defineExpose({
           >
             <Codicon name="search" /><span class="sidebar-tab-label">{{ t('workbench.search') }}</span>
           </UiButton>
+          <UiButton
+            v-if="hasMemory"
+            :class="{ active: leftTab === 'memory' }"
+            :tip="t('projectMemory.title')"
+            :aria-pressed="leftTab === 'memory'"
+            @click="leftTab = 'memory'"
+          >
+            <Brain :size="16" /><span class="sidebar-tab-label">{{ t('agent.cap.memory') }}</span>
+          </UiButton>
         </div>
         <UiButton
           v-if="sidebarTabsOverflow"
           variant="ghost"
           class="sidebar-tab-arrow"
           :tip="t('workbench.sidebarNext')"
-          :disabled="leftTab === 'search'"
+          :disabled="leftTab === (hasMemory ? 'memory' : 'search')"
           @click="shiftSidebarTab(1)"
         >
           <ChevronRight :size="12" />
         </UiButton>
       </div>
       <div class="workspace-sidebar-body">
+      <ProjectMemoryPanel
+        v-if="hasMemory && leftTab === 'memory'"
+        :key="projectId"
+        :project-id="projectId"
+        :target="isDrawer || isSingle ? null : editorAreaEl"
+      />
       <SourceControlPanel
         v-show="leftTab === 'git'"
         ref="sourceControlPanel"

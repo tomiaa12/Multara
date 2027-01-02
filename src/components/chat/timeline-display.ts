@@ -404,31 +404,52 @@ export function exploreLine(item: TimelineItem, language?: string): string {
   return `${verb} ${detail}`;
 }
 
-export function exploreTitle(items: ExploreEntry[], language?: string): string {
-  const tools = items.flatMap((entry) => (entry.kind === "tool" ? [entry.item] : []));
+function activityTitle(tools: PairedTool[], language?: string): string {
   const files = new Set<string>();
-  let searches = 0;
-  let browsers = 0;
-  for (const item of tools) {
-    const kind = itemKind(item.use);
-    if (kind === "search") searches += 1;
-    else if (kind === "browser") browsers += 1;
-    else files.add(toolPath(item.use) || readLabel(item.use));
+  let searches = 0, browsers = 0, terminals = 0, edits = 0, others = 0;
+  for (const { use } of tools) {
+    const kind = itemKind(use);
+    if (kind === "read") files.add(toolPath(use) || readLabel(use));
+    else if (kind === "search") searches++;
+    else if (kind === "browser" || (kind === "mcp" && /browser|playwright/i.test(inferToolName(use)))) browsers++;
+    else if (kind === "shell") {
+      // Multara's browser CLI still opens as a terminal transcript.
+      if (/(?:^|[\s/])multara(?:\.exe)?["']?\s+(?:web|browser)\s+/i.test(toolCommand(use))) browsers++;
+      else terminals++;
+    } else if (kind === "edit" || kind === "write") edits++;
+    else others++;
   }
-  if (resolveLocale(language) === "zh-CN") {
-    const parts: string[] = [];
-    if (files.size) parts.push(`${files.size} ${translate("chat.fileUnit", language)}`);
-    if (searches) parts.push(`${searches} ${translate("chat.searchUnit", language)}`);
-    if (browsers) parts.push(`${browsers} ${translate("chat.browserActionUnit", language)}`);
-    if (!parts.length) return `${translate("chat.explored", language)} ${tools.length} ${translate("chat.actionUnit", language)}`;
-    return `${translate("chat.explored", language)} ${parts.join("、")}`;
-  }
+  const locale = resolveLocale(language);
   const parts: string[] = [];
-  if (files.size) parts.push(`${files.size} file${files.size === 1 ? "" : "s"}`);
-  if (searches) parts.push(`${searches} search${searches === 1 ? "" : "es"}`);
-  if (browsers) parts.push(`${browsers} browser action${browsers === 1 ? "" : "s"}`);
-  if (!parts.length) return `Explored ${tools.length} action${tools.length === 1 ? "" : "s"}`;
-  return `Explored ${parts.join(", ")}`;
+  const add = (n: number, key: MessageKey, plural: string) => {
+    if (!n) return;
+    const unit = locale === "en" && n > 1 ? plural : translate(key, language);
+    parts.push(`${n} ${unit}`);
+  };
+  add(files.size, "chat.fileUnit", "files");
+  add(searches, "chat.searchUnit", "searches");
+  add(terminals, "chat.terminalUnit", "terminal commands");
+  add(browsers, "chat.browserActionUnit", "browser actions");
+  add(edits, "chat.editUnit", "edits");
+  add(others, "chat.actionUnit", "actions");
+  if (!parts.length) return "";
+  return `${translate("chat.explored", language)} ${parts.join(locale.startsWith("zh") ? "、" : ", ")}`;
+}
+
+export function exploreTitle(items: ExploreEntry[], language?: string): string {
+  return activityTitle(items.flatMap(entry => entry.kind === "tool" ? [entry.item] : []), language);
+}
+
+export function liveProcessTitle(blocks: TimelineBlock[], language?: string): string {
+  const tools = blocks.flatMap(block => {
+    if (block.type === "explore") return block.items.flatMap(entry => entry.kind === "tool" ? [entry.item] : []);
+    if (block.type === "shell" || block.type === "tool" || block.type === "edit") return [block.item];
+    return [];
+  });
+  if (tools.length) return activityTitle(tools, language);
+  if (blocks.some(block => block.type === "subagent")) return "";
+  if (blocks.some(block => block.type === "thinking")) return translate("chat.thinking", language);
+  return translate("chat.working", language);
 }
 
 export function fileRevealTarget(item: TimelineItem): FileRevealTarget | null {
@@ -1183,26 +1204,52 @@ function isWorkBoundary(item: TimelineItem): boolean {
   return true;
 }
 
-/** 正文按工具边界分段，已展示的段落始终留在过程折叠之外。 */
+/** Keep late results and child events with the call that started them. */
 export function splitWorkAndReply(items: TimelineItem[]) {
-  const work: TimelineItem[] = [];
-  const paragraphs: string[] = [];
+  const parts: { work: TimelineItem[]; text: string; source?: TimelineItem }[] = [];
+  const calls = new Map<string, TimelineItem[]>();
+  let work: TimelineItem[] = [];
   let text: TimelineItem[] = [];
-  const finishParagraph = () => {
+  const flush = () => {
     const paragraph = liveAssistantText(text).trimEnd();
-    if (paragraph.trim()) paragraphs.push(paragraph);
+    if (paragraph.trim()) {
+      parts.push({ work, text: paragraph, source: text[0] });
+      work = [];
+    }
     text = [];
   };
   for (const item of items) {
-    if (item.eventType === "text" && !item.parentCallId?.trim()) {
+    const parent = item.parentCallId?.trim();
+    if (item.eventType === "text" && !parent) {
       text.push(item);
       continue;
     }
-    work.push(item);
-    if (text.length && !item.parentCallId?.trim() && isWorkBoundary(item)) finishParagraph();
+    const owner = parent || (item.eventType === "tool_result" ? item.callId : null);
+    const group = owner && calls.get(owner);
+    if (!group && text.length && !parent && isWorkBoundary(item)) flush();
+    const bucket = group || work;
+    bucket.push(item);
+    if (item.eventType === "tool_use" && item.callId) calls.set(item.callId, bucket);
   }
-  if (text.length) finishParagraph();
-  return { work, paragraphs };
+  if (text.length) flush();
+  if (work.length || !parts.length) parts.push({ work, text: "" });
+  return { parts, work: parts.flatMap(p => p.work), paragraphs: parts.map(p => p.text).filter(Boolean) };
+}
+
+export function replyLayout(items: TimelineItem[], stored: string, running: boolean) {
+  const { parts, paragraphs } = splitWorkAndReply(items);
+  const last = parts[parts.length - 1];
+  if (running) return { before: parts.slice(0, -1), work: last.work, body: paragraphs.length ? last.text : stored };
+
+  // Some providers persist all streamed narration, others only the final answer.
+  const separate = stored && !paragraphs.includes(stored) &&
+    stored !== paragraphs.join("\n\n") && stored !== paragraphs.join("").trim() &&
+    stored !== liveAssistantText(items.filter(item => !item.parentCallId?.trim())).trim();
+  const work = parts.flatMap(part => {
+    if (!part.source || (part === last && !separate)) return part.work;
+    return [...part.work, { ...part.source, content: part.text }];
+  });
+  return { before: [], work, body: separate ? stored : last.text };
 }
 
 function blockFromNode(node: EventTreeNode, lifecycle: AgentLifecycle): TimelineBlock | undefined {
@@ -1227,7 +1274,10 @@ function blockFromNode(node: EventTreeNode, lifecycle: AgentLifecycle): Timeline
     return { type: "subagent", item: pair };
   }
   const kind = itemKind(item);
-  if (isExploreKind(kind)) return { type: "explore", items: [{ kind: "tool", item: pair }] };
+  // Keep shells that own a child timeline in their recursive renderer.
+  if (isExploreKind(kind) || (kind === "shell" && !pair.children?.length)) {
+    return { type: "explore", items: [{ kind: "tool", item: pair }] };
+  }
   if (kind === "edit" || kind === "write") return { type: "edit", item: pair };
   if (kind === "shell") return { type: "shell", item: pair };
   return { type: "tool", item: pair };

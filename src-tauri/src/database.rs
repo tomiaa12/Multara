@@ -112,6 +112,13 @@ pub(crate) fn migrate(db: &Connection) -> rusqlite::Result<()> {
           created_at TEXT NOT NULL,
           opened_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS project_memories (
+          project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          content TEXT NOT NULL,
+          revision TEXT NOT NULL,
+          PRIMARY KEY(project_id, name)
+        );
         CREATE TABLE IF NOT EXISTS workspaces (
           id TEXT PRIMARY KEY,
           project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

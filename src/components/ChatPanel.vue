@@ -97,6 +97,7 @@ const props = withDefaults(defineProps<{
   previewInteractive?: boolean;
   previewMessages?: ChatMessage[];
   previewComposerText?: string;
+  previewAvatar?: string;
   previewSessionTitle?: string | null;
   previewBusy?: boolean;
   /** 是否展示 /compact、/fork（需求工作台 / 右下角气泡）。 */
@@ -414,7 +415,7 @@ const composerPlaceholder = computed(() => {
 });
 const targetAvatar = computed(() =>
   props.preview
-    ? "M"
+    ? props.previewAvatar || "M"
     : targetOptions.value.find((option) => option.value === targetValue.value)?.avatar ?? "M",
 );
 /** 无会话时草稿挂在这个 key 上，首条发送再建会话并迁过去。 */

@@ -433,7 +433,8 @@ pub fn ensure_cli_scope(
             let needed = match (resource, verb) {
                 ("task", "create") => Some(Perm::TaskCreate),
                 ("task", _) if !read_only => Some(Perm::TaskCreate),
-                ("project", "create" | "update") => Some(Perm::ProjectWrite),
+                ("project", "memory") => Some(Perm::ProjectRead),
+                ("project", "create" | "update" | "remember") => Some(Perm::ProjectWrite),
                 ("project", "delete" | "archive") => Some(Perm::ProjectDelete),
                 _ => None,
             };
@@ -445,6 +446,7 @@ pub fn ensure_cli_scope(
         }
         Principal::Channel { grant, .. } => {
             let allowed = match resource {
+                "project" if verb == "remember" => grant.write_files,
                 "task" if !read_only => grant.create_task,
                 "agent" if !read_only => grant.add_agent,
                 "squad" if !read_only => grant.add_squad,

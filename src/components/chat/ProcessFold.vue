@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { t } from "../../i18n";
 import { rowUiFlag } from "./row-ui-state";
 import { ChevronRight } from "@lucide/vue";
 import type { TimelineItem } from "../../domain/types";
@@ -15,7 +14,7 @@ import ThinkingLine from "./ThinkingLine.vue";
 import TodoProgressCard from "./TodoProgressCard.vue";
 import RichContent from "./RichContent.vue";
 import ToolCallRow from "./ToolCallRow.vue";
-import { groupTimeline, permissionOptions, permissionOutcome, timelineElapsedMs, workFoldLabel, type TimelineBlock } from "./timeline-display";
+import { groupTimeline, liveProcessTitle, permissionOptions, permissionOutcome, timelineElapsedMs, workFoldLabel, type TimelineBlock } from "./timeline-display";
 import { subAgentTallyLabel } from "./subagent-display";
 
 const props = defineProps<{
@@ -55,7 +54,7 @@ const foldElapsedMs = computed(() => {
 });
 const foldLabel = computed(() =>
   [
-    props.running ? t("chat.working") : workFoldLabel(foldElapsedMs.value, store.data?.settings.language),
+    props.running ? liveProcessTitle(blocks.value, store.data?.settings.language) : workFoldLabel(foldElapsedMs.value, store.data?.settings.language),
     subAgentTallyLabel(blocks.value, props.running, store.data?.settings.language),
   ].filter(Boolean).join(" · "),
 );
@@ -108,6 +107,8 @@ function errorText(block: TimelineBlock) {
         <ExploreGroup
           v-else-if="block.type === 'explore'"
           :items="block.items"
+          :inline="root && running"
+          :run-id="runId"
           :running="running"
           :running-tail="running && index === blocks.length - 1"
         />

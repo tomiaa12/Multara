@@ -6,8 +6,8 @@ import { RouterLink } from "vue-router";
 import type { ChatMessage, TimelineItem } from "../../domain/types";
 import AgentAvatar from "../AgentAvatar.vue";
 import AgentLiveStatus from "../AgentLiveStatus.vue";
-import { liveAssistantText, stripPingTimeoutNotice } from "../../domain/assistant-text";
-import { splitWorkAndReply, timelineElapsedMs } from "./timeline-display";
+import { stripPingTimeoutNotice } from "../../domain/assistant-text";
+import { replyLayout, timelineElapsedMs } from "./timeline-display";
 import {
   assignmentVisibleText,
   isLeaderAssignment,
@@ -127,22 +127,13 @@ async function pickQuickAction(action: QuickActionLike) {
 }
 // 生成式界面开关：提问别名和界面块渲染都跟它走
 const genUiEnabled = computed(() => isGenUiEnabled(store.data?.settings));
-const liveText = computed(() => liveAssistantText(props.message.timeline.filter((item) => !item.parentCallId?.trim())));
-const turn = computed(() => splitWorkAndReply(props.message.timeline));
+const turn = computed(() => replyLayout(
+  props.message.timeline,
+  props.message.failureReason ? "" : stripPingTimeoutNotice(props.message.content).trim(),
+  Boolean(props.running || runOpen.value),
+));
 const foldElapsedMs = computed(() => props.message.elapsedMs ?? timelineElapsedMs(props.message.timeline));
-const rawContent = computed(() => {
-  if (props.message.messageKind === "no_response") return "";
-  const paragraphs = turn.value.paragraphs;
-  const stored = stripPingTimeoutNotice(props.message.content).trim();
-  if (!paragraphs.length) return props.message.failureReason ? "" : stored;
-  // 旧记录或部分运行时只把最终答复写入 content，时间线上仅有之前的正文。
-  if (!props.running && !props.message.failureReason && stored
-    && stored !== liveText.value.trim() && !paragraphs.includes(stored)
-    && stored !== paragraphs.join("\n\n") && stored !== paragraphs.join("")) {
-    return [...paragraphs, stored].join("\n\n");
-  }
-  return paragraphs.join("\n\n");
-});
+const rawContent = computed(() => props.message.messageKind === "no_response" ? "" : turn.value.body);
 const hidesAssignment = computed(() => isLeaderAssignment(props.message));
 const selfAssignment = computed(() => isSelfAssignment(props.message));
 const bridgeTaskId = computed(() => taskIdFromBridgeMessage(props.message));
@@ -452,9 +443,19 @@ const outboundRecipient = computed(() => {
         <span v-if="!inCard" class="speaker-pill" :class="speaker?.roleKind">{{ speaker?.roleLabel }}</span>
       </div>
     </div>
+    <template v-for="(part, index) in turn.before" :key="index">
+      <ProcessFold
+        :items="part.work"
+        running
+        :run-id="message.runId"
+        :message-id="`${message.id}:part:${index}`"
+        :default-collapse-subagents="inCard || defaultCollapseSubagents"
+      />
+      <RichContent :content="part.text" />
+    </template>
     <ProcessFold
       :items="turn.work"
-      :running="running"
+      :running="running || runOpen"
       :elapsed-ms="foldElapsedMs"
       :run-id="message.runId"
       :message-id="message.id"

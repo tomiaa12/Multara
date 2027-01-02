@@ -15,7 +15,7 @@ export type TestCommand = {
 
 const editable = [
   "name", "target", "project", "platform", "goal", "agentId", "devices", "personas",
-  "engine", "repeat", "timeout",
+  "engine", "repeat",
 ] as const;
 
 const runStates: Record<string, string> = {

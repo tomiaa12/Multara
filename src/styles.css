@@ -3990,7 +3990,12 @@ button.read-row-line.is-clickable:hover .read-row-text {
   flex: 0 0 auto;
   font-size: var(--font-size-xs);
 }
-.explore-group[open] > .explore-reads {
+.explore-reads > .clip-scroll-view > .shell-card {
+  justify-self: stretch;
+  min-width: 0;
+  margin: 2px 0;
+}
+.explore-group > .explore-reads {
   max-height: 280px;
 }
 .process-detail.clip-scroll {

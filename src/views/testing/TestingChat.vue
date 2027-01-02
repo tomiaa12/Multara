@@ -9,6 +9,7 @@ const props = defineProps<{
   runId: string;
   agentId: string;
   agentName: string;
+  avatar?: string;
   createdAt: string;
   goal: string;
   run: Run;
@@ -37,7 +38,9 @@ const messages = computed(() =>
       targetType: "agent",
       targetId: props.agentId,
       failureReason: role === "assistant" ? props.run.error || null : null,
-      elapsedMs: null,
+      elapsedMs: role === "assistant" && props.run.end
+        ? Math.max(0, props.run.end - (props.run.started || props.run.time))
+        : null,
       messageKind: "message",
       quickActions: [],
       timeline: role === "assistant" ? [...(props.run.timeline || [])] : [],
@@ -50,7 +53,7 @@ const messages = computed(() =>
 
 <template>
   <aside class="testing-chat">
-    <header><strong>{{ agentName }}</strong><span role="status">{{ phase }}</span></header>
+    <header><strong :title="agentName">{{ agentName }}</strong><span role="status">{{ phase }}</span></header>
     <ChatPanel
       :key="runId"
       class="testing-thread"
@@ -65,6 +68,7 @@ const messages = computed(() =>
       :attentive="false"
       :preview-messages="messages"
       :preview-session-title="agentName"
+      :preview-avatar="avatar"
     />
   </aside>
 </template>
@@ -72,6 +76,8 @@ const messages = computed(() =>
 <style scoped>
 .testing-chat {
   width: clamp(360px, 30%, 560px);
+  min-width: 0;
+  overflow-x: hidden;
   flex: none;
   min-height: 0;
   display: flex;
@@ -87,6 +93,12 @@ const messages = computed(() =>
   border-bottom: 1px solid var(--color-border);
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
+}
+.testing-chat > header strong {
+  max-width: min(65%, 240px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .testing-thread {
   flex: 1 1 0;

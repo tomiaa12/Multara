@@ -3,11 +3,12 @@ import { onMounted, onBeforeUnmount, ref, computed, watch } from "vue";
 import { locale } from "../../i18n";
 import { invoke } from "../../services/dev-backend";
 import { data, save, linkedScreens, type Finding, type Run } from "./runner";
+import { mapClicks } from "./map-clicks";
 import { controls } from "./trace";
 import { groupScreens, type GroupPersona } from "./group";
 import { labels, tt } from "./words";
 const props = defineProps<{ run: Run; runs: Run[] }>();
-const emit = defineEmits<{ back: []; details: [] }>();
+const emit = defineEmits<{ back: []; report: []; recording: [] }>();
 const frame = ref<HTMLIFrameElement>();
 const error = ref("");
 const ready = ref(false);
@@ -40,7 +41,8 @@ async function receive(e: MessageEvent) {
   if (e.data?.type === "rendered")
     frame.value.dataset.screens = String(e.data.screens);
   if (e.data?.type === "back") emit("back");
-  if (e.data?.type === "details") emit("details");
+  if (e.data?.type === "recording") emit("recording");
+  if (e.data?.type === "report") emit("report");
   if (e.data?.type === "save" && typeof e.data.snapshot === "string") {
     try {
       for (const r of batch.value) r.mapEdits = e.data.snapshot;
@@ -101,6 +103,7 @@ async function load() {
       const screens: Record<string, Record<string, unknown>> = {};
       const trees: GroupPersona["screens"] = {};
       const steps = [];
+      const clicks = mapClicks(run);
       const agentShots = run.steps.some((s) => /^\d+\.png$/i.test(s.action));
       for (const [i, s] of run.steps.entries()) {
         if (agentShots && !/^\d+\.png$/i.test(s.action)) continue;
@@ -113,7 +116,7 @@ async function load() {
         const elements = controls(s.tree).map((c) => ({
           label: c.text,
           id: c.id,
-          clickable: c.kind === "button",
+          clickable: ["button", "a", "link", "menuitem", "tab", "option", "select", "summary", "input"].includes(c.kind),
           bounds: [c.x - 16, c.y - 16, c.x + 16, c.y + 16],
         }));
         trees[nn] = { tree: s.tree, xml: s.xml };
@@ -128,7 +131,8 @@ async function load() {
           evidence: {
             screen: nn,
             size,
-            point: s.point?.map((p, j) => p * size[j]),
+            tapped: clicks.has(s.id),
+            point: clicks.get(s.id)?.point?.map((p, j) => p * size[j]),
           },
           checkpoints: edits.checks?.[key]?.[i] || [],
         });
@@ -212,12 +216,12 @@ async function load() {
   <div v-if="error" class="map-fallback" role="alert">
     <p>{{ error }}</p>
     <UiButton @click="emit('back')">{{ tt("Back") }}</UiButton>
-    <UiButton @click="emit('details')">{{ tt("Run details") }}</UiButton>
+    <UiButton @click="emit('report')">{{ tt("Test report") }}</UiButton>
   </div>
   <template v-else>
     <div v-if="!ready" class="map-fallback" role="status">
       <p>{{ tt("加载中…") }}</p>
-      <UiButton @click="emit('details')">{{ tt("Run details") }}</UiButton>
+      <UiButton @click="emit('report')">{{ tt("Test report") }}</UiButton>
     </div>
     <iframe
       v-show="ready"

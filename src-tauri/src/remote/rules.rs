@@ -298,6 +298,16 @@ pub fn authorize(
         },
 
         "create_project" => plan(Perm::ProjectWrite, Post::ProjectCreated),
+        "list_project_memory" | "save_project_memory" | "change_project_memory_file" => {
+            let id = required(args, "projectId")?;
+            project(db, ctx, id)?;
+            let perm = if cmd == "list_project_memory" {
+                Perm::ProjectRead
+            } else {
+                Perm::ProjectWrite
+            };
+            on(plan(perm, Post::None), "project", id)
+        }
         "update_project" => {
             let id = required(args, "id")?;
             project(db, ctx, id)?;

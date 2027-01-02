@@ -390,6 +390,7 @@ onBeforeUnmount(() => {
       :workspaces="toolWorkspaces"
       :workspace-id="activeWorkspace?.id ?? ''"
       :session-id="sessionId"
+      :project-id="selected.id"
       kind="project"
       log-label="执行"
       :task-id="null"

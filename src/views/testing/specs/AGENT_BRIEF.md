@@ -19,7 +19,8 @@ iOS
 - Type: `python3 scripts/ios/type.py "text"` (tap the field first). It pastes: if iOS asks to
   paste from "CoreSimulatorBridge", tap Allow Paste. That alert comes from the tool, not the app.
 Web (the site in the phone's browser)
-- See the screen: `multara web screen <session> <NN>.png` (positions in CSS pixels).
+- `multara web snapshot <session>` for DOM controls and accessible text. Add search text to filter large tables. Available: `multara web click <session> @eN` and `multara web fill <session> "@eN=text"` with the latest references. A unique exact label also works.
+- Optional additional capture: `multara web screen <session> extra.png` (positions in CSS pixels).
   It also prints the address, how far the page is scrolled and what went wrong since the last one.
 - `multara web tap|swipe|long-press|scroll|back|enter|reload <session> ...`
   (`tap X Y`, `swipe X1 Y1 X2 Y2`, `long-press X Y`, `scroll down|up`)
@@ -30,7 +31,8 @@ Web (the site in the phone's browser)
   opens a new tab brings it to the front; `back` closes it.
 
 ## Rules
-- Take a screenshot after EVERY action and look at it before the next one. Number them in order.
+- Android/iOS only: capture and inspect each step.
+- Web: inspect the initial 01.png and the automatically saved screenshot after EVERY action before continuing. Choose coordinates, controls or labels as appropriate. The read-only snapshot command does not change the page.
 - Never clear app data or reinstall. Never use a real e-mail: use the test address pattern
   given in your persona (`email`), or `success+<persona>@simulator.amazonses.com`.
 - A blocked step is a finding, not the end of the test. Write it down, then try what a

@@ -469,6 +469,57 @@ function mapPoints(n, key, nn, mode = S.mapHeat) {
   return pts;
 }
 
+function previewShot(n, shot) {
+  const title = screenTitle(screenInfo(shot.nn, shot.key), shot.nn);
+  const dialog = h("dialog", { class: "shot-preview", "aria-label": title });
+  const img = h("img", { src: screenUrl(shot.key, shot.nn), alt: title, draggable: "false" });
+  const canvas = h("canvas");
+  const layer = h("div", { class: "preview-layer" }, img, canvas);
+  const stage = h("div", { class: "preview-stage" }, layer);
+  const mode = $("#map-heat").cloneNode(true);
+  mode.removeAttribute("id");
+  mode.value = S.mapHeat;
+  mode.setAttribute("aria-label", tr("Heat map"));
+  const draw = () => paintHeat(canvas, mapPoints(n, shot.key, shot.nn, mode.value), 0.6);
+  mode.onchange = () => {
+    const { scrollLeft, scrollTop } = stage;
+    const width = layer.style.width;
+    layer.style.width = fitWidth + "px";
+    draw();
+    layer.style.width = width;
+    stage.scrollTo(scrollLeft, scrollTop);
+  };
+  let scale = 1, fitWidth = 0;
+  function fit() {
+    if (!img.naturalWidth) return;
+    scale = 1;
+    fitWidth = Math.min(stage.clientWidth, stage.clientHeight * img.naturalWidth / img.naturalHeight);
+    layer.style.width = fitWidth + "px";
+    draw();
+  }
+  function zoom(factor) {
+    const bounds = layer.getBoundingClientRect();
+    const view = stage.getBoundingClientRect();
+    const x = view.left + stage.clientWidth / 2 - bounds.left;
+    const y = view.top + stage.clientHeight / 2 - bounds.top;
+    const ratio = Math.max(1, Math.min(6, scale * factor)) / scale;
+    scale *= ratio;
+    layer.style.width = fitWidth * scale + "px";
+    stage.scrollTo(x * ratio - stage.clientWidth / 2, y * ratio - stage.clientHeight / 2);
+  }
+  const action = (label, icon, onclick) => h("button", { title: tr(label), "aria-label": tr(label), onclick }, icon);
+  dialog.append(h("div", { class: "preview-tools" }, h("strong", {}, title), mode,
+    action("Zoom out", "−", () => zoom(0.8)), action("Fit", tr("Fit"), fit),
+    action("Zoom in", "+", () => zoom(1.25)), action("Close", "×", () => dialog.close())), stage);
+  document.body.append(dialog);
+  dialog.showModal();
+  const observer = new ResizeObserver(fit);
+  observer.observe(stage);
+  img.onload = fit;
+  dialog.onclose = () => { observer.disconnect(); dialog.remove(); };
+  dialog.onclick = e => { if (e.target === dialog || e.target === stage) dialog.close(); };
+}
+
 function renderMap() {
   const map = buildMap();
   const box = layoutMap(map);
@@ -539,11 +590,19 @@ function renderMap() {
     const { visit: rep, matched } = visitFor(n);
     const faded = (trail && !pathNodes.has(n.g)) || !matched;
     const info = screenInfo(rep.nn, rep.key);
-    const taps = heatPoints(n.g, heatKeys()).filter((p) => p.weight === 1).length;
+    const taps = heatKeys().reduce((count, key) => count + traceOf(key).steps.filter(({ evidence }) =>
+      (evidence?.tapped || Array.isArray(evidence?.point)) && screenInfo(evidence.screen, key)?.group === n.g
+    ).length, 0);
     const fnd = findingsOn(n);
     const canvas = h("canvas", {});
     const card = h("button", { class: `map-node${S.mapSel === n.g ? " sel" : ""}${n.testers.size ? "" : " unreached"}${faded ? " faded" : ""}`, style: `left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px`,
-      onclick: (ev) => { if (S.mapDragged) return; S.mapSel = n.g; S.mapShot = null; renderMap(); ev.stopPropagation(); } },
+      onclick: (ev) => {
+        if (S.mapDragged) return;
+        ev.stopPropagation();
+        S.mapSel = n.g;
+        S.mapShot = null;
+        renderMap();
+      } },
       h("div", { class: "thumb", style: `height:${n.h - 58}px` }, h("img", { src: screenUrl(rep.key, rep.nn), alt: "", class: matched ? "" : "other" }), canvas),
       h("span", { class: "t" }, screenTitle(info, rep.nn)),
       h("span", { class: "m" }, n.testers.size ? h("span", { class: "dots", title: personaKeys().filter((k) => n.testers.has(k)).map((k) => traceOf(k).persona.id).join(", ") },
@@ -566,8 +625,8 @@ function renderMap() {
     h("button", { class: `tester-chip${S.mapPath ? "" : " on"}`, onclick: () => { S.mapPath = null; renderMap(); } }, tr("All")),
     ...personaKeys().map((k) => h("button", { class: `tester-chip${S.mapPath === k ? " on" : ""}`, title: tr("Show path"),
       onclick: () => { S.mapPath = S.mapPath === k ? null : k; renderMap(); } }, h("i", { style: `background:${colorOf(k)}` }), traceOf(k).persona.id)),
-    robot ? h("button", { class: `tester-chip robot${S.mapPath === robot.key ? " on" : ""}`, title: tr("Show path"),
-      onclick: () => { S.mapPath = S.mapPath === robot.key ? null : robot.key; renderMap(); } }, h("i", {}), tr("robot")) : null);
+    ...(robot ? [h("button", { class: `tester-chip robot${S.mapPath === robot.key ? " on" : ""}`, title: tr("Show path"),
+      onclick: () => { S.mapPath = S.mapPath === robot.key ? null : robot.key; renderMap(); } }, h("i", {}), tr("robot"))] : []));
   applyPan(box);
   renderMapSide(map);
 }
@@ -583,17 +642,43 @@ function applyPan(box) {
   $("#map-world").style.transform = `translate(${S.mapPan.x}px, ${S.mapPan.y}px) scale(${S.mapPan.k})`;
 }
 
+function clearSelection() {
+  if (!S.mapSel) return;
+  S.mapSel = null;
+  S.mapShot = null;
+  S.picking = null;
+  renderMap();
+}
+
 function wireMap() {
   const view = $("#map-canvas");
+  view.addEventListener("click", e => {
+    if (S.mapDragged || e.target.closest(".map-node, .map-tools, .map-legend, button, select")) return;
+    clearSelection();
+  });
   let drag = null;
-  view.addEventListener("pointerdown", (e) => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, px: S.mapPan.x, py: S.mapPan.y, moved: false }; S.mapDragged = false; });
+  view.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || !S.mapPan || e.target.closest(".map-tools, .map-legend")) return;
+    e.preventDefault();
+    e.target.setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, y: e.clientY, px: S.mapPan.x, py: S.mapPan.y, moved: false };
+    S.mapDragged = false;
+  });
   window.addEventListener("pointermove", (e) => {
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 4) { drag.moved = true; S.mapDragged = true; view.classList.add("panning"); }
     if (drag.moved) { S.mapPan.x = drag.px + dx; S.mapPan.y = drag.py + dy; $("#map-world").style.transform = `translate(${S.mapPan.x}px, ${S.mapPan.y}px) scale(${S.mapPan.k})`; }
   });
-  window.addEventListener("pointerup", () => { drag = null; view.classList.remove("panning"); setTimeout(() => { S.mapDragged = false; }, 0); });
+  const endPan = () => {
+    if (!drag) return;
+    drag = null;
+    view.classList.remove("panning");
+    setTimeout(() => { S.mapDragged = false; }, 0);
+  };
+  window.addEventListener("pointerup", endPan);
+  window.addEventListener("pointercancel", endPan);
+  view.addEventListener("lostpointercapture", endPan);
   view.addEventListener("wheel", (e) => {
     e.preventDefault();
     const r = view.getBoundingClientRect();
@@ -635,7 +720,7 @@ function introPanel(map) {
   const findings = keys.reduce((a, k) => a + (((persona(k).findings || {}).issues) || []).length, 0);
   const stat = (v, label) => h("div", { class: "stat" }, h("b", {}, String(v)), h("span", {}, tr(label)));
   return [
-    h("h2", { class: "intro-title" }, appName()),
+    h("h2", { class: "intro-title", title: appName() }, appName()),
     h("p", { class: "lead" }, tr("Screens and paths explored in this test.")),
     h("div", { class: "stats" }, stat(screens.length, "screens"), stat(keys.length, "testers"),
       robot ? stat(unreached, tr("No tester reached it")) : null, stat(findings, "findings")),
@@ -653,6 +738,7 @@ function renderMapSide(map) {
   const where = `${S.mapSel}|${S.mapPath}`;
   if (side.dataset.where !== where) { side.dataset.where = where; S.picking = null; requestAnimationFrame(() => { side.scrollTop = 0; }); }
   const n = map.nodes.get(S.mapSel);
+  side.classList.toggle("node-open", Boolean(n));
   if (!n) { side.replaceChildren(...introPanel(map).filter(Boolean)); return; }
   const shot = (S.mapShot && n.visits.find((v) => v.key === S.mapShot.key && v.nn === S.mapShot.nn)) || visitFor(n).visit;
   const info = screenInfo(shot.nn, shot.key);
@@ -668,6 +754,7 @@ function renderMapSide(map) {
     overlay.append(r);
   }
   const phone = h("div", { class: `phone map-phone${S.picking ? " pick" : ""}`, style: `aspect-ratio:${W} / ${H}` }, h("img", { src: screenUrl(shot.key, shot.nn), alt: "" }), canvas, overlay);
+  if (!S.picking) { phone.title = tr("View screenshot"); phone.onclick = () => previewShot(n, shot); }
   requestAnimationFrame(() => paintHeat(canvas, mapPoints(n, shot.key, shot.nn), 0.6));
 
   const mapper = S.data.personas.find((p) => p.mapper && n.visits.some((v) => v.key === p.key));
@@ -692,7 +779,7 @@ function renderMapSide(map) {
     h("h4", {}, tr("Comes from")), i.length ? h("ul", { class: "list" }, ...i) : h("p", { class: "hint" }, tr("Launch")),
     h("h4", {}, tr("Leads to")), o.length ? h("ul", { class: "list" }, ...o) : h("p", { class: "hint", style: "margin:0" }, tr("Nobody went further from here."))]; })();
   side.replaceChildren(...[
-    h("div", { class: "side-head" }, h("h2", {}, screenTitle(info, shot.nn)), h("button", { class: "icon", title: tr("Back"), "aria-label": "Close", onclick: () => { S.mapSel = null; renderMap(); } }, "×")),
+    h("div", { class: "side-head" }, h("h2", { title: screenTitle(info, shot.nn) }, screenTitle(info, shot.nn)), h("button", { onclick: () => previewShot(n, shot) }, tr("View screenshot")), h("button", { class: "icon", title: tr("Back"), "aria-label": "Close", onclick: clearSelection }, "×")),
     h("p", { class: "hint" }, `${seenBy} · ${n.visits.length} ${tr("screenshots")}`),
     pathBox,
     phone,
@@ -753,6 +840,7 @@ function wire() {
   $("#redo").onclick = () => undoRedo("redo", "undo");
   $("#save").onclick = save;
   document.addEventListener("keydown", (e) => {
+    if ($(".shot-preview[open]")) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "s") { e.preventDefault(); save(); return; }
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { if (e.key === "Escape") e.target.blur(); return; }
@@ -761,7 +849,7 @@ function wire() {
     else if (e.key === "Escape" && !$("#help-box").hidden) { $("#help-box").hidden = true; }
     else if (e.key === "Escape" && S.picking) { S.picking = null; renderMap(); }
     else if (e.key === "Escape" && S.mapPath) { S.mapPath = null; renderMap(); }
-    else if (e.key === "Escape" && S.mapSel) { S.mapSel = null; renderMap(); }
+    else if (e.key === "Escape" && S.mapSel) clearSelection();
   });
   window.addEventListener("resize", () => renderMap());
   window.addEventListener("beforeunload", (e) => { if (S.data && dirtyKeys().length) { e.preventDefault(); e.returnValue = ""; } });
@@ -797,10 +885,10 @@ window.addEventListener("message", ({source,data})=>{
     }
   }
   S.data=data.run;
-  $("#app-name").textContent=tr("App map")+" · "+appName();
+  $("#app-name").title = $("#app-name").textContent = tr("App map")+" · "+appName();
   $("#run-name").textContent=S.data.run;
   if(first){
-    for(const id of ["back","details"]) $("#"+id).onclick=()=>parent.postMessage({type:id},"*");
+    for(const id of ["back","report","recording"]) $("#"+id).onclick=()=>parent.postMessage({type:id},"*");
     wire();
   }
   render();$("#loading").hidden=true;

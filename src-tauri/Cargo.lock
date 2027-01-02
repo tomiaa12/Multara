@@ -2601,6 +2601,7 @@ dependencies = [
  "chrono-tz",
  "clipboard-win",
  "cron",
+ "dispatch2",
  "encoding_rs",
  "flate2",
  "hmac",

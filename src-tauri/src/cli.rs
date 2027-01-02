@@ -26,7 +26,7 @@ multara — Multara 内置 CLI
   agent        list|get|create|update|skills
   mcp          list
   squad        list|get|create|update|member
-  project      list|get|create|update
+  project      list|get|create|update|memory|remember
   workspace    list|add|merge|merge-leave
   automation   list|get|create|update
   channel      list|get|enable|disable
@@ -610,6 +610,23 @@ pub fn execute(args: &[String], db: &mut Connection) -> Result<String, String> {
             )?)
         }
         ("project", "list") => ops::json(&ops::project::list(db)?),
+        ("project", "memory" | "remember") => {
+            let id = id.ok_or_else(|| tr!("缺少需求 id"))?;
+            if let Some(run) = run_id.as_deref().filter(|v| !v.is_empty()) {
+                let session: String = db.query_row("SELECT session_id FROM agent_runs WHERE id=?1", [run], |row| row.get(0)).map_err(|e| e.to_string())?;
+                if !crate::session::linked_project_ids(db, &session)?.contains(&id) {
+                    return Err("Requirement outside current session".into());
+                }
+            }
+            if verb == "memory" {
+                return ops::json(&crate::project_memory::pages(db, &id)?);
+            }
+            ops::json(&crate::project_memory::save(
+                db, &id, parsed.flag(&["name"]).unwrap_or("MEMORY.md"),
+                parsed.flag(&["content"]).ok_or("Missing --content")?,
+                parsed.flag(&["revision"]).unwrap_or(""),
+            )?)
+        }
         ("project", "get") => {
             let id = id.ok_or_else(|| tr!("缺少需求 id"))?;
             ops::json(&ops::project::get(db, &id)?)
@@ -1126,6 +1143,7 @@ fn ensure_write_allowed(
         ("squad", "member"),
         ("project", "create"),
         ("project", "update"),
+        ("project", "remember"),
         ("workspace", "add"),
         ("workspace", "merge"),
         ("workspace", "merge-leave"),
@@ -1206,7 +1224,7 @@ fn ensure_workflow_node_scope(
             "create" | "update" | "status" | "assign" | "comment"
         ) | ("agent", "create" | "update")
             | ("squad", "create" | "update" | "member")
-            | ("project", "create" | "update")
+            | ("project", "create" | "update" | "remember")
             | ("workspace", "add" | "merge" | "merge-leave")
             | ("automation", "create" | "update")
             | ("channel", "enable" | "disable")

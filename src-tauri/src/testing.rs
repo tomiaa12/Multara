@@ -1188,6 +1188,51 @@ pub fn test_findings(app: tauri::AppHandle, owner: String) -> Result<Value, Stri
     serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(err)
 }
 
+fn recording_name(name: &str) -> bool {
+    if matches!(name, "capture.mp4" | "rrweb.jsonl") {
+        return true;
+    }
+    let Some(stem) = name.strip_suffix(".webm") else {
+        return false;
+    };
+    let guid = stem.strip_prefix("page@").unwrap_or(stem);
+    !guid.is_empty() && guid.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
+}
+
+#[test]
+fn recording_names_allow_playwright_but_not_paths() {
+    for name in ["capture.mp4", "rrweb.jsonl", "page@83df46ecac189dfc12a8a3ec906c293f.webm", "abc.webm"] {
+        assert!(recording_name(name));
+    }
+    for name in ["../capture.mp4", "page@.webm", "other/abc.webm", "report.md"] {
+        assert!(!recording_name(name));
+    }
+}
+
+// Only read known artifacts in this run. The UI never supplies an absolute path.
+#[tauri::command]
+pub async fn test_recording(
+    app: tauri::AppHandle,
+    owner: String,
+    name: String,
+    offset: u64,
+) -> Result<tauri::ipc::Response, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let dir = output_dir(&app, &owner)?;
+    if !recording_name(&name) {
+        return Err("Invalid recording name".into());
+    }
+    let path = dir.join(name);
+    if !path.symlink_metadata().map_err(err)?.is_file() {
+        return Err("Invalid recording".into());
+    }
+    let mut file = std::fs::File::open(path).map_err(err)?;
+    file.seek(SeekFrom::Start(offset)).map_err(err)?;
+    let mut bytes = Vec::new();
+    file.take(2 * 1024 * 1024).read_to_end(&mut bytes).map_err(err)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[tauri::command]
 pub fn test_report(app: tauri::AppHandle, owner: String) -> Result<Value, String> {
     let dir = output_dir(&app, &owner)?;
@@ -1231,7 +1276,11 @@ pub async fn test_environment(plan: Value, state: State<'_, AppState>) -> Result
     }).await.map_err(err)?
 }
 
-fn browser(id: String, action: Value) -> Result<Value, String> {
+fn browser(
+    id: String,
+    action: Value,
+    capture_dir: Option<std::path::PathBuf>,
+) -> Result<Value, String> {
     let session = {
         let mut sessions = WEB.lock().map_err(err)?;
         if action["op"] == "close" {
@@ -1252,6 +1301,10 @@ fn browser(id: String, action: Value) -> Result<Value, String> {
                 return Err("Session already exists".into());
             }
             let mut cmd = web_command()?;
+            cmd.env_remove("MULTARA_CAPTURE_DIR");
+            if let Some(dir) = capture_dir {
+                cmd.env("MULTARA_CAPTURE_DIR", dir);
+            }
             let child = cmd
                 .args(["-e", include_str!("testing.cjs")])
                 .stdin(Stdio::piped())
@@ -1288,13 +1341,18 @@ fn run_step(id: String, action: Value, app: tauri::AppHandle) -> Result<Value, S
         if op == "open" && !["http://", "https://"].iter().any(|p| value.starts_with(p)) {
             return Err("HTTP(S) only".into());
         }
+        let capture_dir = if op == "open" && action["captureActions"] == true {
+            Some(output_dir(&app, id.trim_start_matches("web:"))?)
+        } else {
+            None
+        };
         let recording = op == "open" && action["record"] == true;
         let mut action = action;
         if recording {
             let dir = output_dir(&app, id.trim_start_matches("web:"))?;
             action["videoDir"] = json!(dir);
         }
-        return browser(id, action);
+        return browser(id, action, capture_dir);
     }
     let owner = action["owner"].as_str().ok_or("Missing lease")?;
     check_owner(&id, owner)?;
@@ -1380,7 +1438,7 @@ fn web_serve(listener: TcpListener) {
         let action: Value = serde_json::from_str(line.trim()).unwrap_or(Value::Null);
         let id = action["id"].as_str().unwrap_or("").to_string();
         let shot = action["shot"] == true;
-        let mut reply = browser(id, action).unwrap_or_else(|error| json!({"error": error}));
+        let mut reply = browser(id, action, None).unwrap_or_else(|error| json!({"error": error}));
         if !shot {
             if let Some(obj) = reply.as_object_mut() {
                 obj.remove("image");
@@ -1398,10 +1456,10 @@ pub fn web_cli(args: &[String]) -> Result<String, String> {
         .ok_or_else(|| "网页测试通道未开启".to_string())?;
     let verb = args.get(1).map(String::as_str).unwrap_or("");
     let id = args.get(2).map(String::as_str).ok_or_else(|| {
-        "multara web screen|tap|swipe|long-press|scroll|back|enter|reload|choose|type <session>"
+        "multara web snapshot|click|fill|screen|tap|swipe|long-press|scroll|back|enter|reload|choose|type <session>"
             .to_string()
     })?;
-    let mut action = json!({"id": id, "op": verb});
+    let mut action = json!({"id": id, "op": verb, "shot": false});
     match verb {
         "snapshot" => {}
         "screen" => {
@@ -1419,7 +1477,7 @@ pub fn web_cli(args: &[String]) -> Result<String, String> {
         "back" | "enter" | "reload" => {}
         _ => {
             return Err(
-                "multara web screen|tap|swipe|long-press|scroll|back|enter|reload|choose|type <session>"
+                "multara web snapshot|click|fill|screen|tap|swipe|long-press|scroll|back|enter|reload|choose|type <session>"
                     .into(),
             )
         }
@@ -1445,19 +1503,70 @@ pub fn web_cli(args: &[String]) -> Result<String, String> {
             .ok_or_else(|| "multara web screen <session> <file.png>".to_string())?;
         let image = value.get("image").and_then(Value::as_str).unwrap_or("");
         let bytes = STANDARD.decode(image).map_err(err)?;
+        if value["capture"].is_string() && std::path::Path::new(file).exists() {
+            return Err("Screenshot already exists. Choose a new filename.".into());
+        }
         std::fs::write(file, bytes).map_err(err)?;
         if let Some(tree) = value.get("tree").and_then(Value::as_str) {
             let _ = std::fs::write(std::path::Path::new(file).with_extension("tree"), tree);
         }
         return Ok(web_page(&value, Some(file)));
     }
-    if verb == "snapshot" {
-        return Ok(web_page(&value, None));
+    let query = if verb == "snapshot" {
+        args[3..].join(" ")
+    } else {
+        String::new()
+    };
+    let mut state = web_state(&value, &query);
+    if let Some(hit) = value["hit"].as_str() {
+        state.insert_str(0, &format!("Element at tap before input: {hit}\n"));
     }
-    if verb == "type" {
-        return Ok("typed: check it on the next screenshot".into());
+    if let Some(file) = value["capture"].as_str() {
+        state.insert_str(
+            0,
+            &format!(
+                "Screenshot: {file} ({}x{} CSS px)\n",
+                value["width"], value["height"]
+            ),
+        );
     }
-    Ok(format!("done: {}", args[1..].join(" ")))
+    Ok(state)
+}
+
+fn web_state(value: &Value, query: &str) -> String {
+    let query = query.trim().to_lowercase();
+    let mut out = String::new();
+    for (key, limit) in [("controls", 2400), ("accessible", 1800)] {
+        let lines = value[key].as_str().unwrap_or_default();
+        let mut used = 0;
+        for line in lines.lines().map(str::trim).filter(|line| !line.is_empty()) {
+            if !query.is_empty() && !line.to_lowercase().contains(&query) {
+                continue;
+            }
+            let line: String = line.chars().take(240).collect();
+            used += line.chars().count() + 1;
+            if used > limit {
+                out.push_str("… truncated; use snapshot <session> <search text>\n");
+                break;
+            }
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    if out.is_empty() {
+        out.push_str("No matching accessible controls or text. Try snapshot or screen.");
+    }
+    out
+}
+
+#[test]
+fn web_state_filters_controls_and_accessible_text() {
+    let state = json!({"controls":"@e1 Login\n@e2 Tab", "accessible":"columnheader: Status\nrow: Pending", "listing":"old coordinates"});
+    let all = web_state(&state, "");
+    assert!(all.contains("@e1 Login") && all.contains("columnheader: Status"));
+    assert!(!all.contains("old coordinates"));
+    assert_eq!(web_state(&state, "status"), "columnheader: Status\n");
+    assert!(web_state(&json!({"controls":"many controls\n".repeat(3000)}), "").len() < 2600);
 }
 
 fn web_page(value: &Value, file: Option<&str>) -> String {
@@ -1530,8 +1639,8 @@ pub async fn test_drive(
     progress: Option<tauri::ipc::JavaScriptChannelId>,
     prompt: String,
     agent_id: Option<String>,
+    persona: Option<Value>,
     owner: String,
-    timeout_secs: u64,
 ) -> Result<Value, String> {
     let agent_id = {
         let state = app.state::<AppState>();
@@ -1549,7 +1658,7 @@ pub async fn test_drive(
     .map_err(err)?;
     std::fs::write(
         dir.join("personas.json"),
-        include_str!("../../src/views/testing/templates/personas.json"),
+        serde_json::to_vec(&persona.into_iter().collect::<Vec<_>>()).map_err(err)?,
     )
     .map_err(err)?;
     let briefs = dir.join("briefs");
@@ -1593,7 +1702,6 @@ pub async fn test_drive(
             &app,
             &prompt,
             &work,
-            Duration::from_secs(timeout_secs.max(1)),
             Some(&agent_id),
             port,
             progress,
@@ -1609,7 +1717,7 @@ pub async fn test_drive(
     Ok(json!({"report": report, "findings": findings, "text": text}))
 }
 
-fn read_shots(dir: &std::path::Path) -> Result<Vec<Value>, String> {
+fn read_shots(dir: &std::path::Path, known: &HashSet<String>) -> Result<Vec<Value>, String> {
     let mut files = std::fs::read_dir(dir)
         .map_err(err)?
         .flatten()
@@ -1620,18 +1728,31 @@ fn read_shots(dir: &std::path::Path) -> Result<Vec<Value>, String> {
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
         })
         .collect::<Vec<_>>();
-    files.sort();
+    files.sort_by_key(|path| {
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        (name.parse::<u64>().unwrap_or(u64::MAX), name.to_owned())
+    });
     let mut shots = Vec::new();
     for path in files {
-        let bytes = std::fs::read(&path).map_err(err)?;
         let name = path
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("shot.png");
+        if known.contains(name) {
+            continue;
+        }
+        let bytes = std::fs::read(&path).map_err(err)?;
         let xml = std::fs::read_to_string(path.with_extension("xml")).unwrap_or_default();
         let tree = std::fs::read_to_string(path.with_extension("tree")).unwrap_or_default();
+        let click = std::fs::read(path.with_extension("click.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
         shots.push(json!({
             "name": name,
+            "click": click,
             "image": STANDARD.encode(bytes),
             "tree": tree,
             "xml": xml,
@@ -1641,6 +1762,13 @@ fn read_shots(dir: &std::path::Path) -> Result<Vec<Value>, String> {
 }
 
 #[tauri::command]
-pub fn test_shots(app: tauri::AppHandle, owner: String) -> Result<Value, String> {
-    Ok(json!(read_shots(&output_dir(&app, &owner)?)?))
+pub fn test_shots(
+    app: tauri::AppHandle,
+    owner: String,
+    known: Option<HashSet<String>>,
+) -> Result<Value, String> {
+    Ok(json!(read_shots(
+        &output_dir(&app, &owner)?,
+        &known.unwrap_or_default()
+    )?))
 }

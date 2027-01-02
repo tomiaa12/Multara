@@ -18,7 +18,7 @@ multara test report <runId> [--format json|markdown]
 
 Configuration options: --name, --platform, --target, --project (ID), --goal, --goal-file,
 --agent, --devices (comma-separated IDs), --personas (comma-separated IDs), --engine,
---repeat, --timeout. Create also accepts --request-id.
+--repeat. Create also accepts --request-id.
 JSON is the default. Commands run inside an active Multara agent session.";
 
 fn parse(args: &[String]) -> Result<(&str, Value, bool), String> {
@@ -107,7 +107,7 @@ fn parse(args: &[String]) -> Result<(&str, Value, bool), String> {
                     .collect();
                 changes.insert((*name).into(), json!(values));
             }
-            ("create" | "update", "repeat" | "timeout") => {
+            ("create" | "update", "repeat") => {
                 let value = value
                     .parse::<u32>()
                     .map_err(|_| format!("--{name} must be an integer"))?;

@@ -5,6 +5,25 @@ const input = require("node:readline").createInterface({
 let browser, page, origin, blockedHosts = [], engineName = "chromium", pages = [];
 const events = new Map();
 const refs = new Map();
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const captureDir = process.env.MULTARA_CAPTURE_DIR;
+let captureIndex = 0;
+let latestCapture;
+
+// Each browser process belongs to a single run. Publish the PNG last so
+// the UI never imports a partly written screenshot or misses its tree.
+async function captureStep(tree, click) {
+  const image = await page.screenshot({ scale: "css" });
+  const stem = String(++captureIndex).padStart(2, "0");
+  const base = path.join(captureDir, stem);
+  await fs.writeFile(base + ".tree", tree, { flag: "wx" });
+  if (click) await fs.writeFile(base + ".click.json", JSON.stringify(click), { flag: "wx" });
+  await fs.writeFile(base + ".tmp", image, { flag: "wx" });
+  await fs.rename(base + ".tmp", base + ".png");
+  latestCapture = stem + ".png";
+  return latestCapture;
+}
 function hostBlocked(url) {
   let host = "";
   try {
@@ -180,14 +199,14 @@ function listingLines(elements) {
   }
   return out.join("\n");
 }
-async function snapshot() {
+async function snapshot(structured) {
   await Promise.all([...refs.values()].map(h => h.dispose().catch(() => {})));
   refs.clear();
   const rows = [];
   const elements = [];
   for (const frame of page.frames()) {
     if (frame.url() !== "about:blank" && new URL(frame.url()).origin !== origin) continue;
-    const handles = await frame.locator(`${editable},button,a[href],input[type=checkbox],input[type=radio],input[type=submit],[role=button],[role=checkbox],select`).filter({visible:true}).elementHandles();
+    const handles = await frame.locator(`${editable},button,a[href],input[type=checkbox],input[type=radio],input[type=submit],[role=button],[role=checkbox],[role=tab],[role=menuitem],[role=option],[role=link],summary,select`).filter({visible:true}).elementHandles();
     for (const h of handles) {
       if (refs.size >= 100) { await h.dispose(); continue; }
       const box = await h.boundingBox();
@@ -198,7 +217,7 @@ async function snapshot() {
           el.getAttribute("placeholder") || el.innerText || el.name || el.id || el.type || "";
         const state = el.disabled ? "disabled" : field ? (el.value || el.innerText ? "filled" : "empty")
           : el.matches("[type=checkbox],[type=radio]") ? (el.checked ? "checked" : "unchecked") : "";
-        return [field ? "field" : "button",name.trim().replace(/\s+/g," ").slice(0,100),state];
+        return [field ? "field" : el.getAttribute("role") || el.localName,name.trim().replace(/\s+/g," ").slice(0,100),state];
       },editable);
       const ref = "@e" + (refs.size+1);
       refs.set(ref,h);
@@ -207,9 +226,13 @@ async function snapshot() {
     }
   }
   const {width,height} = page.viewportSize();
-  const listed = await page.evaluate(eval(ELEMENTS_JS)).catch(() => []);
+  const aria = await page.locator("body").ariaSnapshot().catch(() => "");
+  const listed = structured ? [] : await page.evaluate(eval(ELEMENTS_JS)).catch(() => []);
   return {
-    tree: [`Viewport ${width}x${height} CSS px`,...rows,await page.locator("body").ariaSnapshot()].join("\n").slice(0,30000),
+    tree: [`Viewport ${width}x${height} CSS px`,...rows,aria].join("\n").slice(0,30000),
+    // Keep control references and page text in separate budgets for large grids.
+    controls: rows.join("\n"),
+    accessible: aria.replace(/(textbox|searchbox|spinbutton)([^\n]*?): [^\n]*/g, "$1$2: [redacted]"),
     listing: listingLines(listed),
     a11y: a11yCheck(listed.length ? listed : elements, width, height),
     tabs: pages.length || 1,
@@ -323,17 +346,154 @@ async function resolveControl(name, field) {
   if (count !== 1) throw Error(`Matched ${count} controls. Run snapshot and use @eN, or tap then type.`);
   return visible;
 }
+// Keep the event stream out of the CLI transcript and the run database.
+let pendingWrites = Promise.resolve();
+const pendingReads = new Set();
+async function startReplay(context, dir, recorder) {
+  const file = path.join(dir, "rrweb.jsonl");
+  const binding = "__mta_" + require("node:crypto").randomBytes(12).toString("hex");
+  function write(event) {
+    const line = JSON.stringify(event) + "\n";
+    pendingWrites = pendingWrites.then(() => fs.appendFile(file, line, { mode: 0o600 }))
+      .catch(e => note("Replay write failed: " + e.code));
+    return pendingWrites;
+  }
+  function redact(text) {
+    return text.slice(0, 4096)
+      .replace(/(https?:\/\/[^\s?#]+)[?#]\S*/gi, "$1")
+      .replace(/(bearer\s+|(?:password|token|authorization|cookie)["']?\s*[:=]\s*["']?)[^"'\s,;]+/gi, "$1***");
+  }
+  function log(channel, text) {
+    const message = redact(text);
+    write({ type: 5, timestamp: Date.now(), data: { tag: "multara-log", payload: { channel, message } } });
+  }
+  function sanitizeConsole(event) {
+    const data = event.data.payload;
+    data.trace = [];
+    data.payload = data.payload.slice(0, 30).map(raw => {
+      try {
+        const clean = JSON.stringify(JSON.parse(raw), (key, value) =>
+          /password|token|cookie|authorization|secret|api[-_]?key/i.test(key)
+            ? "***" : typeof value === "string" ? redact(value) : value);
+        return clean.length <= 65536 ? clean : JSON.stringify("…");
+      } catch { return JSON.stringify(redact(String(raw))); }
+    });
+    return event;
+  }
+  // CSSOM access can fail for cross-origin sheets. Archive the stylesheet
+  // actually loaded by the browser without making additional page requests.
+  const sheets = new Set();
+  async function captureStyle(req) {
+    const response = await req.response();
+    if (!response?.ok() || !/^text\/css\b/i.test(response.headers()["content-type"] || "")) return;
+    const bytes = await response.body();
+    if (bytes.length > 5 * 1024 * 1024) return;
+    const css = bytes.toString("utf8");
+    for (let source = req; source; source = source.redirectedFrom()) {
+      const url = source.url();
+      if (sheets.has(url)) continue;
+      sheets.add(url);
+      write({ type: 5, timestamp: Date.now(), data: { tag: "multara-css", payload: { url, css } } });
+    }
+  }
+  const images = new Set();
+  let imageBytes = 0;
+  async function captureImage(req) {
+    if (images.has(req.url()) || imageBytes >= 32 * 1024 * 1024) return;
+    const response = await req.response();
+    if (!response?.ok()) return;
+    const mime = response.headers()["content-type"]?.split(";")[0].trim().toLowerCase();
+    if (!/^image\/(png|jpeg|gif|webp|avif|svg\+xml)$/.test(mime)) return;
+    const bytes = await response.body();
+    if (images.has(req.url()) || bytes.length > 5 * 1024 * 1024 || imageBytes + bytes.length > 32 * 1024 * 1024) return;
+    images.add(req.url());
+    imageBytes += bytes.length;
+    const src = "data:" + mime + ";base64," + bytes.toString("base64");
+    write({ type: 5, timestamp: Date.now(), data: { tag: "multara-image", payload: { url: req.url(), src } } });
+  }
+  const fonts = new Set();
+  async function captureFont(req) {
+    const response = await req.response();
+    if (!response?.ok()) return;
+    const bytes = await response.body();
+    const kind = { wOFF: "woff", wOF2: "woff2", OTTO: "otf", "\x00\x01\x00\x00": "ttf" }[bytes.toString("latin1", 0, 4)];
+    if (!kind || bytes.length > 5 * 1024 * 1024) return;
+    const url = req.url().split("#")[0];
+    if (fonts.has(url)) return;
+    fonts.add(url);
+    const src = "data:font/" + kind + ";base64," + bytes.toString("base64");
+    write({ type: 5, timestamp: Date.now(), data: { tag: "multara-font", payload: { url, src } } });
+  }
+  context.on("requestfinished", req => {
+    const capture = req.resourceType() === "font" ? captureFont :
+      req.resourceType() === "stylesheet" ? captureStyle :
+      req.resourceType() === "image" ? captureImage : null;
+    if (!capture) return;
+    const task = capture(req).catch(() => {}).finally(() => pendingReads.delete(task));
+    pendingReads.add(task);
+  });
+  const starts = new WeakMap();
+  context.on("request", req => starts.set(req, Date.now()));
+  function network(req, status) {
+    const url = new URL(req.url());
+    if (!["http:", "https:"].includes(url.protocol)) return;
+    const ms = Date.now() - (starts.get(req) ?? Date.now());
+    log("network", [status, req.method(), url.origin + url.pathname, ms + "ms", req.resourceType()].join(" "));
+  }
+  context.on("response", response => network(response.request(), response.status()));
+  context.on("requestfailed", req => network(req, req.failure()?.errorText || "failed"));
+  await context.exposeBinding(binding, ({ page: source, frame }, event) => {
+    if (source !== page || frame !== source.mainFrame()) return;
+    if (typeof event === "string") return write(event);
+    if (event?.type === 6 && event.data?.plugin === "rrweb/console@1")
+      return write(sanitizeConsole(event));
+  });
+  await context.addInitScript({ content: `
+    if (window === window.top) {
+      (function () {
+        ${recorder}
+        const send = window["${binding}"];
+        const consolePlugin = rrweb.getRecordConsolePlugin();
+        // rrweb installs plugins after DOMContentLoaded. Cover boot messages
+        // with the same observer, releasing it before rrweb takes ownership.
+        if (document.readyState === "loading") {
+          const stop = consolePlugin.observer(payload => send({
+            type: 6, timestamp: Date.now(), data: { plugin: consolePlugin.name, payload }
+          }).catch(() => {}), window, consolePlugin.options);
+          window.addEventListener("DOMContentLoaded", stop, { once: true, capture: true });
+        }
+        rrweb.record({
+          recordAfter: "DOMContentLoaded",
+          plugins: [consolePlugin],
+          packFn(event) {
+            if (event.type === 6) return event; // redact before writing to disk
+            if (event.type === 4) event.data.href = location.origin + location.pathname;
+            return rrweb.pack(event);
+          },
+          maskAllInputs: true,
+          inlineStylesheet: true,
+          blockSelector: "[data-private], [data-rr-block]",
+          sampling: { mousemove: 100, scroll: 150 },
+          emit(packed) { send(packed).catch(() => {}); }
+        });
+      }).call(window);
+    }` });
+}
+
 async function act({
+  shot,
   op,
   value,
   persona,
   engine,
   width,
+  height = 850,
   videoDir,
+  recorder,
   blocks,
   offline,
 }) {
-  let point;
+  let point, hit;
   if (op === "open") {
     origin = new URL(value).origin;
     const preset = devices[persona?.device.emulate] || {};
@@ -353,10 +513,11 @@ async function act({
       locale: persona?.locale,
       colorScheme: persona?.device.theme || "light",
       reducedMotion: persona?.device.reduce_motion ? "reduce" : "no-preference",
-      ...(width ? { viewport: { width, height: 850 } } : {}),
+      ...(width ? { viewport: { width, height } } : {}),
       serviceWorkers: "block",
       ...(videoDir ? { recordVideo: { dir: videoDir } } : {}),
     });
+    if (videoDir && recorder) await startReplay(page.context(), videoDir, recorder);
     page.setDefaultTimeout(8000);
     blockedHosts = (blocks || []).filter(Boolean);
     if (blockedHosts.length) {
@@ -410,6 +571,14 @@ async function act({
     if (!(x>=0 && x<width && y>=0 && y<height)) throw Error("Tap outside viewport");
     point = [x/width,y/height];
     const [ix, iy] = await toInput(x, y);
+    hit = await page.evaluate(([x, y]) => {
+      const el = document.elementFromPoint(x, y);
+      if (!el) return "outside document";
+      const target = el.closest("button,a,input,select,textarea,[role]") || el;
+      const label = target.getAttribute("aria-label") || (target.innerText || "").trim();
+      const role = target.getAttribute("role") || target.localName;
+      return label && label.length <= 60 ? role + " " + JSON.stringify(label) : role;
+    }, [ix, iy]);
     if (await page.evaluate(()=>navigator.maxTouchPoints>0)) await page.touchscreen.tap(ix, iy);
     else await page.mouse.click(ix, iy);
   } else if (op === "swipe") {
@@ -457,7 +626,7 @@ async function act({
     await page.waitForLoadState("domcontentloaded", { timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(300);
   } else {
-    await page.waitForTimeout(1000);
+    await page.waitForTimeout(shot === false ? 300 : 1000);
   }
   const scroll = await page.evaluate(() => {
     const el = document.scrollingElement || document.documentElement;
@@ -466,35 +635,54 @@ async function act({
       max: Math.max(0, Math.round(el.scrollHeight - el.clientHeight)),
     };
   }).catch(() => ({ scroll: 0, max: 0 }));
-  const seen = await snapshot();
+  const seen = await snapshot(shot === false);
+  if (captureDir && (op !== "snapshot" || shot === undefined)) {
+    const click = latestCapture && (op === "click" || op === "tap")
+      ? { source: latestCapture, point } : undefined;
+    await captureStep(seen.tree, click);
+  }
   return {
     point,
+    hit,
+    capture: latestCapture,
     video: await page.video()?.path(),
-    tree: seen.tree,
-    listing: seen.listing,
+    ...(shot === false
+      ? { controls: seen.controls, accessible: seen.accessible }
+      : { tree: seen.tree, listing: seen.listing }),
     tabs: seen.tabs,
     a11y: seen.a11y,
     width: page.viewportSize().width,
     height: page.viewportSize().height,
-    image: (await page.screenshot({scale:"css"})).toString("base64"),
+    image: shot === false || (captureDir && !shot) ? undefined : (await page.screenshot({scale:"css"})).toString("base64"),
     url: page.url(),
     title: await page.title().catch(() => ""),
     scroll: scroll.scroll,
     max: scroll.max,
-    logs: op === "snapshot" ? eventsOut() : [],
+    logs: op === "snapshot" && shot !== false ? eventsOut() : [],
   };
 }
 (async () => {
   try {
     for await (const line of input) {
+      let action;
+      const before = captureIndex;
       try {
-        console.log(JSON.stringify(await act(JSON.parse(line))));
+        action = JSON.parse(line);
+        console.log(JSON.stringify(await act(action)));
       } catch (e) {
-        console.log(JSON.stringify({ error: e.message }));
+        let error = e.message;
+        if (captureDir && page && action && action.op !== "snapshot" && before === captureIndex) {
+          const tree = await page.locator("body").ariaSnapshot().catch(() => "");
+          const file = await captureStep(tree).catch(() => null);
+          if (file) error += "\nScreenshot: " + file;
+        }
+        console.log(JSON.stringify({ error }));
       }
     }
   } finally {
+    await Promise.all(pendingReads);
     await page?.context().close();
+    await pendingWrites;
     await browser?.close();
   }
 })();

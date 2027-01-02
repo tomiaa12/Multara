@@ -746,7 +746,6 @@ pub(crate) fn drive_agent(
     app: &AppHandle,
     prompt: &str,
     cwd: &std::path::Path,
-    timeout: Duration,
     preferred_agent_id: Option<&str>,
     web_port: u16,
     progress: Option<tauri::ipc::Channel<TimelineItem>>,
@@ -870,14 +869,13 @@ pub(crate) fn drive_agent(
                 progress,
             )
         });
-        let deadline = Instant::now() + timeout;
         let result = server
             .handshake()
             .and_then(|_| {
                 server.ensure_thread(&cwd.to_string_lossy(), &agent.model, agent.mode, &tx)
             })
             .and_then(|_| {
-                match server.turn(prompt, &tx, Some(deadline), || {
+                match server.turn(prompt, &tx, None, || {
                     stop.as_ref()
                         .is_some_and(|flag| flag.load(Ordering::Acquire))
                 }) {
@@ -914,8 +912,6 @@ pub(crate) fn drive_agent(
             Ok::<(), String>(())
         })
     });
-    let started = Instant::now();
-    let mut timed_out = false;
     let mut stopped = false;
     let mut status = None;
     loop {
@@ -929,11 +925,6 @@ pub(crate) fn drive_agent(
         {
             kill_process(&mut child);
             stopped = true;
-            break;
-        }
-        if started.elapsed() > timeout {
-            kill_process(&mut child);
-            timed_out = true;
             break;
         }
         thread::sleep(GENERATE_POLL_INTERVAL);
@@ -957,14 +948,11 @@ pub(crate) fn drive_agent(
     let grace = Instant::now() + READER_KILL_GRACE;
     let (message, error) = finish_reader(stdout_reader, grace);
     let stderr = finish_reader(stderr_reader, grace);
-    if timed_out {
-        return Err(tr!("测试超时"));
-    }
     if stopped {
         return Err(tr!("测试已停止"));
     }
     let Some(status) = status else {
-        return Err(tr!("测试超时"));
+        return Err("测试进程未返回退出状态".into());
     };
     let stdin_error = stdin_writer
         .filter(|writer| writer.is_finished())
@@ -5566,6 +5554,7 @@ fn workspace_context(
         "只能修改以下需求工作区目录。用户拖入或点名的工作区外文件可以阅读，不要修改那些路径：\n{paths}",
         paths = described.join("\n\n")
     );
+    text.push_str(&crate::project_memory::context(&db, &project_ids));
     if let Some(note) = merge_conflict_note(&db, session_id, &project_ids) {
         text.push_str("\n\n");
         text.push_str(&note.0);

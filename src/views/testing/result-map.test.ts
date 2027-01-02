@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { locale, LOCALES } from "../../i18n";
 import { drivePrompt, fresh, linkedScreens, type Run } from "./runner";
 import { qaBrief } from "./briefs";
-import { defaultGoal, labels } from "./words";
+import { defaultGoal, instructions, labels } from "./words";
 
 it("matches findings to numbered captures, excluding the initial browser frame", () => {
   const steps = ["open", "01.png", "05.png", "07.png", "08.png"].map(
@@ -28,15 +28,20 @@ it("localizes the map, test goal and outgoing instructions without translating c
       greetings.add(prompt.split("\n")[0]);
       expect(prompt).toContain(defaultGoal());
       expect(prompt).toContain("Read AGENT_BRIEF.md and personas.json, then do the mission until the final report.");
-      expect(prompt).toContain("multara web screen web:local 01.png");
+      expect(prompt).toContain("multara web screen web:local extra.png");
       expect(prompt).toContain("multara web tap web:local X Y");
       expect(prompt).toContain("multara web swipe web:local X1 Y1 X2 Y2");
       expect(prompt).toContain("multara web long-press web:local X Y");
       expect(prompt).toContain("multara web reload web:local");
       expect(prompt).toContain('multara web choose web:local X Y "option"');
       expect(prompt).toContain('multara web type web:local "text"');
-      expect(prompt).not.toContain("multara web click");
-      expect(prompt).not.toContain("multara web fill");
+      expect(prompt).toContain("multara web snapshot web:local");
+      expect(prompt).toContain("multara web click web:local @eN");
+      expect(prompt).toContain("screenshot after EVERY action");
+      expect(prompt).not.toContain("Use snapshot first");
+      expect(prompt).not.toContain("Total budget:");
+      expect(prompt).not.toContain(instructions());
+      expect(prompt).toContain('multara web fill web:local "@eN=text"');
       for (const platform of ["android", "ios"]) {
         const mobile = drivePrompt({ ...fresh(), platform }, { device: platform + ":local" } as Run);
         expect(mobile).toContain('multara device gesture "' + platform + ':local" tap X Y');

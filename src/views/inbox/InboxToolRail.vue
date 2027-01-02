@@ -46,6 +46,8 @@ import type { ScmOpenChangesPayload, ScmOpenTarget } from "../../components/work
 import { isAbsoluteFsPath, matchLongestWorkspaceRoot, normalizeFsPath } from "../../components/workbench/workspace-file-location";
 import { isCanvasEnabled } from "../../components/chat/genui/block";
 import { splitWorkspacePaths } from "../../components/chat/workspace-path";
+import { Brain } from "@lucide/vue";
+import ProjectMemoryPanel from "../../components/workbench/ProjectMemoryPanel.vue";
 import WorkspaceWorkbench from "../../components/WorkspaceWorkbench.vue";
 import { useAppStore } from "../../stores/app";
 import {
@@ -113,6 +115,7 @@ const TERMINAL_MIN_HEIGHT = 120;
 const TERMINAL_HEIGHT_KEY = "multara.panel.terminalHeight";
 
 const props = withDefaults(defineProps<{
+  projectId?: string;
   workspaces: Workspace[];
   workspaceId: string;
   sessionId: string;
@@ -206,6 +209,9 @@ const filesTabOpen = ref(false);
 const filesHostActive = ref(false);
 const railTabsEl = ref<HTMLElement | null>(null);
 let railTabsObserver: ResizeObserver | null = null;
+const memoryTab = ref(false);
+const memoryProjectId = computed(() => props.projectId ?? railProjectId.value);
+const memoryActive = computed(() => memoryTab.value && filesHostActive.value);
 const railProjectId = computed(
   () => props.workspaces.find((item) => item.id === props.workspaceId)?.projectId
     ?? props.workspaces[0]?.projectId
@@ -1045,7 +1051,17 @@ async function openWorkflowFile(path: string) {
   closeEmptyFilesTab();
 }
 
+function toggleMemory() {
+  if (memoryActive.value) {
+    void closeFilesTab();
+    return;
+  }
+  memoryTab.value = true;
+  selectFilesTab();
+}
+
 function showFiles() {
+  memoryTab.value = false;
   filesWanted.value = true;
   if (useWorkbenchEditor.value) {
     selectFilesTab();
@@ -2366,14 +2382,15 @@ onBeforeUnmount(() => {
           <template #host-tabs>
             <EditorTabButton
               v-if="filesTabOpen"
-              :tip="t('workbench.files')"
-              :name="t('workbench.files')"
+              :tip="memoryTab ? t('projectMemory.title') : t('workbench.files')"
+              :name="memoryTab ? t('agent.cap.memory') : t('workbench.files')"
               :active="filesHostActive"
               :close-tip="t('inbox.tool.close')"
               @select="selectFilesTab"
               @close="closeFilesTab"
             >
-              <Codicon name="files" :size="16" />
+              <Brain v-if="memoryTab" :size="16" />
+              <Codicon v-else name="files" :size="16" />
             </EditorTabButton>
             <EditorTabButton
               v-for="tab in visibleSurfaces"
@@ -2515,8 +2532,9 @@ onBeforeUnmount(() => {
                 :aria-label="t('inbox.tool.resize')"
                 @pointerdown="beginFilesResize"
               />
+              <ProjectMemoryPanel v-if="memoryActive" :key="memoryProjectId" :project-id="memoryProjectId" />
               <SourceControlPanel
-                v-if="gitSideVisible"
+                v-else-if="gitSideVisible"
                 :ref="bindSourceControlSidebar"
                 :project-id="workspace?.projectId ?? ''"
                 :workspaces="gitWorkspaces"
@@ -2989,10 +3007,20 @@ onBeforeUnmount(() => {
         variant="ghost"
         size="icon"
         :tip="kind === 'workflow' ? t('workflow.outcome.files') : kind === 'chat' ? t('inbox.tool.chatFiles') : t('workbench.files')"
-        :aria-pressed="useWorkbenchEditor ? (filesHostActive || filesVisible) : (Boolean(activeEditor?.emptyFiles) && !activeSurface)"
+        :aria-pressed="useWorkbenchEditor ? ((filesHostActive && !memoryTab) || filesVisible) : (Boolean(activeEditor?.emptyFiles) && !activeSurface)"
         @click="showFiles"
       >
         <Codicon name="files" :size="16" />
+      </UiButton>
+      <UiButton
+        v-if="kind === 'project' && memoryProjectId"
+        variant="ghost"
+        size="icon"
+        :tip="t('projectMemory.title')"
+        :aria-pressed="memoryActive"
+        @click="toggleMemory"
+      >
+        <Brain :size="16" />
       </UiButton>
       <UiButton
         v-if="kind === 'workflow'"
